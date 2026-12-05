@@ -48,8 +48,19 @@ fn run() -> Result<(), String> {
         ));
     }
     let repo = &args[2];
-    if repo.split('/').count() != 2 || repo.chars().any(char::is_whitespace) {
+    let Some((owner, name)) = repo.split_once('/') else {
         return Err("repository must be in OWNER/REPOSITORY form".to_owned());
+    };
+    let valid_component = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+            })
+    };
+    if !valid_component(owner) || !valid_component(name) || name.contains('/') {
+        return Err("repository must contain valid OWNER and REPOSITORY names".to_owned());
     }
     let number: u64 = args[3]
         .parse()
@@ -110,7 +121,7 @@ fn run() -> Result<(), String> {
         serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
     );
     if !report.input_complete {
-        eprintln!("notice: review is incomplete; inspect limitations before relying on findings");
+        return Err("review input is incomplete; inspect the JSON limitations before relying on findings".to_owned());
     }
     Ok(())
 }
