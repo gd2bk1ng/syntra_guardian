@@ -120,7 +120,8 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
 
     let patch_bytes = snapshot.files.iter().filter_map(|file| file.patch.as_ref())
         .try_fold(0usize, |total, patch| total.checked_add(patch.len()));
-    let patches_complete = snapshot.files.len() <= MAX_FILES
+    let patches_complete = snapshot.files_complete
+        && snapshot.files.len() <= MAX_FILES
         && snapshot.files.iter().all(|file| file.patch.is_some())
         && patch_bytes.is_some_and(|total| total <= MAX_PATCH_BYTES);
     if !snapshot.files_complete {
