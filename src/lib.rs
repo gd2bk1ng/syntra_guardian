@@ -94,7 +94,9 @@ impl EvaluationReport {
     /// A report is complete only when policy provenance validates and no check
     /// remains unevaluated.
     pub fn is_complete(&self) -> bool {
-        self.policy.as_ref().is_ok_and(|policy| policy.validate().is_ok())
+        self.policy
+            .as_ref()
+            .is_ok_and(|policy| policy.validate().is_ok())
             && self
                 .checks
                 .iter()

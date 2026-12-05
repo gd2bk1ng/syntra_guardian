@@ -29,10 +29,7 @@ fn pull_request_cannot_supply_its_own_approval_policy() {
         origin: PolicyOrigin::PullRequest,
     };
 
-    assert_eq!(
-        provenance.validate(),
-        Err(ProvenanceError::UntrustedOrigin)
-    );
+    assert_eq!(provenance.validate(), Err(ProvenanceError::UntrustedOrigin));
 }
 
 #[test]
