@@ -1,0 +1,21 @@
+[package]
+name = "syntra-guardian"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A model-agnostic, security-first development and governance agent"
+license = "MIT"
+
+[lib]
+name = "syntra_guardian"
+path = "src/lib.rs"
+
+[dependencies]
+
+[dev-dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
