@@ -96,6 +96,9 @@ impl EvaluationReport {
         self.policy
             .as_ref()
             .is_ok_and(|policy| policy.validate().is_ok())
-            && self.checks.iter().all(|check| check.status != CheckStatus::NotEvaluated)
+            && self
+                .checks
+                .iter()
+                .all(|check| check.status != CheckStatus::NotEvaluated)
     }
 }

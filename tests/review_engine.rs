@@ -1,4 +1,4 @@
-use syntra_guardian::review::{review, ChangedFile, PullRequestSnapshot, ReviewStatus};
+use syntra_guardian::review::{ChangedFile, PullRequestSnapshot, ReviewStatus, review};
 
 fn snapshot(files: Vec<ChangedFile>) -> PullRequestSnapshot {
     PullRequestSnapshot {
@@ -30,7 +30,12 @@ fn ordinary_source_and_test_change_produces_complete_report() {
         file("tests/review.rs", "@@ -1 +1 @@\n-old\n+new"),
     ]));
     assert!(report.input_complete);
-    assert!(report.findings.iter().all(|finding| finding.rule_id != "GDN-TEST-001"));
+    assert!(
+        report
+            .findings
+            .iter()
+            .all(|finding| finding.rule_id != "GDN-TEST-001")
+    );
 }
 
 #[test]
@@ -39,14 +44,31 @@ fn workflow_permission_escalation_is_reported_with_added_line_evidence() {
         ".github/workflows/ci.yml",
         "@@ -1,2 +1,3 @@\n on: pull_request\n+permissions: write-all",
     )]));
-    let finding = report.findings.iter().find(|finding| finding.rule_id == "GDN-WORKFLOW-001").unwrap();
-    assert!(finding.evidence.iter().any(|item| item.contains("write-all")));
+    let finding = report
+        .findings
+        .iter()
+        .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
+        .unwrap();
+    assert!(
+        finding
+            .evidence
+            .iter()
+            .any(|item| item.contains("write-all"))
+    );
 }
 
 #[test]
 fn dependency_manifest_changes_are_reported() {
-    let report = review(&snapshot(vec![file("Cargo.toml", "@@ -1 +1 @@\n-old\n+new")]));
-    assert!(report.findings.iter().any(|finding| finding.rule_id == "GDN-DEPENDENCY-001"));
+    let report = review(&snapshot(vec![file(
+        "Cargo.toml",
+        "@@ -1 +1 @@\n-old\n+new",
+    )]));
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|finding| finding.rule_id == "GDN-DEPENDENCY-001")
+    );
 }
 
 #[test]
@@ -55,13 +77,27 @@ fn missing_patch_makes_report_incomplete_and_check_not_evaluated() {
     changed.patch = None;
     let report = review(&snapshot(vec![changed]));
     assert!(!report.input_complete);
-    assert!(report.checks.iter().any(|check| check.rule_id == "GDN-DIFF-001" && matches!(check.status, ReviewStatus::NotEvaluated)));
+    assert!(
+        report
+            .checks
+            .iter()
+            .any(|check| check.rule_id == "GDN-DIFF-001"
+                && matches!(check.status, ReviewStatus::NotEvaluated))
+    );
 }
 
 #[test]
 fn rust_source_without_test_path_is_flagged_as_heuristic() {
-    let report = review(&snapshot(vec![file("src/runtime.rs", "@@ -1 +1 @@\n-old\n+new")]));
-    assert!(report.findings.iter().any(|finding| finding.rule_id == "GDN-TEST-001"));
+    let report = review(&snapshot(vec![file(
+        "src/runtime.rs",
+        "@@ -1 +1 @@\n-old\n+new",
+    )]));
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|finding| finding.rule_id == "GDN-TEST-001")
+    );
 }
 
 #[test]
@@ -77,5 +113,10 @@ fn truncated_github_file_listing_makes_report_incomplete() {
     input.files_complete = false;
     let report = review(&input);
     assert!(!report.input_complete);
-    assert!(report.limitations.iter().any(|item| item.contains("truncated")));
+    assert!(
+        report
+            .limitations
+            .iter()
+            .any(|item| item.contains("truncated"))
+    );
 }

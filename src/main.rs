@@ -1,7 +1,7 @@
 use std::{env, io::Read, process, time::Duration};
 
 use serde::Deserialize;
-use syntra_guardian::review::{review, ChangedFile, PullRequestSnapshot};
+use syntra_guardian::review::{ChangedFile, PullRequestSnapshot, review};
 
 const MAX_PAGES: u32 = 10;
 const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
@@ -55,9 +55,9 @@ fn run() -> Result<(), String> {
         !part.is_empty()
             && part != "."
             && part != ".."
-            && part.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
-            })
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
     };
     if !valid_component(owner) || !valid_component(name) || name.contains('/') {
         return Err("repository must contain valid OWNER and REPOSITORY names".to_owned());
@@ -84,7 +84,8 @@ fn run() -> Result<(), String> {
         let count = batch.len();
         for file in batch {
             if let Some(patch) = &file.patch {
-                patch_bytes = patch_bytes.checked_add(patch.len())
+                patch_bytes = patch_bytes
+                    .checked_add(patch.len())
                     .ok_or("patch size counter overflowed")?;
                 if patch_bytes > MAX_PATCH_BYTES {
                     eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
@@ -121,7 +122,10 @@ fn run() -> Result<(), String> {
         serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
     );
     if !report.input_complete {
-        return Err("review input is incomplete; inspect the JSON limitations before relying on findings".to_owned());
+        return Err(
+            "review input is incomplete; inspect the JSON limitations before relying on findings"
+                .to_owned(),
+        );
     }
     Ok(())
 }

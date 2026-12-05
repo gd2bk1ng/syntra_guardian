@@ -122,17 +122,25 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
         limitations.push("Commit identifiers could not be validated.".to_owned());
     }
 
-    let patch_bytes = snapshot.files.iter().filter_map(|file| file.patch.as_ref())
+    let patch_bytes = snapshot
+        .files
+        .iter()
+        .filter_map(|file| file.patch.as_ref())
         .try_fold(0usize, |total, patch| total.checked_add(patch.len()));
     let patches_complete = snapshot.files_complete
         && snapshot.files.len() <= MAX_FILES
         && snapshot.files.iter().all(|file| file.patch.is_some())
         && patch_bytes.is_some_and(|total| total <= MAX_PATCH_BYTES);
     if !snapshot.files_complete {
-        limitations.push("GitHub file listing was truncated or exceeded the configured page bound.".to_owned());
+        limitations.push(
+            "GitHub file listing was truncated or exceeded the configured page bound.".to_owned(),
+        );
     }
     if snapshot.files.iter().any(|file| file.patch.is_none()) {
-        limitations.push("One or more files have no patch (for example binary, generated, or oversized files).".to_owned());
+        limitations.push(
+            "One or more files have no patch (for example binary, generated, or oversized files)."
+                .to_owned(),
+        );
     }
     if snapshot.files.len() > MAX_FILES {
         limitations.push("Changed-file count exceeds the 1,000-file review bound.".to_owned());
@@ -151,19 +159,27 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
             ReviewStatus::NotEvaluated
         },
         summary: if patches_complete {
-            format!("All {} changed-file patches are available within configured bounds.", snapshot.files.len())
+            format!(
+                "All {} changed-file patches are available within configured bounds.",
+                snapshot.files.len()
+            )
         } else {
             "Complete patch coverage was not available.".to_owned()
         },
     });
 
-    let workflow_files: Vec<_> = snapshot.files.iter()
+    let workflow_files: Vec<_> = snapshot
+        .files
+        .iter()
         .filter(|file| file.filename.starts_with(".github/workflows/"))
         .collect();
     let mut workflow_evidence = Vec::new();
     for file in &workflow_files {
         if let Some(patch) = &file.patch {
-            for line in patch.lines().filter(|line| line.starts_with('+') && !line.starts_with("+++")) {
+            for line in patch
+                .lines()
+                .filter(|line| line.starts_with('+') && !line.starts_with("+++"))
+            {
                 let lower = line.to_ascii_lowercase();
                 if lower.contains("pull_request_target")
                     || lower.contains("write-all")
@@ -212,7 +228,9 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
         summary: format!("{} workflow file(s) changed.", workflow_files.len()),
     });
 
-    let dependency_files: Vec<_> = snapshot.files.iter()
+    let dependency_files: Vec<_> = snapshot
+        .files
+        .iter()
         .filter(|file| is_dependency_file(&file.filename))
         .collect();
     if !dependency_files.is_empty() {
@@ -234,10 +252,14 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
         summary: format!("{} dependency file(s) changed.", dependency_files.len()),
     });
 
-    let source_files: Vec<_> = snapshot.files.iter()
-        .filter(|file| file.filename.ends_with(".rs")
-            && !file.filename.starts_with("tests/")
-            && !file.filename.contains("/tests/"))
+    let source_files: Vec<_> = snapshot
+        .files
+        .iter()
+        .filter(|file| {
+            file.filename.ends_with(".rs")
+                && !file.filename.starts_with("tests/")
+                && !file.filename.contains("/tests/")
+        })
         .collect();
     let test_files_changed = snapshot.files.iter().any(|file| {
         file.filename.starts_with("tests/")
@@ -270,12 +292,21 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
         },
     });
 
-    let api_evidence: Vec<_> = snapshot.files.iter()
+    let api_evidence: Vec<_> = snapshot
+        .files
+        .iter()
         .filter(|file| file.filename.ends_with(".rs"))
-        .filter_map(|file| file.patch.as_ref().map(|patch| (file.filename.as_str(), patch)))
-        .flat_map(|(name, patch)| patch.lines()
-            .filter(|line| line.starts_with("+pub ") || line.starts_with("+    pub "))
-            .map(move |line| format!("{name}: {}", line.trim())))
+        .filter_map(|file| {
+            file.patch
+                .as_ref()
+                .map(|patch| (file.filename.as_str(), patch))
+        })
+        .flat_map(|(name, patch)| {
+            patch
+                .lines()
+                .filter(|line| line.starts_with("+pub ") || line.starts_with("+    pub "))
+                .map(move |line| format!("{name}: {}", line.trim()))
+        })
         .take(50)
         .collect();
     if !api_evidence.is_empty() {
@@ -294,7 +325,10 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
         } else {
             ReviewStatus::Findings
         },
-        summary: format!("{} potential public declaration(s) detected.", api_evidence.len()),
+        summary: format!(
+            "{} potential public declaration(s) detected.",
+            api_evidence.len()
+        ),
     });
 
     if !patches_complete || !metadata_valid {
@@ -309,7 +343,8 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
         state: snapshot.state.clone(),
         draft: snapshot.draft,
         policy_source: "Guardian compiled-in deterministic rules".to_owned(),
-        analysis_scope: "Bounded lexical checks; not semantic analysis or a complete security audit.".to_owned(),
+        analysis_scope:
+            "Bounded lexical checks; not semantic analysis or a complete security audit.".to_owned(),
         files_inspected: snapshot.files.len().min(MAX_FILES),
         input_complete: patches_complete && metadata_valid,
         checks,
@@ -325,9 +360,21 @@ fn valid_sha(value: &str) -> bool {
 fn is_dependency_file(path: &str) -> bool {
     matches!(
         path,
-        "Cargo.toml" | "Cargo.lock" | "package.json" | "package-lock.json"
-            | "pnpm-lock.yaml" | "yarn.lock" | "requirements.txt"
-            | "pyproject.toml" | "poetry.lock" | "Pipfile" | "Pipfile.lock"
-            | "go.mod" | "go.sum" | "Gemfile" | "Gemfile.lock"
-    ) || path.ends_with(".csproj") || path.ends_with(".sln")
+        "Cargo.toml"
+            | "Cargo.lock"
+            | "package.json"
+            | "package-lock.json"
+            | "pnpm-lock.yaml"
+            | "yarn.lock"
+            | "requirements.txt"
+            | "pyproject.toml"
+            | "poetry.lock"
+            | "Pipfile"
+            | "Pipfile.lock"
+            | "go.mod"
+            | "go.sum"
+            | "Gemfile"
+            | "Gemfile.lock"
+    ) || path.ends_with(".csproj")
+        || path.ends_with(".sln")
 }
