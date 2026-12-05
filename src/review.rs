@@ -1,0 +1,324 @@
+//! Deterministic, read-only pull-request review primitives.
+//!
+//! GitHub patches are untrusted data. This module never executes their
+//! contents. Checks are conservative and report their limitations.
+
+use crate::FindingSeverity;
+use serde::{Deserialize, Serialize};
+
+const MAX_FILES: usize = 1_000;
+const MAX_PATCH_BYTES: usize = 2 * 1024 * 1024;
+
+/// Metadata and bounded file changes fetched from GitHub's read-only API.
+#[derive(Debug, Clone, Deserialize)]
+pub struct PullRequestSnapshot {
+    pub title: String,
+    pub html_url: String,
+    pub state: String,
+    pub draft: bool,
+    pub base_sha: String,
+    pub head_sha: String,
+    pub files: Vec<ChangedFile>,
+    pub files_complete: bool,
+}
+
+/// One changed file. A missing patch is not silently treated as an empty diff.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ChangedFile {
+    pub filename: String,
+    pub status: String,
+    pub additions: u64,
+    pub deletions: u64,
+    pub patch: Option<String>,
+}
+
+/// Machine-readable result of deterministic review.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReviewReport {
+    pub schema_version: u32,
+    pub pull_request: String,
+    pub title: String,
+    pub base_sha: String,
+    pub head_sha: String,
+    pub files_inspected: usize,
+    pub complete: bool,
+    pub checks: Vec<ReviewCheck>,
+    pub findings: Vec<ReviewFinding>,
+    pub limitations: Vec<String>,
+}
+
+/// Status for an individual review rule.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewStatus {
+    Passed,
+    Findings,
+    NotEvaluated,
+}
+
+/// One deterministic check and its outcome.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReviewCheck {
+    pub rule_id: String,
+    pub status: ReviewStatus,
+    pub summary: String,
+}
+
+/// Evidence attached to a finding.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReviewFinding {
+    pub rule_id: String,
+    pub severity: FindingSeverityJson,
+    pub title: String,
+    pub detail: String,
+    pub evidence: Vec<String>,
+}
+
+/// JSON-friendly severity representation.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingSeverityJson {
+    Informational,
+    Warning,
+    Error,
+}
+
+impl From<FindingSeverity> for FindingSeverityJson {
+    fn from(value: FindingSeverity) -> Self {
+        match value {
+            FindingSeverity::Informational => Self::Informational,
+            FindingSeverity::Warning => Self::Warning,
+            FindingSeverity::Error => Self::Error,
+        }
+    }
+}
+
+/// Run bounded deterministic checks over a GitHub pull-request snapshot.
+pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
+    let mut checks = Vec::new();
+    let mut findings = Vec::new();
+    let mut limitations = Vec::new();
+
+    let metadata_valid = valid_sha(&snapshot.base_sha) && valid_sha(&snapshot.head_sha);
+    checks.push(ReviewCheck {
+        rule_id: "GDN-META-001".to_owned(),
+        status: if metadata_valid {
+            ReviewStatus::Passed
+        } else {
+            ReviewStatus::NotEvaluated
+        },
+        summary: if metadata_valid {
+            "Base and head commit identifiers have valid SHA-1/SHA-256 shapes.".to_owned()
+        } else {
+            "Commit metadata is missing or malformed; provenance-sensitive checks cannot run."
+                .to_owned()
+        },
+    });
+    if !metadata_valid {
+        limitations.push("Commit identifiers could not be validated.".to_owned());
+    }
+
+    let patch_bytes = snapshot.files.iter().filter_map(|file| file.patch.as_ref())
+        .try_fold(0usize, |total, patch| total.checked_add(patch.len()));
+    let patches_complete = snapshot.files.len() <= MAX_FILES
+        && snapshot.files.iter().all(|file| file.patch.is_some())
+        && patch_bytes.is_some_and(|total| total <= MAX_PATCH_BYTES);
+    if !snapshot.files_complete {
+        limitations.push("GitHub file listing was truncated or exceeded the configured page bound.".to_owned());
+    }
+    if snapshot.files.iter().any(|file| file.patch.is_none()) {
+        limitations.push("One or more files have no patch (for example binary, generated, or oversized files).".to_owned());
+    }
+    if snapshot.files.len() > MAX_FILES {
+        limitations.push("Changed-file count exceeds the 1,000-file review bound.".to_owned());
+    }
+    if patch_bytes.is_none_or(|total| total > MAX_PATCH_BYTES) {
+        limitations.push("Combined patch data exceeds the 2 MiB review bound.".to_owned());
+    }
+    if !patches_complete {
+        limitations.push("Patch coverage is incomplete; checks that require full diff evidence are not complete.".to_owned());
+    }
+    checks.push(ReviewCheck {
+        rule_id: "GDN-DIFF-001".to_owned(),
+        status: if patches_complete {
+            ReviewStatus::Passed
+        } else {
+            ReviewStatus::NotEvaluated
+        },
+        summary: if patches_complete {
+            format!("All {} changed-file patches are available within configured bounds.", snapshot.files.len())
+        } else {
+            "Complete patch coverage was not available.".to_owned()
+        },
+    });
+
+    let workflow_files: Vec<_> = snapshot.files.iter()
+        .filter(|file| file.filename.starts_with(".github/workflows/"))
+        .collect();
+    let mut workflow_evidence = Vec::new();
+    for file in &workflow_files {
+        if let Some(patch) = &file.patch {
+            for line in patch.lines().filter(|line| line.starts_with('+') && !line.starts_with("+++")) {
+                let lower = line.to_ascii_lowercase();
+                if lower.contains("pull_request_target")
+                    || lower.contains("write-all")
+                    || (lower.contains("permissions:") && lower.contains("write"))
+                    || (lower.contains("contents:") && lower.contains("write"))
+                    || (lower.contains("pull-requests:") && lower.contains("write"))
+                {
+                    workflow_evidence.push(format!("{}: {}", file.filename, line.trim()));
+                }
+            }
+        }
+    }
+    if !workflow_files.is_empty() {
+        let suspicious = !workflow_evidence.is_empty();
+        findings.push(ReviewFinding {
+            rule_id: "GDN-WORKFLOW-001".to_owned(),
+            severity: if suspicious {
+                FindingSeverityJson::Error
+            } else {
+                FindingSeverityJson::Warning
+            },
+            title: if suspicious {
+                "Potentially privileged workflow change".to_owned()
+            } else {
+                "Workflow changes require maintainer review".to_owned()
+            },
+            detail: if suspicious {
+                "Added workflow lines contain a privileged trigger or write-permission pattern. This lexical check is not a complete YAML or Actions security analysis.".to_owned()
+            } else {
+                "A workflow file changed. Review triggers, permissions, action pinning, and untrusted-input handling.".to_owned()
+            },
+            evidence: if suspicious {
+                workflow_evidence
+            } else {
+                workflow_files.iter().map(|file| file.filename.clone()).collect()
+            },
+        });
+    }
+    checks.push(ReviewCheck {
+        rule_id: "GDN-WORKFLOW-001".to_owned(),
+        status: if workflow_files.is_empty() {
+            ReviewStatus::Passed
+        } else {
+            ReviewStatus::Findings
+        },
+        summary: format!("{} workflow file(s) changed.", workflow_files.len()),
+    });
+
+    let dependency_files: Vec<_> = snapshot.files.iter()
+        .filter(|file| is_dependency_file(&file.filename))
+        .collect();
+    if !dependency_files.is_empty() {
+        findings.push(ReviewFinding {
+            rule_id: "GDN-DEPENDENCY-001".to_owned(),
+            severity: FindingSeverityJson::Warning,
+            title: "Dependency manifest or lockfile changed".to_owned(),
+            detail: "Review new or changed dependencies for provenance, maintenance, licensing, feature flags, and supply-chain risk.".to_owned(),
+            evidence: dependency_files.iter().map(|file| file.filename.clone()).collect(),
+        });
+    }
+    checks.push(ReviewCheck {
+        rule_id: "GDN-DEPENDENCY-001".to_owned(),
+        status: if dependency_files.is_empty() {
+            ReviewStatus::Passed
+        } else {
+            ReviewStatus::Findings
+        },
+        summary: format!("{} dependency file(s) changed.", dependency_files.len()),
+    });
+
+    let source_files: Vec<_> = snapshot.files.iter()
+        .filter(|file| file.filename.ends_with(".rs")
+            && !file.filename.starts_with("tests/")
+            && !file.filename.contains("/tests/"))
+        .collect();
+    let test_files_changed = snapshot.files.iter().any(|file| {
+        file.filename.starts_with("tests/")
+            || file.filename.contains("/tests/")
+            || file.filename.ends_with("_test.rs")
+            || file.filename.ends_with("_tests.rs")
+    });
+    if !source_files.is_empty() && !test_files_changed {
+        findings.push(ReviewFinding {
+            rule_id: "GDN-TEST-001".to_owned(),
+            severity: FindingSeverityJson::Warning,
+            title: "Rust source changed without an obvious test-file change".to_owned(),
+            detail: "This path-based heuristic cannot determine whether existing tests cover the change. Confirm regression and adversarial coverage.".to_owned(),
+            evidence: source_files.iter().map(|file| file.filename.clone()).collect(),
+        });
+    }
+    checks.push(ReviewCheck {
+        rule_id: "GDN-TEST-001".to_owned(),
+        status: if source_files.is_empty() || test_files_changed {
+            ReviewStatus::Passed
+        } else {
+            ReviewStatus::Findings
+        },
+        summary: if source_files.is_empty() {
+            "No Rust source files changed.".to_owned()
+        } else if test_files_changed {
+            "Rust source and at least one obvious test path changed.".to_owned()
+        } else {
+            "No obvious test path changed alongside Rust source.".to_owned()
+        },
+    });
+
+    let api_evidence: Vec<_> = snapshot.files.iter()
+        .filter(|file| file.filename.ends_with(".rs"))
+        .filter_map(|file| file.patch.as_ref().map(|patch| (file.filename.as_str(), patch)))
+        .flat_map(|(name, patch)| patch.lines()
+            .filter(|line| line.starts_with("+pub ") || line.starts_with("+    pub "))
+            .map(move |line| format!("{name}: {}", line.trim())))
+        .take(50)
+        .collect();
+    if !api_evidence.is_empty() {
+        findings.push(ReviewFinding {
+            rule_id: "GDN-API-001".to_owned(),
+            severity: FindingSeverityJson::Informational,
+            title: "Potential public Rust API addition".to_owned(),
+            detail: "New public declarations were detected lexically. Review API stability, naming, documentation, and compatibility; this is not a semantic Rust analysis.".to_owned(),
+            evidence: api_evidence.clone(),
+        });
+    }
+    checks.push(ReviewCheck {
+        rule_id: "GDN-API-001".to_owned(),
+        status: if api_evidence.is_empty() {
+            ReviewStatus::Passed
+        } else {
+            ReviewStatus::Findings
+        },
+        summary: format!("{} potential public declaration(s) detected.", api_evidence.len()),
+    });
+
+    if !patches_complete || !metadata_valid {
+        limitations.push("A complete report cannot be claimed while required metadata or diff evidence is unavailable.".to_owned());
+    }
+    ReviewReport {
+        schema_version: 1,
+        pull_request: snapshot.html_url.clone(),
+        title: snapshot.title.clone(),
+        base_sha: snapshot.base_sha.clone(),
+        head_sha: snapshot.head_sha.clone(),
+        files_inspected: snapshot.files.len().min(MAX_FILES),
+        complete: patches_complete && metadata_valid,
+        checks,
+        findings,
+        limitations,
+    }
+}
+
+fn valid_sha(value: &str) -> bool {
+    matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn is_dependency_file(path: &str) -> bool {
+    matches!(
+        path,
+        "Cargo.toml" | "Cargo.lock" | "package.json" | "package-lock.json"
+            | "pnpm-lock.yaml" | "yarn.lock" | "requirements.txt"
+            | "pyproject.toml" | "poetry.lock" | "Pipfile" | "Pipfile.lock"
+            | "go.mod" | "go.sum" | "Gemfile" | "Gemfile.lock"
+    ) || path.ends_with(".csproj") || path.ends_with(".sln")
+}
