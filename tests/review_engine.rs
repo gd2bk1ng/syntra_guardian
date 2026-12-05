@@ -71,3 +71,11 @@ fn malformed_commit_metadata_prevents_complete_report() {
     let report = review(&input);
     assert!(!report.complete);
 }
+#[test]
+fn truncated_github_file_listing_makes_report_incomplete() {
+    let mut input = snapshot(Vec::new());
+    input.files_complete = false;
+    let report = review(&input);
+    assert!(!report.complete);
+    assert!(report.limitations.iter().any(|item| item.contains("truncated")));
+}
