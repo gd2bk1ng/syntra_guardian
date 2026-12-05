@@ -1,9 +1,11 @@
-use std::{env, process};
+use std::{env, io::Read, process, time::Duration};
 
 use serde::Deserialize;
 use syntra_guardian::review::{review, ChangedFile, PullRequestSnapshot};
 
 const MAX_PAGES: u32 = 10;
+const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_PATCH_BYTES: usize = 2 * 1024 * 1024;
 const USER_AGENT: &str = "syntra-guardian/0.1 (read-only PR reviewer)";
 
 #[derive(Deserialize)]
@@ -49,7 +51,9 @@ fn run() -> Result<(), String> {
     if repo.split('/').count() != 2 || repo.chars().any(char::is_whitespace) {
         return Err("repository must be in OWNER/REPOSITORY form".to_owned());
     }
-    let number: u64 = args[3].parse().map_err(|_| "pull request number must be a positive integer")?;
+    let number: u64 = args[3]
+        .parse()
+        .map_err(|_| "pull request number must be a positive integer")?;
     if number == 0 {
         return Err("pull request number must be positive".to_owned());
     }
@@ -59,19 +63,31 @@ fn run() -> Result<(), String> {
     if pr.state != "open" {
         eprintln!("notice: pull request state is {}", pr.state);
     }
+
     let mut files = Vec::new();
     let mut files_complete = false;
-    for page in 1..=MAX_PAGES {
+    let mut patch_bytes = 0usize;
+    'pages: for page in 1..=MAX_PAGES {
         let url = format!("{base_url}/files?per_page=100&page={page}");
         let batch: Vec<FileResponse> = get_json(&url)?;
         let count = batch.len();
-        files.extend(batch.into_iter().map(|file| ChangedFile {
-            filename: file.filename,
-            status: file.status,
-            additions: file.additions,
-            deletions: file.deletions,
-            patch: file.patch,
-        }));
+        for file in batch {
+            if let Some(patch) = &file.patch {
+                patch_bytes = patch_bytes.checked_add(patch.len())
+                    .ok_or("patch size counter overflowed")?;
+                if patch_bytes > MAX_PATCH_BYTES {
+                    eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
+                    break 'pages;
+                }
+            }
+            files.push(ChangedFile {
+                filename: file.filename,
+                status: file.status,
+                additions: file.additions,
+                deletions: file.deletions,
+                patch: file.patch,
+            });
+        }
         if count < 100 {
             files_complete = true;
             break;
@@ -89,7 +105,10 @@ fn run() -> Result<(), String> {
         files_complete,
     };
     let report = review(&snapshot);
-    println!("{}", serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+    );
     if !report.complete {
         eprintln!("notice: review is incomplete; inspect limitations before relying on findings");
     }
@@ -97,7 +116,13 @@ fn run() -> Result<(), String> {
 }
 
 fn get_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
-    let mut request = ureq::get(url)
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(20))
+        .timeout_write(Duration::from_secs(10))
+        .build();
+    let mut request = agent
+        .get(url)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "application/vnd.github+json")
         .set("X-GitHub-Api-Version", "2022-11-28");
@@ -110,6 +135,15 @@ fn get_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
         ureq::Error::Status(code, _) => format!("GitHub API returned HTTP {code} for {url}"),
         ureq::Error::Transport(error) => format!("GitHub API transport error: {error}"),
     })?;
-    let body = response.into_string().map_err(|error| format!("could not read GitHub response: {error}"))?;
-    serde_json::from_str(&body).map_err(|error| format!("could not parse GitHub response from {url}: {error}"))
+    let mut body = String::new();
+    response
+        .into_reader()
+        .take(MAX_RESPONSE_BYTES + 1)
+        .read_to_string(&mut body)
+        .map_err(|error| format!("could not read GitHub response: {error}"))?;
+    if body.len() as u64 > MAX_RESPONSE_BYTES {
+        return Err(format!("GitHub response exceeded the 4 MiB limit: {url}"));
+    }
+    serde_json::from_str(&body)
+        .map_err(|error| format!("could not parse GitHub response from {url}: {error}"))
 }
