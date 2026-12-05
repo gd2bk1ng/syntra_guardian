@@ -109,7 +109,7 @@ fn run() -> Result<(), String> {
         "{}",
         serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
     );
-    if !report.complete {
+    if !report.input_complete {
         eprintln!("notice: review is incomplete; inspect limitations before relying on findings");
     }
     Ok(())
