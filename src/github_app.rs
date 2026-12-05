@@ -19,6 +19,7 @@ const MAX_PRIVATE_KEY_BYTES: u64 = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 const USER_AGENT: &str = "syntra-guardian/0.2 (read-only GitHub App client)";
 
+#[derive(Debug)]
 struct AppConfig {
     client_id: String,
     installation_id: u64,
@@ -207,7 +208,10 @@ fn request_installation_token(
 
     let token_response: InstallationTokenResponse = serde_json::from_slice(&response_body)
         .map_err(|_| "GitHub returned an invalid installation-token response".to_owned())?;
-    if token_response.token.trim().is_empty() || token_response.expires_at.trim().is_empty() {
+    if token_response.token.trim().is_empty()
+        || token_response.token.trim() != token_response.token
+        || token_response.expires_at.trim().is_empty()
+    {
         return Err("GitHub returned an incomplete installation-token response".to_owned());
     }
 
