@@ -29,7 +29,7 @@ fn ordinary_source_and_test_change_produces_complete_report() {
         file("src/lib.rs", "@@ -1 +1 @@\n-old\n+new"),
         file("tests/review.rs", "@@ -1 +1 @@\n-old\n+new"),
     ]));
-    assert!(report.complete);
+    assert!(report.input_complete);
     assert!(report.findings.iter().all(|finding| finding.rule_id != "GDN-TEST-001"));
 }
 
@@ -54,7 +54,7 @@ fn missing_patch_makes_report_incomplete_and_check_not_evaluated() {
     let mut changed = file("src/lib.rs", "");
     changed.patch = None;
     let report = review(&snapshot(vec![changed]));
-    assert!(!report.complete);
+    assert!(!report.input_complete);
     assert!(report.checks.iter().any(|check| check.rule_id == "GDN-DIFF-001" && matches!(check.status, ReviewStatus::NotEvaluated)));
 }
 
@@ -69,13 +69,13 @@ fn malformed_commit_metadata_prevents_complete_report() {
     let mut input = snapshot(Vec::new());
     input.base_sha = "bad".to_owned();
     let report = review(&input);
-    assert!(!report.complete);
+    assert!(!report.input_complete);
 }
 #[test]
 fn truncated_github_file_listing_makes_report_incomplete() {
     let mut input = snapshot(Vec::new());
     input.files_complete = false;
     let report = review(&input);
-    assert!(!report.complete);
+    assert!(!report.input_complete);
     assert!(report.limitations.iter().any(|item| item.contains("truncated")));
 }
