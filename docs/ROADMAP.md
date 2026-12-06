@@ -69,7 +69,7 @@ The App integration must not be described as installed or operational until the 
 
 ## G3 — Deterministic review intelligence
 
-<badge>IMPLEMENTATION SLICES MERGED — EVALUATION AND RELEASE GATES OPEN</badge>
+**Implementation slices merged — evaluation and release gates open**
 
 G3.0, G3.1a–d, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. The implementation includes a versioned schema-v2 report model, stable finding identity and structured evidence, conservative rule outcomes, an 18-case synthetic evaluation corpus, and a bounded offline resource benchmark. The CLI still emits schema v1; schema-v2 CLI migration is not yet complete.
 
