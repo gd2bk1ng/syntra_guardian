@@ -289,7 +289,6 @@ pub struct EvidenceV2 {
     pub truncated: bool,
 }
 
-
 /// Domain separator and algorithm version for stable finding identifiers.
 pub const FINDING_ID_DOMAIN: &[u8] = b"syntra-guardian:finding:v1\0";
 pub const FINDING_ID_ALGORITHM_VERSION: u32 = 1;
@@ -436,7 +435,6 @@ pub struct ReviewReportV2 {
     pub limitations: Vec<String>,
 }
 
-
 /// Evidence and identity limits for schema-v2 reports.
 pub const MAX_EVIDENCE_PER_FINDING: usize = 100;
 pub const MAX_EVIDENCE_EXCERPT_BYTES: usize = 512;
@@ -519,9 +517,10 @@ impl ReviewReportV2 {
             // cannot be interpreted as evidence that no public API was added.
             if check.rule_id == "GDN-API-001"
                 && matches!(status, CheckStatusV2::Passed)
-                && snapshot.files.iter().any(|file| {
-                    file.filename.ends_with(".rs") && file.patch.is_none()
-                })
+                && snapshot
+                    .files
+                    .iter()
+                    .any(|file| file.filename.ends_with(".rs") && file.patch.is_none())
             {
                 status = CheckStatusV2::NotEvaluated;
                 summary = "Public Rust API detection was not evaluated because patch evidence is missing.".to_owned();
@@ -549,8 +548,7 @@ impl ReviewReportV2 {
             );
         }
         if checks.iter().any(|check| {
-            check.rule_id == "GDN-API-001"
-                && matches!(check.status, CheckStatusV2::NotEvaluated)
+            check.rule_id == "GDN-API-001" && matches!(check.status, CheckStatusV2::NotEvaluated)
         }) {
             limitations.push(
                 "Public Rust API detection was not evaluated completely because one or more changed Rust patches were unavailable."
@@ -661,9 +659,10 @@ fn build_finding_evidence(
 
         match rule_id {
             "GDN-WORKFLOW-001" | "GDN-API-001" => {
-                for line in patch.lines().filter(|line| {
-                    line.starts_with('+') && !line.starts_with("+++")
-                }) {
+                for line in patch
+                    .lines()
+                    .filter(|line| line.starts_with('+') && !line.starts_with("+++"))
+                {
                     let matched = if rule_id == "GDN-WORKFLOW-001" {
                         let lower = line.to_ascii_lowercase();
                         lower.contains("pull_request_target")
@@ -721,7 +720,10 @@ fn build_finding_evidence(
     }
 
     if rule_id == "GDN-TEST-001" {
-        let test_path_changed = snapshot.files.iter().any(|file| is_test_path(&file.filename));
+        let test_path_changed = snapshot
+            .files
+            .iter()
+            .any(|file| is_test_path(&file.filename));
         if !test_path_changed {
             push_bounded_evidence(
                 &mut evidence,
@@ -729,7 +731,9 @@ fn build_finding_evidence(
                 EvidenceV2 {
                     kind: EvidenceKind::CoverageGap,
                     location: None,
-                    excerpt: Some("No obvious test-file path changed in the bounded file list.".to_owned()),
+                    excerpt: Some(
+                        "No obvious test-file path changed in the bounded file list.".to_owned(),
+                    ),
                     input_hash: input_hash.map(str::to_owned),
                     truncated: false,
                 },
@@ -767,9 +771,8 @@ fn push_bounded_evidence(
         location.hunk = Some(bounded);
     }
     if let Some(excerpt) = record.excerpt.take() {
-        let per_record_limit = MAX_EVIDENCE_EXCERPT_BYTES.min(
-            MAX_REPORT_EVIDENCE_EXCERPT_BYTES.saturating_sub(budget.excerpt_bytes),
-        );
+        let per_record_limit = MAX_EVIDENCE_EXCERPT_BYTES
+            .min(MAX_REPORT_EVIDENCE_EXCERPT_BYTES.saturating_sub(budget.excerpt_bytes));
         let bounded = truncate_utf8(&excerpt, per_record_limit);
         record.truncated |= bounded.len() < excerpt.len();
         budget.truncated |= record.truncated;
@@ -836,9 +839,12 @@ fn is_dependency_path(path: &str) -> bool {
 mod tests {
     use super::*;
 
-
-
-    fn schema_v2_metadata() -> (ToolMetadata, RuleSetMetadata, PullRequestMetadata, PolicyMetadata) {
+    fn schema_v2_metadata() -> (
+        ToolMetadata,
+        RuleSetMetadata,
+        PullRequestMetadata,
+        PolicyMetadata,
+    ) {
         (
             ToolMetadata {
                 name: "syntra-guardian".to_owned(),
@@ -887,14 +893,8 @@ mod tests {
             Some("@@ -1 +1,2 @@\n+permissions: write-all\n+name: CI"),
         )]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
-        let report = ReviewReportV2::from_snapshot(
-            &input,
-            tool,
-            rule_set,
-            pull_request,
-            policy,
-        )
-        .unwrap();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
         let finding = report
             .findings
             .iter()
@@ -918,14 +918,8 @@ mod tests {
     fn production_schema_v2_api_check_is_not_evaluated_when_rust_patch_is_missing() {
         let input = snapshot(vec![changed_file("src/lib.rs", None)]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
-        let report = ReviewReportV2::from_snapshot(
-            &input,
-            tool,
-            rule_set,
-            pull_request,
-            policy,
-        )
-        .unwrap();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
         let api_check = report
             .checks
             .iter()
@@ -948,14 +942,8 @@ mod tests {
             .collect::<String>();
         let input = snapshot(vec![changed_file(".github/workflows/ci.yml", Some(&patch))]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
-        let report = ReviewReportV2::from_snapshot(
-            &input,
-            tool,
-            rule_set,
-            pull_request,
-            policy,
-        )
-        .unwrap();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
         let finding = report
             .findings
             .iter()
@@ -964,9 +952,13 @@ mod tests {
         assert_eq!(finding.evidence.len(), MAX_EVIDENCE_PER_FINDING);
         assert!(finding.evidence.iter().all(|item| !item.truncated));
         assert!(!report.report_complete);
-        assert!(report.limitations.iter().any(|item| item.contains("truncated")));
+        assert!(
+            report
+                .limitations
+                .iter()
+                .any(|item| item.contains("truncated"))
+        );
     }
-
 
     #[test]
     fn evidence_excerpt_limit_sets_record_truncation_flag() {
@@ -1019,7 +1011,6 @@ mod tests {
         assert!(budget.truncated);
     }
 
-
     #[test]
     fn hunk_representation_is_bounded_when_supplied() {
         let mut evidence = Vec::new();
@@ -1040,7 +1031,13 @@ mod tests {
                 truncated: false,
             },
         );
-        let hunk = evidence[0].location.as_ref().unwrap().hunk.as_ref().unwrap();
+        let hunk = evidence[0]
+            .location
+            .as_ref()
+            .unwrap()
+            .hunk
+            .as_ref()
+            .unwrap();
         assert_eq!(hunk.len(), MAX_EVIDENCE_HUNK_BYTES);
         assert!(evidence[0].truncated);
         assert!(budget.truncated);
@@ -1085,15 +1082,28 @@ mod tests {
         assert_eq!(first, second);
         assert!(first.starts_with("sgf1:"));
         assert_eq!(first.len(), 69);
-        assert!(first[5..].bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()));
+        assert!(
+            first[5..]
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        );
     }
 
     #[test]
     fn finding_identity_separates_rule_version_and_finding_key() {
         let base = finding_id(&identity("GDN-TEST-001", 1, "rust-source")).unwrap();
-        assert_ne!(base, finding_id(&identity("GDN-API-001", 1, "rust-source")).unwrap());
-        assert_ne!(base, finding_id(&identity("GDN-TEST-001", 2, "rust-source")).unwrap());
-        assert_ne!(base, finding_id(&identity("GDN-TEST-001", 1, "other-key")).unwrap());
+        assert_ne!(
+            base,
+            finding_id(&identity("GDN-API-001", 1, "rust-source")).unwrap()
+        );
+        assert_ne!(
+            base,
+            finding_id(&identity("GDN-TEST-001", 2, "rust-source")).unwrap()
+        );
+        assert_ne!(
+            base,
+            finding_id(&identity("GDN-TEST-001", 1, "other-key")).unwrap()
+        );
     }
 
     #[test]
@@ -1107,10 +1117,20 @@ mod tests {
 
     #[test]
     fn finding_identity_rejects_empty_and_oversized_fields() {
-        assert_eq!(finding_id(&identity("", 1, "key")), Err(FindingIdentityError::EmptyRuleId));
-        assert_eq!(finding_id(&identity("RULE", 1, "")), Err(FindingIdentityError::EmptyFindingKey));
         assert_eq!(
-            finding_id(&identity(&"x".repeat(MAX_FINDING_IDENTITY_FIELD_BYTES + 1), 1, "key")),
+            finding_id(&identity("", 1, "key")),
+            Err(FindingIdentityError::EmptyRuleId)
+        );
+        assert_eq!(
+            finding_id(&identity("RULE", 1, "")),
+            Err(FindingIdentityError::EmptyFindingKey)
+        );
+        assert_eq!(
+            finding_id(&identity(
+                &"x".repeat(MAX_FINDING_IDENTITY_FIELD_BYTES + 1),
+                1,
+                "key"
+            )),
             Err(FindingIdentityError::IdentityFieldTooLong)
         );
     }
