@@ -19,4 +19,8 @@
 
 A future adapter may translate verified SyntraLang policy contracts into Guardian's internal policy representation. Keep the integration versioned and optional until SyntraLang's public contract is stable. Guardian must remain usable without SyntraLang installed.
 
+The schema-v2 report model records policy source kind, optional revision and content hash, and a verification flag. The current evaluation corpus supplies `CompiledIn`, no revision/hash, and `verified: false`. This accurately describes the current implementation; it is not a trusted-base policy loader and does not prove repository policy provenance.
+
+The CLI's current output remains schema v1. Schema-v2 construction is exercised by the corpus and resource benchmark; do not imply that the CLI has migrated its default output to v2.
+
 The initial Rust types only represent policy provenance and report status. They do not load Git history, verify branch protection, or enforce authorization.
