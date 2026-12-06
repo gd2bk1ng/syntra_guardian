@@ -26,11 +26,11 @@ A milestone is complete only when implementation, adversarial tests, documentati
 - [x] Add policy-provenance/report types and trust-boundary tests.
 - [x] Verify local formatting, compilation, tests, and Clippy on constrained hardware.
 - [x] Verify hosted CI on the foundation branch.
-- [ ] Review repository settings and branch protections.
+- [x] Review repository settings and verify the active `main` branch ruleset and required CI checks.
 
 ## G1 — Read-only PR inspection
 
-<badge>IMPLEMENTED — DRAFT PR #2</badge>
+<badge>IMPLEMENTED — EVALUATION AND SCHEMA WORK REMAIN</badge>
 
 - [x] Add a bounded, read-only GitHub REST client for public pull requests.
 - [x] Add deterministic checks for workflow changes, dependency manifests, likely missing tests, and potential public Rust API additions.
@@ -40,30 +40,36 @@ A milestone is complete only when implementation, adversarial tests, documentati
 - [ ] Expand real-world evaluation across varied PR sizes and change types; record false positives and missed cases.
 - [ ] Establish stable finding identifiers and report-schema versioning.
 
+G1's read-only CLI and bounded deterministic checks are merged and hosted-CI verified. Its real-world evaluation remains limited; the existing clean report must not be interpreted as evidence that the engine catches all relevant defects.
+
 The current engine is deliberately bounded and lexical in places. Its clean report is not a semantic analysis or a complete security audit.
 
 ## G2 — Trusted GitHub identity and policy
 
-<badge>IN PROGRESS — DRAFT PR #3</badge>
+<badge>IMPLEMENTATION MERGED — OPERATIONAL SETUP AND POLICY LOADING REMAIN</badge>
 
-- [x] Implement GitHub App installation authentication on a dedicated branch.
-- [x] Restrict the intended App integration to repository-scoped read-only metadata, contents, and pull-request access.
+- [x] Implement GitHub App authentication and repository-scoped installation-token handling (code merged; App not yet installed or live-tested).
+- [x] Restrict the App integration to read-only metadata and pull-request access; no Contents or write permission is requested or accepted.
 - [x] Harden private-key file handling, credential-buffer lifetimes, and installation-token expiry validation.
 - [x] Add tests for configuration, file permissions, symlink handling, and token expiry.
-- [ ] Complete security review of the authentication implementation and CI boundary.
-- [ ] Verify hosted CI on the exact PR head.
-- [ ] Merge only after explicit maintainer approval.
+- [x] Complete the scoped G2 security review of authentication and CI boundaries; this is not an independent full security audit.
+- [x] Verify hosted CI on the exact PR heads and post-merge `main` commits.
+- [x] Merge the reviewed G2 changes after explicit maintainer approval.
 - [ ] Generate and store the App private key locally; never commit it or paste it into chat.
 - [ ] Install the App only on explicitly selected repositories and verify the effective permissions.
+
+The App has not yet been installed, and no private key has been generated or live authentication smoke test completed. The merged authentication implementation is therefore not yet operational.
 - [ ] Load policy from the PR's actual trusted base commit, not from PR-controlled files or an assumed default branch.
 - [ ] Record policy source revision and content hash; fail closed when authoritative policy cannot be verified.
+
+The trusted-base policy loader is not implemented yet. Until it is, built-in review rules must not be described as policy loaded from a verified PR base.
 - [ ] Keep any future write/comment capability separate from the read-only inspection identity.
 
 The App integration must not be described as installed or operational until the maintainer completes local key generation and installation. Provenance metadata alone does not prove that a policy source is trusted.
 
 ## G3 — Deterministic review intelligence
 
-**Next implementation priority after G2 security gates.**
+**Next implementation priority.** G2 source hardening is merged; G3 can begin with deterministic schema, rule-quality, and evaluation work. Trusted-base policy loading remains a prerequisite before policy-sourced rules can be treated as authoritative.
 
 - [ ] Define a versioned finding/evidence schema: rule ID and version, severity, confidence/classification, input hashes, file and line/hunk locations, structured evidence, remediation, limitations, policy version, and tool version.
 - [ ] Improve Rust-aware analysis incrementally; distinguish lexical heuristics from syntax-aware or semantic results.
