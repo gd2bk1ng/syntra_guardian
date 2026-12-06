@@ -129,7 +129,6 @@ Not yet established:
 - Representative or independently labeled real-world quality data.
 - Meaningful production precision/recall or reviewer-impact metrics.
 - Live API-change, incomplete-input, and error-handling behavior.
-- Resource repeatability: **completed** for all six profiles. Remaining operational evidence is still limited.
 
 G3.3 should remain open until the maintainer and implementation review decide whether the remaining gaps require a narrowly scoped follow-up or are explicitly deferred with a reduced claim. Do not silently mark the evaluation gate complete.
 
