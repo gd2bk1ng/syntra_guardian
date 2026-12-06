@@ -376,3 +376,133 @@ mod collection_tests {
         assert_eq!(result.unwrap_err(), "simulated API page failure".to_owned());
     }
 }
+
+
+#[cfg(test)]
+mod http_tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread::{self, JoinHandle},
+    };
+
+    fn mock_response(
+        status: &str,
+        extra_headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> (String, JoinHandle<String>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let body = body.to_vec();
+        let headers = extra_headers
+            .iter()
+            .map(|(name, value)| format!("{name}: {value}\r\n"))
+            .collect::<String>();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            loop {
+                let count = stream.read(&mut chunk).unwrap();
+                if count == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..count]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+
+            let request = String::from_utf8_lossy(&request).into_owned();
+            let response_headers = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n",
+                body.len()
+            );
+            stream.write_all(response_headers.as_bytes()).unwrap();
+            stream.write_all(&body).unwrap();
+            request
+        });
+
+        (format!("http://{address}/test"), server)
+    }
+
+    #[derive(Deserialize)]
+    struct TestPayload {
+        value: u8,
+    }
+
+    #[test]
+    fn get_json_parses_response_and_sends_expected_github_headers() {
+        let (url, server) = mock_response(
+            "200 OK",
+            &[("Content-Type", "application/json")],
+            br#"{"value":7}"#,
+        );
+
+        let payload: TestPayload = get_json(&url, Some("local-test-token")).unwrap();
+        assert_eq!(payload.value, 7);
+
+        let request = server.join().unwrap().to_ascii_lowercase();
+        assert!(request.contains("user-agent: syntra-guardian/0.2 (read-only pr reviewer)"));
+        assert!(request.contains("accept: application/vnd.github+json"));
+        assert!(request.contains("x-github-api-version: 2022-11-28"));
+        assert!(request.contains("authorization: bearer local-test-token"));
+    }
+
+    #[test]
+    fn get_json_reports_http_status_without_echoing_response_body() {
+        for (status, expected) in [("403 Forbidden", "HTTP 403"), ("429 Too Many Requests", "HTTP 429")] {
+            let (url, server) = mock_response(
+                status,
+                &[("Content-Type", "application/json")],
+                br#"{"message":"private diagnostic body"}"#,
+            );
+
+            let result: Result<TestPayload, String> = get_json(&url, None);
+            let error = result.unwrap_err();
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("private diagnostic body"));
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn get_json_rejects_malformed_json() {
+        let (url, server) =
+            mock_response("200 OK", &[("Content-Type", "application/json")], b"{not-json");
+
+        let result: Result<TestPayload, String> = get_json(&url, None);
+        assert!(result.unwrap_err().contains("could not parse GitHub response"));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn get_json_rejects_response_larger_than_configured_bound() {
+        let oversized_body = vec![b'x'; MAX_RESPONSE_BYTES as usize + 1];
+        let (url, server) = mock_response("200 OK", &[], &oversized_body);
+
+        let result: Result<TestPayload, String> = get_json(&url, None);
+        assert!(result.unwrap_err().contains("GitHub response exceeded the 4 MiB limit"));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn get_json_does_not_follow_redirects() {
+        let (url, server) = mock_response(
+            "302 Found",
+            &[("Location", "http://127.0.0.1:1/redirect-target")],
+            b"",
+        );
+
+        let result: Result<TestPayload, String> = get_json(&url, None);
+        assert!(result.unwrap_err().contains("HTTP 302"));
+        let request = server.join().unwrap();
+        assert!(request.starts_with("GET /test HTTP/1.1"));
+    }
+}
