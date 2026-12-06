@@ -385,12 +385,21 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
     }
     checks.push(ReviewCheck {
         rule_id: "GDN-WORKFLOW-001".to_owned(),
-        status: if workflow_files.is_empty() {
-            ReviewStatus::Passed
-        } else {
+        status: if !workflow_files.is_empty() {
             ReviewStatus::Findings
+        } else if !snapshot.files_complete {
+            ReviewStatus::NotEvaluated
+        } else {
+            ReviewStatus::Passed
         },
-        summary: format!("{} workflow file(s) changed.", workflow_files.len()),
+        summary: if snapshot.files_complete {
+            format!("{} workflow file(s) changed.", workflow_files.len())
+        } else {
+            format!(
+                "{} workflow file(s) observed; file listing incomplete, so additional workflow changes may be absent.",
+                workflow_files.len()
+            )
+        },
     });
 
     let dependency_files: Vec<_> = snapshot
@@ -409,12 +418,21 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
     }
     checks.push(ReviewCheck {
         rule_id: "GDN-DEPENDENCY-001".to_owned(),
-        status: if dependency_files.is_empty() {
-            ReviewStatus::Passed
-        } else {
+        status: if !dependency_files.is_empty() {
             ReviewStatus::Findings
+        } else if !snapshot.files_complete {
+            ReviewStatus::NotEvaluated
+        } else {
+            ReviewStatus::Passed
         },
-        summary: format!("{} dependency file(s) changed.", dependency_files.len()),
+        summary: if snapshot.files_complete {
+            format!("{} dependency file(s) changed.", dependency_files.len())
+        } else {
+            format!(
+                "{} dependency file(s) observed; file listing incomplete, so additional dependency changes may be absent.",
+                dependency_files.len()
+            )
+        },
     });
 
     let source_files: Vec<_> = snapshot
@@ -466,18 +484,28 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
     checks.push(ReviewCheck {
         rule_id: "GDN-TEST-001".to_owned(),
         status: if source_files.is_empty() {
-            ReviewStatus::Passed
+            if snapshot.files_complete {
+                ReviewStatus::Passed
+            } else {
+                ReviewStatus::NotEvaluated
+            }
         } else if test_files.is_empty() {
             ReviewStatus::Findings
         } else {
             ReviewStatus::NotEvaluated
         },
-        summary: if source_files.is_empty() {
+        summary: if source_files.is_empty() && snapshot.files_complete {
             "No Rust source files changed.".to_owned()
-        } else if test_files.is_empty() {
+        } else if source_files.is_empty() {
+            "No Rust source file was observed in the incomplete listing; additional source changes may be absent.".to_owned()
+        } else if test_files.is_empty() && snapshot.files_complete {
             "Rust source changed without an obvious test path.".to_owned()
-        } else {
+        } else if test_files.is_empty() {
+            "Rust source changed without an obvious test path; file listing incomplete, so additional test paths may be absent.".to_owned()
+        } else if snapshot.files_complete {
             "Test path(s) changed, but their relationship to changed Rust source cannot be established from paths alone.".to_owned()
+        } else {
+            "Test path(s) and Rust source were observed, but their relationship is unverified and the file listing is incomplete.".to_owned()
         },
     });
 
@@ -516,22 +544,27 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
         rule_id: "GDN-API-001".to_owned(),
         status: if !api_evidence.is_empty() {
             ReviewStatus::Findings
-        } else if missing_rust_patches > 0 {
+        } else if missing_rust_patches > 0 || !snapshot.files_complete {
             ReviewStatus::NotEvaluated
         } else {
             ReviewStatus::Passed
         },
-        summary: if missing_rust_patches > 0 {
-            format!(
-                "{} potential public declaration(s) detected; {} changed Rust patch(es) unavailable.",
-                api_evidence.len(),
-                missing_rust_patches
-            )
-        } else {
-            format!(
+        summary: {
+            let mut summary = format!(
                 "{} potential public declaration(s) detected.",
                 api_evidence.len()
-            )
+            );
+            if missing_rust_patches > 0 {
+                summary.push_str(&format!(
+                    " {} changed Rust patch(es) unavailable.",
+                    missing_rust_patches
+                ));
+            }
+            if !snapshot.files_complete {
+                summary
+                    .push_str(" File listing incomplete; additional Rust changes may be absent.");
+            }
+            summary
         },
     });
 
