@@ -867,7 +867,11 @@ mod tests {
                 .into_iter()
                 .map(|rule_id| RuleVersion {
                     rule_id: rule_id.to_owned(),
-                    version: 1,
+                    version: if matches!(rule_id, "GDN-TEST-001" | "GDN-API-001") {
+                        2
+                    } else {
+                        1
+                    },
                 })
                 .collect(),
             },
@@ -914,6 +918,41 @@ mod tests {
                 && item.input_hash.is_some()
         }));
         assert!(report.report_complete);
+    }
+
+    #[test]
+    fn production_schema_v2_test_path_signal_is_not_reported_as_coverage() {
+        let input = snapshot(vec![
+            changed_file("src/runtime.rs", Some("+changed".to_owned().as_str())),
+            changed_file("tests/unrelated.rs", Some("+changed".to_owned().as_str())),
+        ]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let test_check = report
+            .checks
+            .iter()
+            .find(|check| check.rule_id == "GDN-TEST-001")
+            .unwrap();
+        assert_eq!(test_check.rule_version, 2);
+        assert_eq!(test_check.status, CheckStatusV2::NotEvaluated);
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| finding.rule_id == "GDN-TEST-001")
+            .unwrap();
+        assert_eq!(finding.rule_version, 2);
+        assert!(finding.evidence.iter().any(|item| {
+            item.location
+                .as_ref()
+                .is_some_and(|location| location.path == "src/runtime.rs")
+        }));
+        assert!(finding.evidence.iter().any(|item| {
+            item.location
+                .as_ref()
+                .is_some_and(|location| location.path == "tests/unrelated.rs")
+        }));
+        assert!(!report.report_complete);
     }
 
     #[test]
