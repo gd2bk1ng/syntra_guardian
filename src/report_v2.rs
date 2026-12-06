@@ -632,9 +632,7 @@ fn build_finding_evidence(
         let relevant = match rule_id {
             "GDN-WORKFLOW-001" => file.filename.starts_with(".github/workflows/"),
             "GDN-DEPENDENCY-001" => is_dependency_path(&file.filename),
-            "GDN-TEST-001" => {
-                is_rust_source_path(&file.filename) || is_test_path(&file.filename)
-            },
+            "GDN-TEST-001" => is_rust_source_path(&file.filename) || is_test_path(&file.filename),
             "GDN-API-001" => file.filename.ends_with(".rs"),
             _ => false,
         };
@@ -979,7 +977,10 @@ mod tests {
     #[test]
     fn production_schema_v2_preserves_positive_api_finding_with_missing_rust_patch() {
         let input = snapshot(vec![
-            changed_file("src/lib.rs", Some("@@ -1 +1,2 @@\n-old\n+pub fn new_api() {}")),
+            changed_file(
+                "src/lib.rs",
+                Some("@@ -1 +1,2 @@\n-old\n+pub fn new_api() {}"),
+            ),
             changed_file("src/runtime.rs", None),
         ]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
@@ -992,7 +993,11 @@ mod tests {
             .unwrap();
         assert_eq!(api_check.rule_version, 2);
         assert_eq!(api_check.status, CheckStatusV2::Findings);
-        assert!(api_check.summary.contains("1 changed Rust patch(es) unavailable"));
+        assert!(
+            api_check
+                .summary
+                .contains("1 changed Rust patch(es) unavailable")
+        );
         assert!(!report.report_complete);
         assert!(report.findings.iter().any(|finding| {
             finding.rule_id == "GDN-API-001"
