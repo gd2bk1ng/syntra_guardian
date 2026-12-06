@@ -427,7 +427,6 @@ fn is_dependency_file(path: &str) -> bool {
         || path.ends_with(".sln")
 }
 
-
 #[cfg(test)]
 mod input_collection_tests {
     use super::*;
