@@ -235,6 +235,94 @@ mod tests {
         assert!(!value["verified"].as_bool().unwrap());
     }
 
+    fn snapshot(files: Vec<ChangedFile>) -> PullRequestSnapshot {
+        PullRequestSnapshot {
+            title: "Input fixture".to_owned(),
+            html_url: "https://github.com/example/project/pull/7".to_owned(),
+            state: "open".to_owned(),
+            draft: false,
+            base_sha: "a".repeat(40),
+            head_sha: "b".repeat(40),
+            files,
+            files_complete: true,
+            collection_stop_reason: None,
+        }
+    }
+
+    fn changed_file(path: &str, patch: Option<&str>) -> ChangedFile {
+        ChangedFile {
+            filename: path.to_owned(),
+            status: "modified".to_owned(),
+            additions: 1,
+            deletions: 0,
+            patch: patch.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn canonical_input_hash_is_order_independent_and_sensitive_to_content() {
+        let original = snapshot(vec![
+            changed_file("src/a.rs", Some("+alpha")),
+            changed_file("src/b.rs", Some("+beta")),
+        ]);
+        let mut reordered = original.clone();
+        reordered.files.reverse();
+        assert_eq!(
+            InputCoverage::from_snapshot(&original).canonical_hash,
+            InputCoverage::from_snapshot(&reordered).canonical_hash
+        );
+
+        let mut changed = original.clone();
+        changed.files[0].patch = Some("+changed".to_owned());
+        assert_ne!(
+            InputCoverage::from_snapshot(&original).canonical_hash,
+            InputCoverage::from_snapshot(&changed).canonical_hash
+        );
+    }
+
+    #[test]
+    fn canonical_hash_distinguishes_missing_patch_from_empty_patch() {
+        let missing = snapshot(vec![changed_file("src/lib.rs", None)]);
+        let empty = snapshot(vec![changed_file("src/lib.rs", Some(""))]);
+        assert_ne!(
+            InputCoverage::from_snapshot(&missing).canonical_hash,
+            InputCoverage::from_snapshot(&empty).canonical_hash
+        );
+    }
+
+    #[test]
+    fn input_coverage_counts_missing_patches_and_collection_stop_reason() {
+        let mut input = snapshot(vec![
+            changed_file("src/lib.rs", Some("+x")),
+            changed_file("assets/image.bin", None),
+        ]);
+        input.files_complete = false;
+        input.collection_stop_reason = Some(InputCollectionStopReason::PatchByteLimitReached);
+
+        let coverage = InputCoverage::from_snapshot(&input);
+        assert!(!coverage.file_list_complete);
+        assert_eq!(coverage.files_received, 2);
+        assert_eq!(coverage.patches_available, 1);
+        assert_eq!(coverage.patches_missing, 1);
+        assert_eq!(coverage.patch_bytes, 2);
+        assert_eq!(
+            coverage.collection_stop_reason,
+            Some(InputCollectionStopReason::PatchByteLimitReached)
+        );
+        assert_eq!(coverage.canonical_hash.as_ref().map(String::len), Some(64));
+    }
+
+    #[test]
+    fn canonical_hash_is_absent_when_snapshot_exceeds_patch_budget() {
+        let oversized = snapshot(vec![changed_file(
+            "src/large.rs",
+            Some(&"x".repeat(MAX_PATCH_BYTES + 1)),
+        )]);
+        let coverage = InputCoverage::from_snapshot(&oversized);
+        assert_eq!(coverage.patch_bytes, MAX_PATCH_BYTES + 1);
+        assert!(coverage.canonical_hash.is_none());
+    }
+
     #[test]
     fn report_v2_serialization_is_deterministic_and_uses_schema_two() {
         let report = ReviewReportV2 {
