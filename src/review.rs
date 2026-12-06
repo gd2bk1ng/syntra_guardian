@@ -163,8 +163,7 @@ fn normalize_yaml_key(key: &str) -> &str {
 fn contains_event_name(value: &str, event: &str) -> bool {
     value
         .split(|character: char| {
-            character.is_ascii_whitespace()
-                || matches!(character, '[' | ']' | ',' | '"' | '\'')
+            character.is_ascii_whitespace() || matches!(character, '[' | ']' | ',' | '"' | '\'')
         })
         .any(|token| token == event)
 }
