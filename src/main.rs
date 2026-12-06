@@ -36,6 +36,7 @@ struct FileResponse {
     patch: Option<String>,
 }
 
+#[derive(Debug)]
 struct FileCollection {
     files: Vec<ChangedFile>,
     files_complete: bool,
