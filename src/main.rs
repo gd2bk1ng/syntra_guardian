@@ -394,6 +394,7 @@ mod http_tests {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let address = listener.local_addr().unwrap();
         let body = body.to_vec();
+        let status = status.to_owned();
         let headers = extra_headers
             .iter()
             .map(|(name, value)| format!("{name}: {value}\r\n"))
@@ -431,7 +432,7 @@ mod http_tests {
         (format!("http://{address}/test"), server)
     }
 
-    #[derive(Deserialize)]
+    #[derive(Debug, Deserialize)]
     struct TestPayload {
         value: u8,
     }
@@ -476,11 +477,18 @@ mod http_tests {
 
     #[test]
     fn get_json_rejects_malformed_json() {
-        let (url, server) =
-            mock_response("200 OK", &[("Content-Type", "application/json")], b"{not-json");
+        let (url, server) = mock_response(
+            "200 OK",
+            &[("Content-Type", "application/json")],
+            b"{not-json",
+        );
 
         let result: Result<TestPayload, String> = get_json(&url, None);
-        assert!(result.unwrap_err().contains("could not parse GitHub response"));
+        assert!(
+            result
+                .unwrap_err()
+                .contains("could not parse GitHub response")
+        );
         server.join().unwrap();
     }
 
