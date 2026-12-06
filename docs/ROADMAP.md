@@ -1,47 +1,172 @@
-# Roadmap
+# Syntra Guardian Roadmap
 
-A stage is complete only after implementation, adversarial tests, documentation, and verification support the claim.
+Syntra Guardian is a local-first, resource-conscious development partner. Its purpose is to reduce review fatigue and help a small team ship safer software faster through deterministic evidence, carefully bounded automation, and persistent project context.
+
+This roadmap is intentionally incremental. We will deliver useful capabilities in vertical slices, preserve a working read-only foundation, and avoid building autonomy before the trust boundaries are proven.
+
+A milestone is complete only when implementation, adversarial tests, documentation, and verification support the claim. A merged pull request or a successful compile alone does not establish completion. Performance and quality targets are measured, never assumed.
+
+## Product principles
+
+1. **Evidence before confidence.** Every finding should identify the rule, affected input, location, evidence, severity, confidence/classification, limitations, and remediation guidance.
+2. **Automation does not grant authority.** Model output, repository content, PR text, and generated patches are untrusted data. They never authorize actions.
+3. **Least privilege by default.** Read-only inspection comes first. Any write, execution, credential, or publication capability is separate, explicit, auditable, and opt-in.
+4. **Local-first and affordable.** The core must remain useful without paid model APIs or hosted infrastructure. Prefer deterministic computation, local storage, and local/open models where practical.
+5. **Small-device discipline.** Keep the default runtime suitable for constrained machines, including 8 GB systems. Add concurrency, heavyweight dependencies, or services only when measurements justify them.
+6. **Human control at consequential boundaries.** Humans retain approval for applying changes, publishing, pushing, creating PRs, changing permissions, and merging.
+7. **Continuity is a feature.** Preserve verified checkpoints, decisions, test evidence, open risks, and next steps so work can resume without rediscovery.
+8. **Measure review fatigue.** Track false positives, repeated findings, dismissed findings, time to resolution, human review time, and useful findings—not just the number of checks.
 
 ## G0 — Repository foundation
-- [x] Establish public repository and project intent.
+
+<badge>VERIFIED BASELINE</badge>
+
+- [x] Establish the public repository and project intent.
 - [x] Document architecture, security, threat model, and policy model.
 - [x] Add policy-provenance/report types and trust-boundary tests.
-- [x] Verify local formatting, compilation, tests, and Clippy on the maintainer's constrained hardware.
+- [x] Verify local formatting, compilation, tests, and Clippy on constrained hardware.
 - [x] Verify hosted CI on the foundation branch.
-- [ ] Review initial repository settings and branch protections.
+- [ ] Review repository settings and branch protections.
 
-## G1 — Read-only PR Guardian
+## G1 — Read-only PR inspection
+
+<badge>IMPLEMENTED — DRAFT PR #2</badge>
+
 - [x] Add a bounded, read-only GitHub REST client for public pull requests.
 - [x] Add deterministic checks for workflow changes, dependency manifests, likely missing tests, and potential public Rust API additions.
-- [x] Produce machine-readable reports with evidence and explicit incomplete states.
-- [x] Add adversarial unit tests for missing patches and malformed metadata.
-- [ ] Run Guardian against a real SyntraLang pull request and inspect false positives.
-- [ ] Add trusted, versioned policy configuration with independently verified provenance.
-- [ ] Add a dedicated GitHub App identity and least-privilege installation.
-- [ ] Publish review comments only after explicit maintainer configuration and authorization.
+- [x] Produce machine-readable reports with explicit incomplete-input states and limitations.
+- [x] Add adversarial tests for missing patches and malformed metadata.
+- [x] Run the CLI against a real SyntraLang PR and inspect the resulting report.
+- [ ] Expand real-world evaluation across varied PR sizes and change types; record false positives and missed cases.
+- [ ] Establish stable finding identifiers and report-schema versioning.
 
-## G2 — Advisory AI review
-- [ ] Provider-neutral model interface.
-- [ ] Local/open model path where practical; no paid API requirement.
-- [ ] Prompt-injection-resistant evidence packaging.
-- [ ] AI findings labeled advisory and independently testable.
-- [ ] Measure precision, false positives, false negatives, latency, and cost.
+The current engine is deliberately bounded and lexical in places. Its clean report is not a semantic analysis or a complete security audit.
 
-## G3 — Controlled coding agent
-- [ ] Isolated disposable workspace.
-- [ ] Explicit task and file scope.
-- [ ] Allowlisted commands and resource limits.
-- [ ] No production credentials in the workspace.
-- [ ] Bounded repair attempts and complete action logs.
-- [ ] Human approval before push or PR creation.
+## G2 — Trusted GitHub identity and policy
 
-## G4 — Multi-agent development partner
-- [ ] Separate implementation, test, security, and documentation roles.
-- [ ] Independent review and conflict resolution.
-- [ ] Cross-repository context adapters for Syntra projects.
-- [ ] Persistent, inspectable project memory with user-controlled retention.
+<badge>IN PROGRESS — DRAFT PR #3</badge>
 
-## G5 — Reusable developer platform
-- [ ] Stable interfaces and versioned integrations.
-- [ ] External repository pilots and documented outcomes.
-- [ ] Operational hardening and independent security review before production claims.
+- [x] Implement GitHub App installation authentication on a dedicated branch.
+- [x] Restrict the intended App integration to repository-scoped read-only metadata, contents, and pull-request access.
+- [x] Harden private-key file handling, credential-buffer lifetimes, and installation-token expiry validation.
+- [x] Add tests for configuration, file permissions, symlink handling, and token expiry.
+- [ ] Complete security review of the authentication implementation and CI boundary.
+- [ ] Verify hosted CI on the exact PR head.
+- [ ] Merge only after explicit maintainer approval.
+- [ ] Generate and store the App private key locally; never commit it or paste it into chat.
+- [ ] Install the App only on explicitly selected repositories and verify the effective permissions.
+- [ ] Load policy from the PR's actual trusted base commit, not from PR-controlled files or an assumed default branch.
+- [ ] Record policy source revision and content hash; fail closed when authoritative policy cannot be verified.
+- [ ] Keep any future write/comment capability separate from the read-only inspection identity.
+
+The App integration must not be described as installed or operational until the maintainer completes local key generation and installation. Provenance metadata alone does not prove that a policy source is trusted.
+
+## G3 — Deterministic review intelligence
+
+**Next implementation priority after G2 security gates.**
+
+- [ ] Define a versioned finding/evidence schema: rule ID and version, severity, confidence/classification, input hashes, file and line/hunk locations, structured evidence, remediation, limitations, policy version, and tool version.
+- [ ] Improve Rust-aware analysis incrementally; distinguish lexical heuristics from syntax-aware or semantic results.
+- [ ] Add rule configuration sourced from trusted policy with explicit defaults and validation.
+- [ ] Add finding lifecycle and deduplication across commits: new, confirmed, acknowledged, resolved.
+- [ ] Add suppressions only with a reason, owner/context, and expiry; make expired suppressions visible.
+- [ ] Add incremental analysis and content-addressed caching with complete cache keys (input, rule/tool version, policy, and relevant configuration).
+- [ ] Bound cache size, validate cache entries, use safe atomic writes and restrictive permissions, and never cache secrets.
+- [ ] Add change-impact analysis for affected modules, public interfaces, likely tests, documentation, and dependency/blast-radius evidence.
+- [ ] Make intent-versus-diff alignment advisory until its false-positive rate is measured.
+- [ ] Evaluate against a representative corpus and track precision, false positives, missed findings, runtime, memory, and reviewer effort.
+
+Do not claim semantic dead-code detection, complete API compatibility analysis, or security coverage from lexical heuristics.
+
+## G4 — Review productivity and optional AI assistance
+
+**Build only after deterministic evidence is useful and measurable.**
+
+- [ ] Add a context packer that creates compact, task-specific review bundles (for example, `guardian pack --for-llm --budget 4000`).
+- [ ] Include the verified checkpoint, relevant diffs, high-risk evidence, affected interfaces, test context, previous attempts, open questions, and known limitations.
+- [ ] Redact secrets and clearly label PR-controlled text and other untrusted content to reduce prompt-injection risk.
+- [ ] Define a provider-neutral model interface without requiring a paid API.
+- [ ] Prefer deterministic analysis and cached evidence; call a model only when it adds measurable value.
+- [ ] Support local/open models where the host can run them; keep remote providers optional.
+- [ ] Label AI output advisory, preserve provenance, and require independent validation before treating a claim as verified.
+- [ ] Measure quality, latency, memory, token use, and cost; benchmark the context packer rather than promising a fixed reduction.
+- [ ] Add review summaries that prioritize actionable, novel, high-confidence findings and avoid repeating dismissed or unchanged feedback.
+
+No model response may grant permissions, suppress a finding silently, execute a command, or publish a review.
+
+## G5 — Safe, deterministic repair tools
+
+- [ ] Add dry-run-first repair proposals with patch preview.
+- [ ] Require explicit `--apply` (or equivalent user confirmation) to modify files.
+- [ ] Start with narrow, allowlisted, deterministic transformations.
+- [ ] Preserve pre-existing user changes; detect dirty worktrees and refuse unsafe overwrites.
+- [ ] Provide rollback/recovery information and record exactly what changed.
+- [ ] Re-run the relevant checks after a repair and report verified versus unverified outcomes.
+- [ ] Keep broad formatters and automatic fixers opt-in and tightly scoped.
+- [ ] Never invent legal, licensing, security-policy, or compliance text.
+
+Suggested interface: `guardian fix --dry-run` by default, `--show-patch` to inspect, and explicit `--apply` to make changes.
+
+## G6 — Controlled coding and testing agent
+
+- [ ] Define an explicit task, allowed files, allowed tools, expected outputs, and stop conditions.
+- [ ] Use a disposable isolated workspace; never execute untrusted PR code in the Guardian process or with Guardian credentials.
+- [ ] Deny network access by default; provide no production secrets or host credentials to the workspace.
+- [ ] Apply CPU, memory, disk, process, and time limits; clean up reliably and record cleanup failures.
+- [ ] Use allowlisted commands and capture command, exit status, output, environment, and artifact hashes.
+- [ ] Bound planning and repair attempts; stop on uncertainty, policy violations, repeated failure, or resource exhaustion.
+- [ ] Compare proposed changes against the original task and report scope drift.
+- [ ] Require human approval before copying changes into a trusted workspace, pushing, or opening a PR.
+- [ ] Test isolation boundaries and failure modes before describing the agent as sandboxed or safe.
+
+A container alone is not automatically a security boundary. Isolation claims require threat modelling and adversarial validation for the actual host configuration.
+
+## G7 — Persistent development partner
+
+- [ ] Add durable project checkpoints: repository, branch, commit, working-tree state, decisions, verified tests, failures, blockers, risks, and next actions.
+- [ ] Detect dirty or changed state before resuming; never overwrite or discard user work.
+- [ ] Add user-inspectable, exportable, and controllable project memory with explicit retention and deletion behavior.
+- [ ] Add cross-repository adapters for SyntraLang, Syntra Kernel, and other explicitly configured projects without coupling their repositories.
+- [ ] Predict change impact across configured repositories and clearly distinguish verified dependencies from inferred relationships.
+- [ ] Separate implementation, test, security, and documentation roles while keeping one accountable coordinator.
+- [ ] Require independent review of agent-produced patches and surface disagreements rather than hiding them.
+- [ ] Support handoff/context packages so work can continue across sessions and between local and remote environments.
+
+Do not build a complex multi-agent system before a single-agent workflow demonstrates reliable task completion, safe tool use, and measurable time savings.
+
+## G8 — Reusable developer platform
+
+- [ ] Stabilize CLI, library, report, policy, and integration interfaces with versioning and compatibility tests.
+- [ ] Add optional integrations only when they solve a demonstrated workflow problem.
+- [ ] Pilot with external repositories and publish reproducible outcomes, limitations, and benchmark methodology.
+- [ ] Add opt-in reporting and team workflows without making hosted services mandatory.
+- [ ] Complete independent security review before production-grade or compliance claims.
+- [ ] Document deployment, upgrades, recovery, data handling, and operational support.
+
+## Performance and quality gates
+
+These are engineering targets, not current claims:
+
+- Target less than 50 MiB peak RSS for ordinary deterministic metadata/diff review on a documented workload.
+- Target sub-second latency only for bounded deterministic preflight checks on documented hardware and cache conditions; compilation and test execution are measured separately.
+- Keep input sizes, pagination, patch bytes, cache storage, concurrency, and repair attempts explicitly bounded.
+- Benchmark on the constrained 8 GB development machine as well as a reference environment.
+- Record hardware, OS, Rust/tool versions, workload, warm/cold cache state, raw results, and methodology.
+- Optimize for useful findings and reduced human review time, not maximum rule count or maximum automation.
+
+## Explicit non-goals and safety boundaries
+
+- No paid API or hosted service is required for core operation.
+- No replacement of existing model providers; Guardian remains provider-neutral.
+- No execution of PR-controlled code during read-only inspection.
+- No automatic merge, approval, permission escalation, or silent publication.
+- No secrets in model prompts, PR workspaces, logs, reports, or caches.
+- No claim that SyntraLang policy alone enforces host, network, filesystem, provider, or data-residency restrictions.
+- No premature microservices, heavyweight async runtime, parallelism framework, or multi-crate split without measured need.
+- No production security, compliance, or sandbox guarantees without appropriate independent evidence.
+
+## Delivery strategy
+
+Prioritize one useful, testable vertical slice at a time. Finish and verify the current G2 security work; then make G3 deterministic findings materially more useful before introducing AI. Build the context packer and optional AI path only around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
+
+At every handoff, record the exact branch and commit, working-tree status, verification results, unresolved risks, and the next smallest safe action.
