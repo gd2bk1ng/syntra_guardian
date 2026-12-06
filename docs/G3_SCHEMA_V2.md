@@ -1,6 +1,6 @@
 # Report schema v2 contract
 
-**Status:** G3.1a schema contract and G3.1b input provenance/coverage implemented; G3.1c identity and structured-evidence production builder implemented on the feature branch. CLI output remains schema v1 pending a separately approved migration.
+**Status:** G3.1a schema contract and G3.1b input provenance/coverage implemented. G3.1c implementation is in progress on a feature branch and awaits local/CI verification. CLI output remains schema v1 pending a separately approved migration.
 
 ## Compatibility
 
@@ -129,7 +129,7 @@ A report is complete only when the underlying schema-v1 review input is complete
 
 - G3.1a introduced the serializable schema types.
 - G3.1b adds bounded input-coverage accounting and canonical input hashing.
-- G3.1c adds versioned finding identity, duplicate/conflict validation, bounded structured evidence, and a production schema-v2 builder.
+- G3.1c is implementing versioned finding identity, duplicate/conflict validation, bounded structured evidence, and a production schema-v2 builder; verification is pending.
 - The CLI continues to emit schema v1.
 - The v1 regression fixture remains unchanged.
 - Policy verification and build-revision claims remain absent unless genuinely established.
