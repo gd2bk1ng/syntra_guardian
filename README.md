@@ -6,17 +6,29 @@ Syntra Guardian is being built to inspect, review, plan, implement, test, and ex
 
 ## Current implementation
 
-**G1 read-only review prototype — implementation in progress; local maintainer verification required.**
+**G1 read-only review prototype with initial GitHub App authentication — implementation in progress; local maintainer verification required.**
 
-The `guardian` CLI can retrieve public GitHub pull-request metadata and changed-file patches, then run bounded deterministic checks. It does not execute pull-request code, write to GitHub, approve reviews, or merge pull requests.
+The guardian CLI retrieves GitHub pull-request metadata and changed-file patches, then runs bounded deterministic checks. It does not execute pull-request code, write to GitHub, approve reviews, or merge pull requests.
 
 Example:
 
-```bash
-cargo run --locked -- review gd2bk1ng/syntra_lang 14
-```
+    cargo run --locked -- review gd2bk1ng/syntra_lang 14
 
-For authenticated read-only API access and higher rate limits, set `GITHUB_TOKEN` to a token with only the repository contents/metadata and pull-request read permissions needed for the target repository. Do not use a write-capable token for this prototype.
+### GitHub App authentication
+
+The dedicated Syntra Guardian GitHub App can authenticate as an installation using a short-lived installation token. Configure all three variables to enable it:
+
+- SYNTRA_GITHUB_APP_CLIENT_ID: the GitHub App Client ID.
+- SYNTRA_GITHUB_APP_INSTALLATION_ID: the installation ID for the account where the App is installed.
+- SYNTRA_GITHUB_APP_PRIVATE_KEY_PATH: path to the locally stored PEM private key.
+
+The private key must be a regular, non-symlink file with restrictive permissions. On Unix, group and other permissions must be disabled; use chmod 600. The key contents must never be placed in environment variables, command-line arguments, repository files, logs, or chat.
+
+Guardian signs an RS256 App JWT with a lifetime below GitHub's ten-minute maximum, exchanges it for an installation token, and requests only contents: read and pull_requests: read for the single repository being reviewed. The token is held in process memory only. GitHub App authentication fails closed when only some configuration variables are present.
+
+If App authentication is not configured, public repositories remain accessible anonymously. The legacy GITHUB_TOKEN may still be used as an operator-managed, read-only fallback. Do not use a write-capable token.
+
+## Review limits
 
 The output is JSON and includes pull-request base/head commit identifiers, changed-file coverage, deterministic checks and evidence-backed findings, and explicit limitations when patches or metadata are unavailable.
 
@@ -25,21 +37,18 @@ Current checks are conservative heuristics, not a full Rust semantic analyzer, Y
 ## Security boundaries
 
 - PR contents are untrusted data and are never executed.
-- The CLI performs GET requests only.
-- No GitHub credentials are required for public repositories; optional `GITHUB_TOKEN` is read-only.
+- The CLI performs GitHub GET requests for review data; App authentication additionally performs the required token-exchange POST.
+- The installation token is restricted to the repository under review and the read permissions required by the current inspector.
+- No GitHub comments, reviews, approvals, merges, pushes, or repository-setting changes are performed.
 - No PR can provide its own approval policy.
 - This prototype does not yet load a separately versioned trusted policy file or publish GitHub reviews.
 - Human maintainers retain approval and merge authority.
 
-A future dedicated GitHub App will give Guardian a distinct contributor identity. It must be installed only on explicitly selected repositories with minimal permissions. This prototype does not create or impersonate that identity.
-
 ## Development
 
-```bash
-cargo fmt --all -- --check
-cargo check --all-targets --locked
-cargo test --all-targets --locked
-cargo clippy --all-targets --all-features -- -D warnings
-```
+    cargo fmt --all -- --check
+    cargo check --all-targets --locked
+    cargo test --all-targets --locked
+    cargo clippy --all-targets --all-features -- -D warnings
 
-See [Architecture](docs/ARCHITECTURE.md), [Security Model](docs/SECURITY_MODEL.md), and [Roadmap](docs/ROADMAP.md).
+See Architecture, Security Model, and Roadmap in the docs directory.
