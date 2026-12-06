@@ -377,7 +377,6 @@ mod collection_tests {
     }
 }
 
-
 #[cfg(test)]
 mod http_tests {
     use super::*;
@@ -457,7 +456,10 @@ mod http_tests {
 
     #[test]
     fn get_json_reports_http_status_without_echoing_response_body() {
-        for (status, expected) in [("403 Forbidden", "HTTP 403"), ("429 Too Many Requests", "HTTP 429")] {
+        for (status, expected) in [
+            ("403 Forbidden", "HTTP 403"),
+            ("429 Too Many Requests", "HTTP 429"),
+        ] {
             let (url, server) = mock_response(
                 status,
                 &[("Content-Type", "application/json")],
@@ -488,7 +490,11 @@ mod http_tests {
         let (url, server) = mock_response("200 OK", &[], &oversized_body);
 
         let result: Result<TestPayload, String> = get_json(&url, None);
-        assert!(result.unwrap_err().contains("GitHub response exceeded the 4 MiB limit"));
+        assert!(
+            result
+                .unwrap_err()
+                .contains("GitHub response exceeded the 4 MiB limit")
+        );
         server.join().unwrap();
     }
 
