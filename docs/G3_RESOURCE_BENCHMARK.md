@@ -71,9 +71,54 @@ Run the finding-heavy maximum workload:
   --files 1000 --patch-bytes 2097152 --iterations 5 --finding-heavy
 ```
 
-The program prints machine-readable JSON containing median wall-clock times for the review, schema-v2 construction, and JSON serialization phases, plus serialized report size and output counts. `/usr/bin/time -v` reports process-level elapsed time, CPU utilization, and maximum resident set size (peak RSS). Its peak RSS includes runtime startup and synthetic fixture construction, not only the timed review phase.
+The program prints machine-readable JSON containing median timings across the requested in-process iterations for the review, schema-v2 construction, and JSON serialization phases, plus serialized report size and output counts. `/usr/bin/time -v` reports process-level elapsed time, CPU utilization, and maximum resident set size (peak RSS). Its peak RSS includes runtime startup and synthetic fixture construction, not only the timed review phase.
 
-Run each profile at least three times on an otherwise idle machine and retain the raw JSON and `time -v` output. Record the date, CPU model, physical RAM, storage type, OS/kernel, Rust version, power profile, and whether the machine was thermally constrained. Use medians across independent process runs for machine-level comparisons. Do not compare results from different machines without recording their configurations.
+Run each profile at least three times in separate processes for a more stable machine-level result. Retain the raw JSON and `time -v` output. Record the date, CPU model, physical RAM, storage type, OS/kernel, Rust version, power profile, and whether the machine was thermally constrained. Use medians across independent process runs for machine-level comparisons. Do not compare results from different machines without recording their configurations.
+
+## Measured run: 2026-12-06
+
+### Environment
+
+| Component | Observed value |
+|---|---|
+| OS | Linux Mint 22.3 (`VERSION_ID=22.3`) |
+| Kernel | Linux 7.0.0-44-generic x86_64 |
+| CPU | Intel Celeron N3350 @ 1.10 GHz |
+| CPU topology | 2 cores, 2 threads, 1 socket |
+| Installed memory | 7.6 GiB |
+| SSD | DOGFISH SSD 256GB; `lsblk` reported `ROTA=0` |
+| zram device | `zram0`, 3.8 GiB |
+| Rust | rustc 1.99.1 (58cf8f9c3 2026-10-13) |
+| Cargo | cargo 1.99.1 (5f94df478 2026-08-27) |
+
+The memory snapshot taken with `free -h` showed 3.2 GiB used, 1.4 GiB free, 3.6 GiB buff/cache, and 4.3 GiB available. The system reported 5.8 GiB swap total, with 1.4 GiB already used at the time of the snapshot. These are system-wide values captured separately from the benchmark processes; they are not attributable to the benchmark. The power profile and thermal state were not recorded.
+
+The release benchmark build completed successfully in 4 minutes 5 seconds using `CARGO_BUILD_JOBS=2`. Compilation time is excluded from all runtime measurements below.
+
+### Results
+
+Each profile was run once as a separate process with `--iterations 5`. The phase timings below are the benchmark program's medians across those five in-process iterations. Peak RSS and elapsed time are from that process's `/usr/bin/time -v` output. These are single-process observations, not medians across three independent process runs.
+
+| Profile | Files | Patch bytes | Findings | Review median | Schema-v2 build median | JSON median | Report bytes | Peak RSS | Elapsed | Exit |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Small | 10 | 32 KiB | 0 | 2 µs | 68 µs | 7 µs | 1,931 | 2,244 KiB | <0.01 s | 0 |
+| Medium | 100 | 256 KiB | 0 | 13 µs | 569 µs | 16 µs | 1,935 | 2,452 KiB | 0.01 s | 0 |
+| Large | 500 | 1 MiB | 0 | 62 µs | 2,428 µs | 15 µs | 1,936 | 3,252 KiB | 0.02 s | 0 |
+| File bound | 1,000 | 1 MiB | 0 | 101 µs | 2,683 µs | 15 µs | 1,939 | 3,316 KiB | 0.02 s | 0 |
+| Patch bound | 1,000 | 2 MiB | 0 | 134 µs | 5,096 µs | 15 µs | 1,939 | 4,388 KiB | 0.04 s | 0 |
+| Finding-heavy | 1,000 | 2 MiB | 4 | 734 µs | 6,829 µs | 356 µs | 71,793 | 4,744 KiB | 0.06 s | 0 |
+
+All six processes exited successfully. Each `time -v` report showed zero major page faults and `Swaps: 0` for that process. This does not mean the host had no pre-existing swap use: the separate system snapshot showed 1.4 GiB swap already used.
+
+The maximum observed peak RSS was 4,744 KiB (about 4.63 MiB) for the finding-heavy workload. The maximum ordinary input profile used 4,388 KiB (about 4.29 MiB). The finding-heavy report contained four findings and serialized to 71,793 bytes.
+
+### Interpretation of this run
+
+On this specific low-power, dual-core device, all six bounded synthetic workloads completed successfully. The observed process peak RSS remained below 5 MiB, and the finding-heavy run completed in 0.06 seconds of process wall time. These results are encouraging for the isolated deterministic review/report path.
+
+The finding-heavy case increased work and output size: compared with the ordinary maximum-input case, it produced four findings, a 71,793-byte report, and higher review, report-construction, serialization, and peak-RSS measurements.
+
+These measurements do not establish a total-application memory budget, a universal performance target, or a guarantee for all 8 GiB systems. In particular, they do not include the memory footprint of a long-running Guardian process, GitHub networking and response bodies, concurrent tasks, large real-world evidence excerpts beyond this fixture, a desktop environment, or other applications.
 
 ## 8 GiB fanless-device protocol
 
@@ -108,4 +153,4 @@ CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warn
 git diff --check
 ```
 
-Compilation and correctness gates do not prove performance. Actual resource measurements must be run and recorded on the target 8 GiB device before setting or claiming a performance budget.
+Compilation and correctness gates do not prove performance. Actual resource measurements must be run and recorded on the target device before setting or claiming a performance budget.
