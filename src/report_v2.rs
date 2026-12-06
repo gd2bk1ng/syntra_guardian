@@ -1,8 +1,8 @@
 //! Versioned schema-v2 report contract.
 //!
 //! These types define the next report format without changing the schema-v1
-//! review engine or CLI output. G3.1b/c will populate the provenance, coverage,
-//! finding identity, and evidence fields from validated review inputs.
+//! review engine or CLI output. G3.1b derives bounded input provenance and coverage;
+//! G3.1c will define finding identity and production structured evidence.
 //!
 //! Unknown provenance is represented as `None`; callers must never fabricate
 //! build revisions, input hashes, or source verification metadata.
@@ -98,9 +98,15 @@ pub struct InputCoverage {
 impl InputCoverage {
     /// Derive coverage and provenance from the exact bounded snapshot reviewed.
     pub fn from_snapshot(snapshot: &PullRequestSnapshot) -> Self {
-        let patches_available = snapshot.files.iter().filter(|file| file.patch.is_some()).count();
+        let patches_available = snapshot
+            .files
+            .iter()
+            .filter(|file| file.patch.is_some())
+            .count();
         let patches_missing = snapshot.files.len() - patches_available;
-        let patch_bytes = snapshot.files.iter()
+        let patch_bytes = snapshot
+            .files
+            .iter()
             .filter_map(|file| file.patch.as_ref())
             .fold(0usize, |total, patch| total.saturating_add(patch.len()));
 
@@ -127,7 +133,10 @@ fn canonical_input_hash(snapshot: &PullRequestSnapshot) -> Option<String> {
     if snapshot.files.len() > MAX_FILES {
         return None;
     }
-    let patch_bytes = snapshot.files.iter().filter_map(|file| file.patch.as_ref())
+    let patch_bytes = snapshot
+        .files
+        .iter()
+        .filter_map(|file| file.patch.as_ref())
         .try_fold(0usize, |total, patch| total.checked_add(patch.len()))?;
     if patch_bytes > MAX_PATCH_BYTES {
         return None;
