@@ -25,18 +25,28 @@ fn file(name: &str, patch: &str) -> ChangedFile {
 }
 
 #[test]
-fn ordinary_source_and_test_change_produces_complete_report() {
+fn changed_test_path_is_a_signal_not_proof_of_source_coverage() {
     let report = review(&snapshot(vec![
-        file("src/lib.rs", "@@ -1 +1 @@\n-old\n+new"),
-        file("tests/review.rs", "@@ -1 +1 @@\n-old\n+new"),
+        file("src/runtime.rs", "@@ -1 +1 @@\n-old\n+new"),
+        file("tests/unrelated.rs", "@@ -1 +1 @@\n-old\n+new"),
     ]));
     assert!(report.input_complete);
-    assert!(
-        report
-            .findings
-            .iter()
-            .all(|finding| finding.rule_id != "GDN-TEST-001")
+    assert!(report.checks.iter().any(|check| {
+        check.rule_id == "GDN-TEST-001"
+            && matches!(check.status, ReviewStatus::NotEvaluated)
+            && check.summary.contains("cannot be established")
+    }));
+    let finding = report
+        .findings
+        .iter()
+        .find(|finding| finding.rule_id == "GDN-TEST-001")
+        .unwrap();
+    assert_eq!(
+        finding.title,
+        "Test path changed; source-to-test relationship is unverified"
     );
+    assert!(finding.evidence.iter().any(|path| path == "src/runtime.rs"));
+    assert!(finding.evidence.iter().any(|path| path == "tests/unrelated.rs"));
 }
 
 #[test]
@@ -85,6 +95,47 @@ fn missing_patch_makes_report_incomplete_and_check_not_evaluated() {
             .any(|check| check.rule_id == "GDN-DIFF-001"
                 && matches!(check.status, ReviewStatus::NotEvaluated))
     );
+}
+
+#[test]
+fn missing_rust_patch_makes_api_check_not_evaluated() {
+    let mut changed = file("src/lib.rs", "");
+    changed.patch = None;
+    let report = review(&snapshot(vec![changed]));
+    assert!(report.checks.iter().any(|check| {
+        check.rule_id == "GDN-API-001"
+            && matches!(check.status, ReviewStatus::NotEvaluated)
+    }));
+}
+
+#[test]
+fn positive_api_evidence_is_preserved_when_another_rust_patch_is_missing() {
+    let mut unavailable = file("src/runtime.rs", "");
+    unavailable.patch = None;
+    let report = review(&snapshot(vec![
+        file("src/lib.rs", "@@ -1 +1,2 @@\\n-old\\n+pub fn new_api() {}"),
+        unavailable,
+    ]));
+    assert!(report.findings.iter().any(|finding| {
+        finding.rule_id == "GDN-API-001"
+            && finding.evidence.iter().any(|item| item.contains("pub fn new_api"))
+    }));
+    assert!(report.checks.iter().any(|check| {
+        check.rule_id == "GDN-API-001"
+            && matches!(check.status, ReviewStatus::Findings)
+            && check.summary.contains("1 changed Rust patch(es) unavailable")
+    }));
+}
+
+#[test]
+fn complete_rust_patch_coverage_can_pass_when_no_public_declaration_is_detected() {
+    let report = review(&snapshot(vec![file(
+        "src/lib.rs",
+        "@@ -1 +1 @@\\n-private implementation",
+    )]));
+    assert!(report.checks.iter().any(|check| {
+        check.rule_id == "GDN-API-001" && matches!(check.status, ReviewStatus::Passed)
+    }));
 }
 
 #[test]
