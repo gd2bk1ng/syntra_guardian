@@ -977,6 +977,34 @@ mod tests {
     }
 
     #[test]
+    fn production_schema_v2_preserves_positive_api_finding_with_missing_rust_patch() {
+        let input = snapshot(vec![
+            changed_file("src/lib.rs", Some("@@ -1 +1,2 @@\\n-old\\n+pub fn new_api() {}")),
+            changed_file("src/runtime.rs", None),
+        ]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let api_check = report
+            .checks
+            .iter()
+            .find(|check| check.rule_id == "GDN-API-001")
+            .unwrap();
+        assert_eq!(api_check.rule_version, 2);
+        assert_eq!(api_check.status, CheckStatusV2::Findings);
+        assert!(api_check.summary.contains("1 changed Rust patch(es) unavailable"));
+        assert!(!report.report_complete);
+        assert!(report.findings.iter().any(|finding| {
+            finding.rule_id == "GDN-API-001"
+                && finding.evidence.iter().any(|item| {
+                    item.excerpt
+                        .as_deref()
+                        .is_some_and(|excerpt| excerpt.contains("pub fn new_api"))
+                })
+        }));
+    }
+
+    #[test]
     fn production_schema_v2_evidence_record_limit_is_visible() {
         let patch = (0..=MAX_EVIDENCE_PER_FINDING)
             .map(|index| format!("+permissions: write-{index}\n"))
