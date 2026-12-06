@@ -31,6 +31,8 @@ Partial App configuration fails closed. The private key is never accepted from a
 
 The CI workflow runs tests against pull-request code with a read-only repository token and no configured application private key or other repository secrets. Checkout uses persist-credentials: false so the token is not left in the worktree's Git configuration after checkout. This is defense in depth; the workflow must continue to avoid privileged events and untrusted-code access to secrets.
 
+GitHub installation access tokens are treated as opaque credentials: Guardian does not assume a fixed length, apply a token-format regular expression, or inspect JWT-style contents. The token response is accepted based on successful JSON parsing, a non-empty value without surrounding whitespace, a future RFC 3339 expiry, and the existing least-privilege permission allowlist. Regression tests cover both a short classic-shaped fixture and a synthetic 520-character stateless-shaped fixture. These tests validate local response parsing and preservation only; they do not make a live GitHub App request or validate token authenticity. The token-exchange response remains bounded by the existing 64 KiB response limit.
+
 The GitHub App installation itself must be restricted to explicitly selected repositories. Guardian cannot independently prove the installation's repository-selection setting from its local configuration; GitHub enforces the installation boundary.
 
 ## Untrusted input and rule limits
