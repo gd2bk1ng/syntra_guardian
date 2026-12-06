@@ -2,14 +2,14 @@
 //!
 //! These types define the next report format without changing the schema-v1
 //! review engine or CLI output. G3.1b derives bounded input provenance and coverage;
-//! G3.1c will define finding identity and production structured evidence.
+//! G3.1c adds stable identity and bounded structured evidence.
 //!
 //! Unknown provenance is represented as `None`; callers must never fabricate
 //! build revisions, input hashes, or source verification metadata.
 
 use ring::digest::{Context, SHA256, digest};
-use std::collections::HashMap;
 use serde::Serialize;
+use std::collections::HashMap;
 
 use crate::review::{
     ChangedFile, FindingSeverityJson, InputCollectionStopReason, MAX_FILES, MAX_PATCH_BYTES,
@@ -952,7 +952,7 @@ mod tests {
             .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
             .unwrap();
         assert_eq!(finding.evidence.len(), MAX_EVIDENCE_PER_FINDING);
-        assert!(finding.evidence.iter().all(|item| item.truncated == false));
+        assert!(finding.evidence.iter().all(|item| !item.truncated));
         assert!(!report.report_complete);
         assert!(report.limitations.iter().any(|item| item.contains("truncated")));
     }
@@ -963,7 +963,7 @@ mod tests {
         let truncated = truncate_utf8(&value, MAX_EVIDENCE_EXCERPT_BYTES - 1);
         assert!(truncated.len() <= MAX_EVIDENCE_EXCERPT_BYTES - 1);
         assert!(std::str::from_utf8(truncated.as_bytes()).is_ok());
-        assert!(value.starts_with(&truncated));
+        assert!(value.starts_with(truncated.as_str()));
     }
 
     fn identity(rule_id: &str, rule_version: u32, finding_key: &str) -> FindingIdentityInput {
