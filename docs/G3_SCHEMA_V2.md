@@ -76,13 +76,11 @@ Increment a rule version when detection logic, required evidence, interpretation
 
 ## Staged delivery boundary
 
-G3.1a adds serializable schema types and focused contract tests only. It does not yet:
+G3.1a introduced the serializable schema types. G3.1b adds bounded input-coverage accounting and canonical input hashing. The staged boundary remains:
 
-- change the CLI's schema-v1 output;
-- compute canonical input hashes;
-- populate finding IDs or structured evidence from production rules;
-- change existing rule behavior;
-- add dependencies;
-- claim verified policy provenance or build revision.
+- the CLI continues to emit schema v1;
+- finding IDs and production structured evidence remain reserved for G3.1c;
+- existing rule behavior is unchanged;
+- policy verification and build-revision claims remain absent unless genuinely established.
 
-Those are later G3.1 stages. This separation preserves the known v1 behavior while the v2 contract is introduced and independently tested.
+The v1 regression fixture remains unchanged. Schema-v2 input provenance can be derived from the exact bounded `PullRequestSnapshot` through `InputCoverage::from_snapshot`; this does not imply that the CLI has migrated to schema v2.
