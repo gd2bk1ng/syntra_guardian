@@ -1,10 +1,8 @@
-//! Manual, deterministic capture of the pre-G3 schema-v1 report.
+//! Deterministic regression fixture for the pre-G3 schema-v1 report.
 //!
-//! Run with:
-//! CARGO_BUILD_JOBS=2 cargo test --test baseline_capture -- --ignored --nocapture
-//!
-//! This test deliberately remains ignored during normal CI. It prints a stable
-//! report from an in-memory snapshot; it performs no network or filesystem I/O.
+//! The fixture was captured from this fixed in-memory snapshot before G3
+//! implementation. It performs no network or filesystem I/O beyond
+//! compile-time inclusion of the checked-in JSON fixture.
 
 use syntra_guardian::review::{ChangedFile, PullRequestSnapshot, review};
 
@@ -37,15 +35,21 @@ fn baseline_snapshot() -> PullRequestSnapshot {
 }
 
 #[test]
-#[ignore = "manual one-time capture of the pre-G3 schema-v1 baseline"]
-fn print_deterministic_schema_v1_baseline_report() {
+fn schema_v1_report_matches_captured_baseline_fixture() {
     let snapshot = baseline_snapshot();
     let first = review(&snapshot);
     let second = review(&snapshot);
 
     let first_json = serde_json::to_string_pretty(&first).expect("report serializes");
     let second_json = serde_json::to_string_pretty(&second).expect("report serializes");
+    let expected = include_str!("fixtures/g3_schema_v1_baseline.json").trim_end();
 
-    assert_eq!(first_json, second_json, "identical inputs must serialize identically");
-    println!("{first_json}");
+    assert_eq!(
+        first_json, second_json,
+        "identical inputs must serialize identically"
+    );
+    assert_eq!(
+        first_json, expected,
+        "schema-v1 output changed; review the intentional baseline update"
+    );
 }
