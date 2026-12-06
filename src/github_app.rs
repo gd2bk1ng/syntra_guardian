@@ -151,7 +151,7 @@ fn open_private_key_file(path: &Path) -> Result<File, String> {
         use std::os::unix::fs::OpenOptionsExt;
         OpenOptions::new()
             .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
             .open(path)
             .map_err(|_| "could not safely open GitHub App private-key file".to_owned())?
     };
@@ -228,6 +228,31 @@ fn validate_token_expiry(expires_at: &str, now: OffsetDateTime) -> Result<(), St
     Ok(())
 }
 
+fn validate_token_permissions(
+    permissions: &std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
+    for (permission, access) in permissions {
+        if !matches!(
+            permission.as_str(),
+            "metadata" | "contents" | "pull_requests"
+        ) || access != "read"
+        {
+            return Err(
+                "GitHub installation token contains permissions outside the read-only allowlist"
+                    .to_owned(),
+            );
+        }
+    }
+
+    if permissions.get("contents").map(String::as_str) != Some("read")
+        || permissions.get("pull_requests").map(String::as_str) != Some("read")
+    {
+        return Err("GitHub installation token is missing required read permissions".to_owned());
+    }
+
+    Ok(())
+}
+
 fn request_installation_token(
     config: &AppConfig,
     repository: &str,
@@ -247,6 +272,7 @@ fn request_installation_token(
     .to_string();
 
     let agent = ureq::AgentBuilder::new()
+        .redirects(0)
         .timeout_connect(std::time::Duration::from_secs(10))
         .timeout_read(std::time::Duration::from_secs(20))
         .timeout_write(std::time::Duration::from_secs(10))
@@ -258,7 +284,7 @@ fn request_installation_token(
         .set("Accept", "application/vnd.github+json")
         .set("Content-Type", "application/json")
         .set("X-GitHub-Api-Version", API_VERSION)
-        .set("Authorization", &authorization)
+        .set("Authorization", authorization.as_str())
         .send_string(&body)
         .map_err(|error| match error {
             ureq::Error::Status(code, _) => {
@@ -279,39 +305,17 @@ fn request_installation_token(
         return Err("GitHub installation-token response exceeded its size limit".to_owned());
     }
 
-    let token_response: InstallationTokenResponse = serde_json::from_slice(&response_body)
+    let mut token_response: InstallationTokenResponse = serde_json::from_slice(&response_body)
         .map_err(|_| "GitHub returned an invalid installation-token response".to_owned())?;
-    let token = Zeroizing::new(token_response.token);
+    // Move the credential out of the deserialized response so its only owned
+    // application-level copy is protected by Zeroizing.
+    let token = Zeroizing::new(std::mem::take(&mut token_response.token));
     if token.trim().is_empty() || token.trim() != token.as_str() {
         return Err("GitHub returned an incomplete installation-token response".to_owned());
     }
     validate_token_expiry(&token_response.expires_at, OffsetDateTime::now_utc())?;
 
-    for (permission, access) in &token_response.permissions {
-        if !matches!(
-            permission.as_str(),
-            "metadata" | "contents" | "pull_requests"
-        ) || access != "read"
-        {
-            return Err(
-                "GitHub installation token contains permissions outside the read-only allowlist"
-                    .to_owned(),
-            );
-        }
-    }
-    if token_response
-        .permissions
-        .get("contents")
-        .map(String::as_str)
-        != Some("read")
-        || token_response
-            .permissions
-            .get("pull_requests")
-            .map(String::as_str)
-            != Some("read")
-    {
-        return Err("GitHub installation token is missing required read permissions".to_owned());
-    }
+    validate_token_permissions(&token_response.permissions)?;
 
     Ok(token.to_string())
 }
@@ -320,6 +324,7 @@ fn request_installation_token(
 mod tests {
     use super::{
         MAX_PRIVATE_KEY_BYTES, config_from_values, read_private_key, validate_token_expiry,
+        validate_token_permissions,
     };
     use std::{
         fs::{self, OpenOptions},
@@ -445,6 +450,44 @@ mod tests {
         write_private_key_fixture(&oversized, &oversized_contents, 0o600);
         assert!(read_private_key(&oversized).is_err());
         fs::remove_file(oversized).unwrap();
+    }
+
+    #[test]
+    fn token_permissions_accept_only_required_read_access() {
+        let permissions = std::collections::BTreeMap::from([
+            ("metadata".to_owned(), "read".to_owned()),
+            ("contents".to_owned(), "read".to_owned()),
+            ("pull_requests".to_owned(), "read".to_owned()),
+        ]);
+        assert!(validate_token_permissions(&permissions).is_ok());
+    }
+
+    #[test]
+    fn token_permissions_reject_write_access() {
+        let permissions = std::collections::BTreeMap::from([
+            ("contents".to_owned(), "write".to_owned()),
+            ("pull_requests".to_owned(), "read".to_owned()),
+        ]);
+        let error = validate_token_permissions(&permissions).unwrap_err();
+        assert!(error.contains("outside the read-only allowlist"));
+    }
+
+    #[test]
+    fn token_permissions_reject_unknown_permissions() {
+        let permissions = std::collections::BTreeMap::from([
+            ("contents".to_owned(), "read".to_owned()),
+            ("pull_requests".to_owned(), "read".to_owned()),
+            ("administration".to_owned(), "read".to_owned()),
+        ]);
+        assert!(validate_token_permissions(&permissions).is_err());
+    }
+
+    #[test]
+    fn token_permissions_require_both_repository_read_permissions() {
+        let permissions =
+            std::collections::BTreeMap::from([("contents".to_owned(), "read".to_owned())]);
+        let error = validate_token_permissions(&permissions).unwrap_err();
+        assert!(error.contains("missing required"));
     }
 
     #[test]
