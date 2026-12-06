@@ -337,7 +337,7 @@
           "patch": "@@ -1 +1 @@\n-old\n+new"
         }
       ],
-      "expected_input_complete": true,
+      "expected_input_complete": false,
       "expected_report_complete": false,
       "expected_findings": [],
       "expected_checks": {

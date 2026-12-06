@@ -150,7 +150,7 @@ fn versioned_evaluation_corpus_matches_production_review_and_schema_v2() {
             let check = legacy.checks.iter().find(|check| check.rule_id == *rule_id)
                 .unwrap_or_else(|| panic!("{} missing check {}", fixture.id, rule_id));
             let actual_status = serde_json::to_value(check.status).unwrap();
-            assert_eq!(actual_status, *expected_status, "{} check {}", fixture.id, rule_id);
+            assert_eq!(actual_status.as_str(), Some(expected_status.as_str()), "{} check {}", fixture.id, rule_id);
         }
 
         let report = schema_v2(&input);
