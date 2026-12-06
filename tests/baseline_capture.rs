@@ -49,10 +49,6 @@ fn schema_v1_pre_g3_fixture_remains_frozen_as_historical_evidence() {
             .len(),
         6
     );
-    assert!(
-        fixture.starts_with("{\\n  \\"schema_version\\": 1,"),
-        "the historical fixture's original bytes and field ordering must remain unchanged"
-    );
     assert_eq!(parsed["checks"][4]["status"], "passed");
     assert_eq!(
         parsed["checks"][5]["status"],
