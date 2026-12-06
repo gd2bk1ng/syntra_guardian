@@ -24,7 +24,7 @@ The dedicated Syntra Guardian GitHub App can authenticate as an installation usi
 
 The private key must be a regular, non-symlink file with restrictive permissions. On Unix, group and other permissions must be disabled; use chmod 600. The key contents must never be placed in environment variables, command-line arguments, repository files, logs, or chat.
 
-Guardian signs an RS256 App JWT with a lifetime below GitHub's ten-minute maximum, exchanges it for an installation token, and requests only contents: read and pull_requests: read for the single repository being reviewed. The token is held in process memory only. GitHub App authentication fails closed when only some configuration variables are present.
+Guardian signs an RS256 App JWT with a lifetime below GitHub's ten-minute maximum, exchanges it for an installation token, and requests only pull_requests: read for the single repository being reviewed. Metadata remains read-only as GitHub's baseline repository permission. Guardian does not request repository contents access. The token is held in process memory only. GitHub App authentication fails closed when only some configuration variables are present.
 
 If App authentication is not configured, public repositories remain accessible anonymously. The legacy GITHUB_TOKEN may still be used as an operator-managed, read-only fallback. Do not use a write-capable token.
 
