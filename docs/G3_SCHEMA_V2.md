@@ -63,7 +63,7 @@ Current aggregate finding keys:
 
 | Rule ID | Rule version | Finding key |
 | --- | ---: | --- |
-| GDN-WORKFLOW-001 | 1 | `workflow-review` |
+| GDN-WORKFLOW-001 | 2 | `workflow-review` |
 | GDN-DEPENDENCY-001 | 1 | `dependency-manifest-change` |
 | GDN-TEST-001 | 2 | `rust-source-test-path-signal` |
 | GDN-API-001 | 2 | `public-rust-api-addition` |
@@ -115,7 +115,7 @@ Classification describes the method actually used; it does not imply correctness
 - `semantic`
 - `coverage`
 
-Current workflow, test-path, and API findings are lexical heuristics. Dependency findings are based on changed path metadata. Confidence values (`low`, `moderate`, `high`) are qualitative and are not calibrated probabilities.
+Current workflow, test-path, and API findings are lexical heuristics. The workflow heuristic examines added lines and relevant diff context to recognize multiline permission mappings, but it is not a YAML parser and cannot establish effective permissions or exploitability; matched patterns are warnings, not confirmed security errors. Dependency findings are based on changed path metadata. Confidence values (`low`, `moderate`, `high`) are qualitative and are not calibrated probabilities.
 
 ## Provenance
 
