@@ -1,8 +1,8 @@
 # G3 — Deterministic Review Intelligence: Implementation Plan
 
-**Status:** Approved implementation plan — G3.0 and G3.1 merged; G3.2 correctness work in progress  
-**Baseline:** `main` at the time this branch was created  
-**Scope:** G3.0–G3.4 only  
+**Status:** Approved implementation plan — G3.0 and G3.1 merged; G3.2 correctness work in progress
+**Baseline:** `main` at the time this branch was created
+**Scope:** G3.0–G3.4 only
 **Implementation state:** G3.0 baseline and G3.1a–G3.1d are merged and verified. The first G3.2 rule-correctness slice is in progress on `g3/g3-2-test-api-correctness`. G3.3 evaluation and G3.4 release work remain.
 
 ## 1. Purpose
