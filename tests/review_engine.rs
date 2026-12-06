@@ -303,8 +303,8 @@ fn positive_rule_evidence_is_preserved_when_file_listing_is_truncated() {
             ".github/workflows/ci.yml",
             "@@ -1 +1,2 @@\n-name: CI\n+name: Updated CI",
         ),
-        file("Cargo.toml", "@@ -1 +1 @@\\n-old\\n+new"),
-        file("src/lib.rs", "@@ -1 +1,2 @@\\n-old\\n+pub fn new_api() {}"),
+        file("Cargo.toml", "@@ -1 +1 @@\n-old\n+new"),
+        file("src/lib.rs", "@@ -1 +1,2 @@\n-old\n+pub fn new_api() {}"),
     ]);
     input.files_complete = false;
     let report = review(&input);
