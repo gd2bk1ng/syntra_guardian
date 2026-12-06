@@ -252,7 +252,7 @@ fn malformed_commit_metadata_prevents_complete_report() {
     assert!(!report.input_complete);
 }
 #[test]
-fn truncated_github_file_listing_makes_report_incomplete() {
+fn truncated_github_file_listing_prevents_clean_pass_without_positive_evidence() {
     let mut input = snapshot(Vec::new());
     input.files_complete = false;
     let report = review(&input);
@@ -263,4 +263,75 @@ fn truncated_github_file_listing_makes_report_incomplete() {
             .iter()
             .any(|item| item.contains("truncated"))
     );
+
+    for rule_id in [
+        "GDN-WORKFLOW-001",
+        "GDN-DEPENDENCY-001",
+        "GDN-TEST-001",
+        "GDN-API-001",
+    ] {
+        let check = report
+            .checks
+            .iter()
+            .find(|check| check.rule_id == rule_id)
+            .unwrap();
+        assert!(
+            matches!(check.status, ReviewStatus::NotEvaluated),
+            "{rule_id}"
+        );
+        assert!(
+            check.summary.contains("incomplete"),
+            "{rule_id}: {}",
+            check.summary
+        );
+    }
+    assert!(report.findings.iter().all(|finding| {
+        ![
+            "GDN-WORKFLOW-001",
+            "GDN-DEPENDENCY-001",
+            "GDN-TEST-001",
+            "GDN-API-001",
+        ]
+        .contains(&finding.rule_id.as_str())
+    }));
+}
+
+#[test]
+fn positive_rule_evidence_is_preserved_when_file_listing_is_truncated() {
+    let mut input = snapshot(vec![
+        file(
+            ".github/workflows/ci.yml",
+            "@@ -1 +1,2 @@\n-name: CI\n+name: Updated CI",
+        ),
+        file("Cargo.toml", "@@ -1 +1 @@\n-old\n+new"),
+        file("src/lib.rs", "@@ -1 +1,2 @@\n-old\n+pub fn new_api() {}"),
+    ]);
+    input.files_complete = false;
+    let report = review(&input);
+    assert!(!report.input_complete);
+
+    for rule_id in [
+        "GDN-WORKFLOW-001",
+        "GDN-DEPENDENCY-001",
+        "GDN-TEST-001",
+        "GDN-API-001",
+    ] {
+        let check = report
+            .checks
+            .iter()
+            .find(|check| check.rule_id == rule_id)
+            .unwrap();
+        assert!(matches!(check.status, ReviewStatus::Findings), "{rule_id}");
+        assert!(
+            check.summary.contains("incomplete"),
+            "{rule_id}: {}",
+            check.summary
+        );
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|finding| finding.rule_id == rule_id)
+        );
+    }
 }
