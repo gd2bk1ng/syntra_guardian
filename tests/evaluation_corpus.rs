@@ -2,8 +2,8 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use syntra_guardian::report_v2::{
-    PolicyMetadata, PolicySourceKind, PullRequestMetadata, REPORT_SCHEMA_VERSION,
-    ReviewReportV2, RuleSetMetadata, RuleVersion, ToolMetadata,
+    PolicyMetadata, PolicySourceKind, PullRequestMetadata, REPORT_SCHEMA_VERSION, ReviewReportV2,
+    RuleSetMetadata, RuleVersion, ToolMetadata,
 };
 use syntra_guardian::review::{
     ChangedFile, InputCollectionStopReason, PullRequestSnapshot, review,
@@ -65,9 +65,7 @@ fn stop_reason(value: Option<&str>) -> Option<InputCollectionStopReason> {
     match value {
         None => None,
         Some("page_limit_reached") => Some(InputCollectionStopReason::PageLimitReached),
-        Some("patch_byte_limit_reached") => {
-            Some(InputCollectionStopReason::PatchByteLimitReached)
-        }
+        Some("patch_byte_limit_reached") => Some(InputCollectionStopReason::PatchByteLimitReached),
         Some(other) => panic!("unknown collection stop reason: {other}"),
     }
 }
