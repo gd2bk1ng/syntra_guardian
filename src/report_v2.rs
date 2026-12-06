@@ -957,6 +957,58 @@ mod tests {
         assert!(report.limitations.iter().any(|item| item.contains("truncated")));
     }
 
+
+    #[test]
+    fn evidence_excerpt_limit_sets_record_truncation_flag() {
+        let mut evidence = Vec::new();
+        let mut budget = EvidenceBudget::default();
+        push_bounded_evidence(
+            &mut evidence,
+            &mut budget,
+            EvidenceV2 {
+                kind: EvidenceKind::AddedLineMatch,
+                location: Some(EvidenceLocation {
+                    path: "src/lib.rs".to_owned(),
+                    side: Some(DiffSide::New),
+                    line: None,
+                    hunk: None,
+                }),
+                excerpt: Some("x".repeat(MAX_EVIDENCE_EXCERPT_BYTES + 1)),
+                input_hash: None,
+                truncated: false,
+            },
+        );
+        assert_eq!(evidence.len(), 1);
+        assert_eq!(
+            evidence[0].excerpt.as_ref().unwrap().len(),
+            MAX_EVIDENCE_EXCERPT_BYTES
+        );
+        assert!(evidence[0].truncated);
+        assert!(budget.truncated);
+    }
+
+    #[test]
+    fn oversized_evidence_path_is_omitted_and_disclosed() {
+        let path = format!("src/{}.rs", "x".repeat(MAX_EVIDENCE_PATH_BYTES));
+        let mut evidence = Vec::new();
+        let mut budget = EvidenceBudget::default();
+        push_bounded_evidence(
+            &mut evidence,
+            &mut budget,
+            EvidenceV2 {
+                kind: EvidenceKind::FileChange,
+                location: bounded_location(&path, None),
+                excerpt: None,
+                input_hash: None,
+                truncated: path.len() > MAX_EVIDENCE_PATH_BYTES,
+            },
+        );
+        assert_eq!(evidence.len(), 1);
+        assert!(evidence[0].location.is_none());
+        assert!(evidence[0].truncated);
+        assert!(budget.truncated);
+    }
+
     #[test]
     fn utf8_excerpt_truncation_preserves_valid_boundaries() {
         let value = "é".repeat(MAX_EVIDENCE_EXCERPT_BYTES);
