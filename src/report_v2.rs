@@ -10,7 +10,9 @@
 use ring::digest::{Context, SHA256};
 use serde::Serialize;
 
-use crate::review::{ChangedFile, InputCollectionStopReason, MAX_FILES, MAX_PATCH_BYTES, PullRequestSnapshot};
+use crate::review::{
+    ChangedFile, InputCollectionStopReason, MAX_FILES, MAX_PATCH_BYTES, PullRequestSnapshot,
+};
 
 /// Current serialized report schema version.
 pub const REPORT_SCHEMA_VERSION: u32 = 2;
@@ -149,12 +151,14 @@ fn canonical_input_hash(snapshot: &PullRequestSnapshot) -> Option<String> {
     }]);
 
     let mut files: Vec<&ChangedFile> = snapshot.files.iter().collect();
-    files.sort_by(|left, right| {
-        left.filename.cmp(&right.filename)
-            .then_with(|| left.status.cmp(&right.status))
-            .then_with(|| left.additions.cmp(&right.additions))
-            .then_with(|| left.deletions.cmp(&right.deletions))
-            .then_with(|| left.patch.cmp(&right.patch))
+    files.sort_by_key(|file| {
+        (
+            &file.filename,
+            &file.status,
+            file.additions,
+            file.deletions,
+            &file.patch,
+        )
     });
     update_u64(&mut context, files.len() as u64);
     for file in files {
@@ -376,6 +380,13 @@ mod tests {
         assert_eq!(
             InputCoverage::from_snapshot(&original).canonical_hash,
             InputCoverage::from_snapshot(&reordered).canonical_hash
+        );
+
+        let mut incomplete = original.clone();
+        incomplete.files_complete = false;
+        assert_ne!(
+            InputCoverage::from_snapshot(&original).canonical_hash,
+            InputCoverage::from_snapshot(&incomplete).canonical_hash
         );
 
         let mut changed = original.clone();
