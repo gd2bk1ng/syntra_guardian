@@ -17,18 +17,19 @@ Guardian must remain independently useful. SyntraLang is an optional policy-cont
 
 These are logical boundaries. Crates should be split only when real dependency or security boundaries justify it.
 
-## Current G1 prototype
+## Current deterministic review implementation (G1–G3)
 
-The `guardian review OWNER/REPOSITORY PR_NUMBER` CLI uses GitHub REST GET endpoints to retrieve pull-request metadata and changed-file patches. It runs deterministic checks for workflow changes, dependency manifests/lockfiles, likely missing Rust test paths, and potential public Rust API additions.
+The `guardian review OWNER/REPOSITORY PR_NUMBER` CLI retrieves pull-request metadata and changed-file patches through the GitHub API. The host adapter bounds response bodies, request timeouts, pagination (10 pages of up to 100 files), retained file count (1,000), and combined retained patch bytes (2 MiB). It reports incomplete collection rather than treating a stopped or partial listing as complete.
 
-- Public repositories can be inspected without credentials.
-- An optional `GITHUB_TOKEN` can provide authenticated read-only API access and higher rate limits.
-- API response size, request time, file count, and combined patch size are bounded.
-- The report is JSON and includes evidence, coverage, and explicit limitations.
-- Missing patches or malformed commit metadata prevent a complete report.
-- Checks are conservative heuristics, not a semantic analyzer or a complete security audit.
+The deterministic review path checks metadata shape, diff completeness, workflow changes, dependency manifests/lockfiles, Rust source/test-path signals, and potential public Rust API additions. These checks are conservative heuristics; they are not a semantic analyzer, complete YAML parser, SAST engine, or security audit.
 
-The prototype performs no GitHub writes, does not execute PR code, and does not yet load a separately versioned trusted policy file. Its deterministic rules are compiled into the Guardian program; the PR cannot alter those rules through its proposed diff. Policy versioning and stronger provenance verification remain G1 work.
+- Public repositories can be inspected anonymously. Optional GitHub App installation authentication or the legacy operator-managed `GITHUB_TOKEN` read-only fallback is supported by code; App installation and live authenticated operation remain unverified.
+- The schema-v1 report remains the CLI's current JSON output. The production schema-v2 report model is built and tested by the evaluation corpus and resource benchmark; a CLI v2 output migration remains a separate decision.
+- The versioned 18-case synthetic corpus exercises production review and schema-v2 report construction, including expected outcomes, selected evidence, and deterministic serialization.
+- The CLI performs no GitHub comments, reviews, approvals, merges, pushes, or repository-setting changes, and does not execute PR-controlled code.
+- The current policy source is compiled-in deterministic rules. No separately versioned trusted-base policy loader is implemented; provenance metadata does not prove policy trust.
+
+G3.3 evaluation is still in progress: the synthetic corpus and repeated offline resource measurements are recorded, and three anonymous read-only live integrations have been observed. Independent real-world labels, live API-change/incomplete-input/error-path coverage, and broader operational evaluation remain outstanding.
 
 ## Trust flow
 
