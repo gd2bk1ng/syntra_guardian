@@ -17,8 +17,7 @@ fn schema_v1_pre_g3_fixture_remains_frozen_as_historical_evidence() {
     );
     assert_eq!(parsed["checks"][4]["status"], "passed");
     assert_eq!(
-        parsed["checks"][5]["status"],
-        "passed",
+        parsed["checks"][5]["status"], "passed",
         "the historical fixture records the pre-G3 API rule behavior"
     );
 }
