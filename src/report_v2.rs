@@ -1014,6 +1014,33 @@ mod tests {
         assert!(budget.truncated);
     }
 
+
+    #[test]
+    fn hunk_representation_is_bounded_when_supplied() {
+        let mut evidence = Vec::new();
+        let mut budget = EvidenceBudget::default();
+        push_bounded_evidence(
+            &mut evidence,
+            &mut budget,
+            EvidenceV2 {
+                kind: EvidenceKind::AddedLineMatch,
+                location: Some(EvidenceLocation {
+                    path: "src/lib.rs".to_owned(),
+                    side: Some(DiffSide::New),
+                    line: None,
+                    hunk: Some("h".repeat(MAX_EVIDENCE_HUNK_BYTES + 1)),
+                }),
+                excerpt: None,
+                input_hash: None,
+                truncated: false,
+            },
+        );
+        let hunk = evidence[0].location.as_ref().unwrap().hunk.as_ref().unwrap();
+        assert_eq!(hunk.len(), MAX_EVIDENCE_HUNK_BYTES);
+        assert!(evidence[0].truncated);
+        assert!(budget.truncated);
+    }
+
     #[test]
     fn utf8_excerpt_truncation_preserves_valid_boundaries() {
         let value = "é".repeat(MAX_EVIDENCE_EXCERPT_BYTES);
