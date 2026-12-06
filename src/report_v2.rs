@@ -608,9 +608,9 @@ fn finding_contract(
             FindingConfidence::Moderate,
         )),
         "GDN-TEST-001" => Ok((
-            "rust-source-without-obvious-test",
+            "rust-source-test-path-signal",
             FindingClassification::LexicalHeuristic,
-            FindingConfidence::Moderate,
+            FindingConfidence::Low,
         )),
         "GDN-API-001" => Ok((
             "public-rust-api-addition",
@@ -632,7 +632,9 @@ fn build_finding_evidence(
         let relevant = match rule_id {
             "GDN-WORKFLOW-001" => file.filename.starts_with(".github/workflows/"),
             "GDN-DEPENDENCY-001" => is_dependency_path(&file.filename),
-            "GDN-TEST-001" => is_rust_source_path(&file.filename),
+            "GDN-TEST-001" => {
+                is_rust_source_path(&file.filename) || is_test_path(&file.filename)
+            },
             "GDN-API-001" => file.filename.ends_with(".rs"),
             _ => false,
         };
