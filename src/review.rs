@@ -6,8 +6,16 @@
 use crate::FindingSeverity;
 use serde::{Deserialize, Serialize};
 
-const MAX_FILES: usize = 1_000;
-const MAX_PATCH_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_FILES: usize = 1_000;
+pub const MAX_PATCH_BYTES: usize = 2 * 1024 * 1024;
+
+/// Why the host adapter stopped collecting the complete changed-file list.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum InputCollectionStopReason {
+    PageLimitReached,
+    PatchByteLimitReached,
+}
 
 /// Metadata and bounded file changes fetched from GitHub's read-only API.
 #[derive(Debug, Clone, Deserialize)]
@@ -20,6 +28,9 @@ pub struct PullRequestSnapshot {
     pub head_sha: String,
     pub files: Vec<ChangedFile>,
     pub files_complete: bool,
+    /// Explicit reason when host-side pagination or patch budgeting stopped collection.
+    #[serde(default)]
+    pub collection_stop_reason: Option<InputCollectionStopReason>,
 }
 
 /// One changed file. A missing patch is not silently treated as an empty diff.
