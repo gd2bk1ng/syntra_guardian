@@ -109,12 +109,12 @@ Work rule by rule. Avoid broad rewrites; retain the rule's stable ID and increme
 
 - **GDN-META-001:** Validate metadata shape. A valid-looking SHA is not proof that the commit exists, is reachable, or is trusted.
 - **GDN-DIFF-001:** Distinguish an empty diff from an unavailable patch. Track pagination, file-list, patch, and size-limit coverage. Explain exactly why input is incomplete.
-- **GDN-WORKFLOW-001:** Treat lexical workflow permission detection as a heuristic. Add multiline and formatting fixtures. Do not claim complete YAML interpretation unless a real parser is deliberately introduced and justified. Avoid unsupported high-severity conclusions from ambiguous text.
+- **GDN-WORKFLOW-001:** Treat workflow detection as a bounded lexical heuristic. Inspect added lines plus diff context needed to recognize multiline permissions mappings; cover inline and multiline write permissions, formatting, and comment-only text. Report matched patterns as warnings, never as confirmed security errors. Do not claim complete YAML interpretation or effective permissions.
 - **GDN-DEPENDENCY-001:** Identify supported manifest and lockfile paths. Distinguish manifest changes from lockfile-only changes where practical. Do not imply vulnerability, license, or supply-chain analysis that has not been performed.
 - **GDN-TEST-001:** Report changed test-path presence only as a path-based signal. When Rust source and any test path change together, emit an informational finding and `not_evaluated`; the path-only relationship is unproven, even if the test path appears relevant. With source changes and no test path, retain the warning. With no Rust source changes, the rule may pass. Never claim regression adequacy.
 - **GDN-API-001:** Evaluate only when the relevant Rust patch coverage is sufficient. If no public declaration is found and any changed Rust patch is missing, report `not_evaluated`, not `passed`. If available patches establish a positive public-declaration finding, preserve that finding while disclosing unavailable Rust patches in the check summary and report completeness. Do not claim semantic compatibility analysis.
 
-For the first G3.2 correctness slice, increment the schema-v2 versions of GDN-TEST-001 and GDN-API-001 from 1 to 2. Keep rule IDs stable. The schema-v1 JSON shape remains unchanged; the frozen pre-G3 fixture remains historical evidence, while current behavior is covered by dedicated regression tests.
+The first G3.2 correctness slice incremented GDN-TEST-001 and GDN-API-001 to schema-v2 rule version 2. The workflow-rule slice increments GDN-WORKFLOW-001 from version 1 to 2 after correcting multiline permission detection and reducing lexical matches to warning severity. Keep rule IDs stable. The schema-v1 JSON shape remains unchanged; the frozen pre-G3 fixture remains historical evidence, while current behavior is covered by dedicated regression tests.
 
 Every rule must specify:
 - Required inputs and the exact scope examined.
@@ -251,4 +251,4 @@ These remain separate design and approval gates. G3 must not quietly expand into
 
 This implementation plan was approved by the maintainer before G3 implementation. Work proceeds as separate, reviewable slices. Each slice has its own diff review, tests, CI evidence, and explicit maintainer approval before merge.
 
-**Current status:** G3.0 and G3.1a–d are merged. G3.2 is active; G3.3 evaluation and G3.4 release gates remain outstanding.
+**Current status:** G3.0 and G3.1a–d are merged. G3.2 test/API and workflow-rule correctness slices are in progress; G3.3 evaluation and G3.4 release gates remain outstanding.
