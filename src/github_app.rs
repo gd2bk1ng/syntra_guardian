@@ -151,7 +151,7 @@ fn open_private_key_file(path: &Path) -> Result<File, String> {
         use std::os::unix::fs::OpenOptionsExt;
         OpenOptions::new()
             .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
             .open(path)
             .map_err(|_| "could not safely open GitHub App private-key file".to_owned())?
     };
@@ -284,7 +284,7 @@ fn request_installation_token(
         .set("Accept", "application/vnd.github+json")
         .set("Content-Type", "application/json")
         .set("X-GitHub-Api-Version", API_VERSION)
-        .set("Authorization", &authorization)
+        .set("Authorization", authorization.as_str())
         .send_string(&body)
         .map_err(|error| match error {
             ureq::Error::Status(code, _) => {
