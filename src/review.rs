@@ -88,10 +88,12 @@ pub struct ChangedFile {
 pub(crate) fn workflow_added_line_matches(patch: &str) -> Vec<String> {
     let mut matches = Vec::new();
     let mut permissions_indent: Option<usize> = None;
+    let mut on_indent: Option<usize> = None;
 
     for line in patch.lines() {
         if line.starts_with("@@") {
             permissions_indent = None;
+            on_indent = None;
             continue;
         }
 
@@ -116,14 +118,24 @@ pub(crate) fn workflow_added_line_matches(patch: &str) -> Vec<String> {
         if permissions_indent.is_some_and(|parent| indent <= parent) {
             permissions_indent = None;
         }
-
-        let lower = trimmed.to_ascii_lowercase();
-        if added && lower.contains("pull_request_target") {
-            matches.push(line.trim().to_owned());
+        if on_indent.is_some_and(|parent| indent <= parent) {
+            on_indent = None;
         }
 
         if let Some((key, value)) = trimmed.split_once(':') {
-            let key = key.trim();
+            let key = normalize_yaml_key(key.trim());
+            if key == "on" {
+                on_indent = Some(indent);
+                if added && contains_event_name(value, "pull_request_target") {
+                    matches.push(line.trim().to_owned());
+                }
+            } else if added
+                && on_indent.is_some_and(|parent| indent > parent)
+                && key == "pull_request_target"
+            {
+                matches.push(line.trim().to_owned());
+            }
+
             if key == "permissions" {
                 permissions_indent = Some(indent);
                 if added && contains_write_permission(value) {
@@ -142,6 +154,19 @@ pub(crate) fn workflow_added_line_matches(patch: &str) -> Vec<String> {
     matches.sort();
     matches.dedup();
     matches
+}
+
+fn normalize_yaml_key(key: &str) -> &str {
+    key.trim_matches(['"', '\''])
+}
+
+fn contains_event_name(value: &str, event: &str) -> bool {
+    value
+        .split(|character: char| {
+            character.is_ascii_whitespace()
+                || matches!(character, '[' | ']' | ',' | '"' | '\'')
+        })
+        .any(|token| token == event)
 }
 
 fn strip_yaml_comment(line: &str) -> &str {
