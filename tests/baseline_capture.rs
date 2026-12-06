@@ -31,6 +31,7 @@ fn baseline_snapshot() -> PullRequestSnapshot {
             },
         ],
         files_complete: true,
+        collection_stop_reason: None,
     }
 }
 
