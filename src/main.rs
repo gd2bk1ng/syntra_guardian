@@ -2,7 +2,7 @@ use std::{env, io::Read, process, time::Duration};
 
 use serde::Deserialize;
 use syntra_guardian::review::{
-    ChangedFile, InputCollectionStopReason, MAX_PATCH_BYTES, PullRequestSnapshot, review,
+    ChangedFile, InputCollectionStopReason, PatchByteBudget, PullRequestSnapshot, review,
 };
 use zeroize::Zeroizing;
 
@@ -92,24 +92,17 @@ fn run() -> Result<(), String> {
 
     let mut files = Vec::new();
     let mut files_complete = false;
-    let mut patch_bytes = 0usize;
+    let mut patch_budget = PatchByteBudget::default();
     let mut collection_stop_reason = None;
     'pages: for page in 1..=MAX_PAGES {
         let url = format!("{base_url}/files?per_page=100&page={page}");
         let batch: Vec<FileResponse> = get_json(&url, auth_token_ref)?;
         let count = batch.len();
         for file in batch {
-            if let Some(patch) = &file.patch {
-                let next_patch_bytes = patch_bytes
-                    .checked_add(patch.len())
-                    .ok_or("patch size counter overflowed")?;
-                if next_patch_bytes > MAX_PATCH_BYTES {
-                    eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
-                    collection_stop_reason =
-                        Some(InputCollectionStopReason::PatchByteLimitReached);
-                    break 'pages;
-                }
-                patch_bytes = next_patch_bytes;
+            if !patch_budget.try_include(file.patch.as_deref()) {
+                eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
+                collection_stop_reason = patch_budget.stop_reason();
+                break 'pages;
             }
             files.push(ChangedFile {
                 filename: file.filename,
