@@ -1,8 +1,10 @@
-//! Syntra Guardian's foundational, dependency-free domain types.
+//! Syntra Guardian's foundational domain types.
 //!
-//! This crate does not yet inspect GitHub pull requests, execute commands, or
-//! enforce host security controls. It provides explicit types for recording
-//! policy provenance and review outcomes as the implementation grows.
+//! This crate does not execute pull-request code or enforce host security
+//! controls. GitHub data is treated as untrusted input and review results are
+//! advisory evidence for a human maintainer.
+
+pub mod review;
 
 /// The origin claimed for a policy revision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,14 +32,11 @@ impl PolicyProvenance {
         if self.origin == PolicyOrigin::PullRequest {
             return Err(ProvenanceError::UntrustedOrigin);
         }
-
         let valid_length = matches!(self.commit.len(), 40 | 64);
         let valid_hex = self.commit.bytes().all(|byte| byte.is_ascii_hexdigit());
-
         if !valid_length || !valid_hex {
             return Err(ProvenanceError::InvalidCommitIdentifier);
         }
-
         Ok(())
     }
 }

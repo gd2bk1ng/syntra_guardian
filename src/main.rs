@@ -1,0 +1,164 @@
+use std::{env, io::Read, process, time::Duration};
+
+use serde::Deserialize;
+use syntra_guardian::review::{ChangedFile, PullRequestSnapshot, review};
+
+const MAX_PAGES: u32 = 10;
+const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_PATCH_BYTES: usize = 2 * 1024 * 1024;
+const USER_AGENT: &str = "syntra-guardian/0.1 (read-only PR reviewer)";
+
+#[derive(Deserialize)]
+struct PullRequestResponse {
+    title: String,
+    html_url: String,
+    state: String,
+    draft: bool,
+    base: GitRef,
+    head: GitRef,
+}
+
+#[derive(Deserialize)]
+struct GitRef {
+    sha: String,
+}
+
+#[derive(Deserialize)]
+struct FileResponse {
+    filename: String,
+    status: String,
+    additions: u64,
+    deletions: u64,
+    patch: Option<String>,
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("guardian: {error}");
+        process::exit(2);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let args: Vec<String> = env::args().collect();
+    if args.len() != 4 || args[1] != "review" {
+        return Err(format!(
+            "usage: {} review OWNER/REPOSITORY PULL_REQUEST_NUMBER",
+            args.first().map(String::as_str).unwrap_or("guardian")
+        ));
+    }
+    let repo = &args[2];
+    let Some((owner, name)) = repo.split_once('/') else {
+        return Err("repository must be in OWNER/REPOSITORY form".to_owned());
+    };
+    let valid_component = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+    if !valid_component(owner) || !valid_component(name) || name.contains('/') {
+        return Err("repository must contain valid OWNER and REPOSITORY names".to_owned());
+    }
+    let number: u64 = args[3]
+        .parse()
+        .map_err(|_| "pull request number must be a positive integer")?;
+    if number == 0 {
+        return Err("pull request number must be positive".to_owned());
+    }
+
+    let base_url = format!("https://api.github.com/repos/{repo}/pulls/{number}");
+    let pr: PullRequestResponse = get_json(&base_url)?;
+    if pr.state != "open" {
+        eprintln!("notice: pull request state is {}", pr.state);
+    }
+
+    let mut files = Vec::new();
+    let mut files_complete = false;
+    let mut patch_bytes = 0usize;
+    'pages: for page in 1..=MAX_PAGES {
+        let url = format!("{base_url}/files?per_page=100&page={page}");
+        let batch: Vec<FileResponse> = get_json(&url)?;
+        let count = batch.len();
+        for file in batch {
+            if let Some(patch) = &file.patch {
+                patch_bytes = patch_bytes
+                    .checked_add(patch.len())
+                    .ok_or("patch size counter overflowed")?;
+                if patch_bytes > MAX_PATCH_BYTES {
+                    eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
+                    break 'pages;
+                }
+            }
+            files.push(ChangedFile {
+                filename: file.filename,
+                status: file.status,
+                additions: file.additions,
+                deletions: file.deletions,
+                patch: file.patch,
+            });
+        }
+        if count < 100 {
+            files_complete = true;
+            break;
+        }
+    }
+
+    let snapshot = PullRequestSnapshot {
+        title: pr.title,
+        html_url: pr.html_url,
+        state: pr.state,
+        draft: pr.draft,
+        base_sha: pr.base.sha,
+        head_sha: pr.head.sha,
+        files,
+        files_complete,
+    };
+    let report = review(&snapshot);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+    );
+    if !report.input_complete {
+        return Err(
+            "review input is incomplete; inspect the JSON limitations before relying on findings"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+fn get_json<T: for<'de> Deserialize<'de>>(url: &str) -> Result<T, String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout_read(Duration::from_secs(20))
+        .timeout_write(Duration::from_secs(10))
+        .build();
+    let mut request = agent
+        .get(url)
+        .set("User-Agent", USER_AGENT)
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", "2022-11-28");
+    if let Ok(token) = env::var("GITHUB_TOKEN") {
+        if !token.trim().is_empty() {
+            request = request.set("Authorization", &format!("Bearer {}", token.trim()));
+        }
+    }
+    let response = request.call().map_err(|error| match error {
+        ureq::Error::Status(code, _) => format!("GitHub API returned HTTP {code} for {url}"),
+        ureq::Error::Transport(error) => format!("GitHub API transport error: {error}"),
+    })?;
+    let mut body = String::new();
+    response
+        .into_reader()
+        .take(MAX_RESPONSE_BYTES + 1)
+        .read_to_string(&mut body)
+        .map_err(|error| format!("could not read GitHub response: {error}"))?;
+    if body.len() as u64 > MAX_RESPONSE_BYTES {
+        return Err(format!("GitHub response exceeded the 4 MiB limit: {url}"));
+    }
+    serde_json::from_str(&body)
+        .map_err(|error| format!("could not parse GitHub response from {url}: {error}"))
+}
