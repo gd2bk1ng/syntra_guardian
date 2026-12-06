@@ -1,6 +1,6 @@
 # Report schema v2 contract
 
-**Status:** G3.1a schema contract, G3.1b input provenance/coverage, and G3.1c stable finding identity/structured evidence are implemented. G3.1c local verification and GitHub CI have passed on the feature branch; merge is pending. CLI output remains schema v1 pending a separately approved migration.
+**Status:** G3.1a schema contract, G3.1b input provenance/coverage, G3.1c stable finding identity/structured evidence, and G3.1d opaque GitHub App token compatibility are merged. G3.2 rule-correctness work is active. CLI output remains schema v1; its JSON shape is unchanged while the deterministic rule outcomes are corrected.
 
 ## Compatibility
 
@@ -35,7 +35,9 @@ A v2 report contains:
 - `not_evaluated`: required evidence was unavailable or insufficient.
 - `error`: the rule could not complete reliably. This is not a synonym for missing input.
 
-The schema-v2 builder corrects an important evidence gap for `GDN-API-001`: when no public declaration was detected but at least one changed Rust file has no patch, the v2 check is `not_evaluated`, not `passed`. A positive finding based on available patch evidence remains a finding, while report completeness still reflects missing input.
+The schema-v2 builder reports `GDN-API-001` as `not_evaluated` when no public declaration was detected but at least one changed Rust file has no patch. A positive finding established by available patch evidence remains a finding, while the summary and report completeness disclose missing input. This behavior is shared by the schema-v1 review engine; the serialized v1 field shape is unchanged.
+
+For `GDN-TEST-001`, changed test-path presence is never treated as proof of source coverage. When Rust source and any test path change together, the report includes an informational path-signal finding with both source and test paths and returns `not_evaluated` because their relationship cannot be established from paths alone. A source change without a test-path change remains a warning; no Rust source change may pass.
 
 ## Input coverage and canonical hash
 
@@ -63,8 +65,8 @@ Current aggregate finding keys:
 | --- | ---: | --- |
 | GDN-WORKFLOW-001 | 1 | `workflow-review` |
 | GDN-DEPENDENCY-001 | 1 | `dependency-manifest-change` |
-| GDN-TEST-001 | 1 | `rust-source-without-obvious-test` |
-| GDN-API-001 | 1 | `public-rust-api-addition` |
+| GDN-TEST-001 | 2 | `rust-source-test-path-signal` |
+| GDN-API-001 | 2 | `public-rust-api-addition` |
 
 A rule that later emits multiple independent findings must define a distinct stable key for each logical finding. Array positions and iteration order are not identity inputs.
 
@@ -82,10 +84,10 @@ Current evidence mapping:
 | --- | --- |
 | GDN-WORKFLOW-001 | Workflow file changes and lexically matched added lines |
 | GDN-DEPENDENCY-001 | Changed dependency manifest or lockfile paths |
-| GDN-TEST-001 | Changed Rust source paths and a coverage-gap observation when no obvious test path changed |
+| GDN-TEST-001 | Changed Rust source and test paths; a coverage-gap observation when no obvious test path changed |
 | GDN-API-001 | Added public-declaration lines when reliably identifiable |
 
-Missing patches are represented as `missing_patch` evidence when relevant to an existing finding. A missing patch is never represented as an empty patch. API checks that lack required Rust patch content are marked `not_evaluated` when no positive finding can be established.
+Missing patches are represented as `missing_patch` evidence when relevant to an existing finding. A missing patch is never represented as an empty patch. API checks that lack required Rust patch content are marked `not_evaluated` when no positive finding can be established; positive findings from available patches are retained and the report remains incomplete.
 
 Evidence locations contain repository-relative paths, optional diff side, optional line number, and optional hunk representation. The current builder records a diff side for matched added lines but leaves line and hunk positions absent because the existing lexical scanner does not parse reliable unified-diff coordinates. It never fabricates positions.
 
@@ -129,7 +131,9 @@ A report is complete only when the underlying schema-v1 review input is complete
 
 - G3.1a introduced the serializable schema types.
 - G3.1b adds bounded input-coverage accounting and canonical input hashing.
-- G3.1c implements versioned finding identity, duplicate/conflict validation, bounded structured evidence, and a production schema-v2 builder; local verification and GitHub CI passed on the feature branch.
+- G3.1c implements versioned finding identity, duplicate/conflict validation, bounded structured evidence, and a production schema-v2 builder; merged in PR #14 with local verification and GitHub CI passed.
+- G3.1d adds opaque installation-token format compatibility; merged in PR #15 with local verification and post-merge CI passed.
+- G3.2 increments GDN-TEST-001 and GDN-API-001 to rule version 2 for the corrected evidence interpretation; CLI JSON remains schema v1 until a separately approved migration.
 - The CLI continues to emit schema v1.
 - The v1 regression fixture remains unchanged.
 - Policy verification and build-revision claims remain absent unless genuinely established.
