@@ -2,6 +2,7 @@ use std::{env, io::Read, process, time::Duration};
 
 use serde::Deserialize;
 use syntra_guardian::review::{ChangedFile, PullRequestSnapshot, review};
+use zeroize::Zeroizing;
 
 mod github_app;
 
@@ -72,15 +73,18 @@ fn run() -> Result<(), String> {
     }
 
     let app_token = github_app::installation_token_for_repository(repo)?;
-    let auth_token = app_token.or_else(|| {
-        env::var("GITHUB_TOKEN")
-            .ok()
-            .map(|token| token.trim().to_owned())
-            .filter(|token| !token.is_empty())
-    });
+    let auth_token = app_token
+        .or_else(|| {
+            env::var("GITHUB_TOKEN")
+                .ok()
+                .map(|token| token.trim().to_owned())
+                .filter(|token| !token.is_empty())
+        })
+        .map(Zeroizing::new);
+    let auth_token_ref = auth_token.as_ref().map(|token| token.as_str());
 
     let base_url = format!("https://api.github.com/repos/{repo}/pulls/{number}");
-    let pr: PullRequestResponse = get_json(&base_url, auth_token.as_deref())?;
+    let pr: PullRequestResponse = get_json(&base_url, auth_token_ref)?;
     if pr.state != "open" {
         eprintln!("notice: pull request state is {}", pr.state);
     }
@@ -90,7 +94,7 @@ fn run() -> Result<(), String> {
     let mut patch_bytes = 0usize;
     'pages: for page in 1..=MAX_PAGES {
         let url = format!("{base_url}/files?per_page=100&page={page}");
-        let batch: Vec<FileResponse> = get_json(&url, auth_token.as_deref())?;
+        let batch: Vec<FileResponse> = get_json(&url, auth_token_ref)?;
         let count = batch.len();
         for file in batch {
             if let Some(patch) = &file.patch {
@@ -145,6 +149,7 @@ fn get_json<T: for<'de> Deserialize<'de>>(
     auth_token: Option<&str>,
 ) -> Result<T, String> {
     let agent = ureq::AgentBuilder::new()
+        .redirects(0)
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(20))
         .timeout_write(Duration::from_secs(10))
@@ -155,7 +160,9 @@ fn get_json<T: for<'de> Deserialize<'de>>(
         .set("Accept", "application/vnd.github+json")
         .set("X-GitHub-Api-Version", "2022-11-28");
     if let Some(token) = auth_token {
-        request = request.set("Authorization", &format!("Bearer {}", token));
+        // Keep the application-owned authorization-header buffer short-lived.
+        let authorization = Zeroizing::new(format!("Bearer {token}"));
+        request = request.set("Authorization", authorization.as_str());
     }
     let response = request.call().map_err(|error| match error {
         ureq::Error::Status(code, _) => format!("GitHub API returned HTTP {code} for {url}"),

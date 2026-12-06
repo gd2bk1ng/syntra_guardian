@@ -2,6 +2,8 @@
 
 ## Security objectives
 
+The current dependency baseline uses jsonwebtoken 10.4.0 with the AWS-LC backend and time 0.3.55. Guardian's minimum supported Rust version is 1.88 to accommodate these patched dependency releases.
+
 - Prevent untrusted pull-request content from controlling the rules used to evaluate itself.
 - Avoid executing pull-request code in privileged review workflows.
 - Minimize credentials, permissions, network access, and retained data.
@@ -19,13 +21,15 @@ Public repositories can be inspected anonymously. The legacy GITHUB_TOKEN fallba
 
 When all GitHub App configuration variables are present, Guardian:
 
-1. Opens the PEM key as a regular file and enforces a 16 KiB size limit. On Unix, it uses O_NOFOLLOW and validates metadata on the opened file descriptor, rejecting symlinks and group/other permissions. The non-Unix fallback rejects observed symlinks and rechecks the opened handle, but does not claim the same race resistance as Unix O_NOFOLLOW.
+1. Opens the PEM key as a regular file and enforces a 16 KiB size limit. On Unix, it uses O_NOFOLLOW, O_CLOEXEC, and O_NONBLOCK and validates metadata on the opened file descriptor, rejecting symlinks, blocking special-file opens, and group/other permissions. The non-Unix fallback rejects observed symlinks and rechecks the opened handle, but does not claim the same race resistance as Unix O_NOFOLLOW. It does not validate platform-specific file ACLs; protect the key with the operating system's user-only file and directory permissions.
 2. Holds the application-owned PEM buffer in a zeroizing container and scopes it to the signing operation. It creates an RS256 JWT using the App Client ID as issuer, with an issued-at clock-skew allowance and an expiration below ten minutes. The JWT and local authorization-header buffers are also zeroized after use.
-3. Exchanges the JWT for an installation access token.
+3. Exchanges the JWT for an installation access token. HTTP redirects are disabled for both the token exchange and PR API requests so bearer credentials are not forwarded to redirect destinations.
 4. Requests only contents: read and pull_requests: read, scoped to the one repository being reviewed.
-5. Parses the returned RFC 3339 expiry and rejects malformed or already-expired tokens. It checks returned permissions against a read-only allowlist and keeps the access token in process memory only.
+5. Parses the returned RFC 3339 expiry and rejects malformed or already-expired tokens. It checks returned permissions against a read-only allowlist and keeps the access token in process memory only. The deserialized token field is moved into a zeroizing owner; the CLI also zeroizes its owned App/legacy token and authorization-header buffers when their scopes end. HTTP-library internal copies, allocator behavior, and process-level memory erasure are outside this guarantee.
 
-Partial App configuration fails closed. The private key is never accepted from an environment variable or command-line argument, and its contents are never logged. The PEM input buffer is zeroized, but the jsonwebtoken EncodingKey API does not promise zeroization of its internal parsed-key representation; Guardian limits that object to the signing scope and does not claim complete process-memory erasure. The App private key must remain outside the repository and be protected by the local operating system. Token refresh/persistence and webhook processing are not implemented.
+Partial App configuration fails closed. The private key is never accepted from an environment variable or command-line argument, and its contents are never logged. The PEM input buffer is zeroized. The selected jsonwebtoken release partially zeroizes EncodingKey on drop, but its PEM parsing intermediate is not guaranteed to be erased; Guardian limits key objects to the signing scope and does not claim complete process-memory erasure. The App private key must remain outside the repository and be protected by the local operating system. Token refresh/persistence and webhook processing are not implemented.
+
+The CI workflow runs tests against pull-request code with a read-only repository token and no configured application private key or other repository secrets. Checkout uses persist-credentials: false so the token is not left in the worktree's Git configuration after checkout. This is defense in depth; the workflow must continue to avoid privileged events and untrusted-code access to secrets.
 
 The GitHub App installation itself must be restricted to explicitly selected repositories. Guardian cannot independently prove the installation's repository-selection setting from its local configuration; GitHub enforces the installation boundary.
 
