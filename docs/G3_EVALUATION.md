@@ -99,38 +99,37 @@ For each fixture, the runner evaluates the same immutable in-memory snapshot twi
 
 ## Resource measurement
 
-Runtime, peak RSS, CPU, and report-size measurements are recorded separately in [G3_RESOURCE_BENCHMARK.md](G3_RESOURCE_BENCHMARK.md). Six synthetic workload profiles were measured on the maintainer's Linux Mint 22.3 device, with each profile run once as a separate process and five in-process benchmark iterations. This is a useful initial device-specific observation, not the three-independent-process repetition requested by the benchmark protocol. The repeatability portion of that protocol remains outstanding.
+Runtime, peak RSS, CPU, and report-size measurements are recorded in [G3_RESOURCE_BENCHMARK.md](G3_RESOURCE_BENCHMARK.md). All six synthetic workload profiles have now been run three times each as separate processes on the maintainer's Linux Mint 22.3 device, with five in-process iterations per process. All 18 repeated processes exited successfully, produced empty stderr, and recorded zero major page faults and zero process swaps. The largest observed process peak RSS was 4,820 KiB.
 
-The resource benchmark is a correctness/performance characterization of the synthetic review/report path, not a measurement of the entire long-running Guardian application. No general performance budget or universal 8 GiB suitability claim is established.
+The raw repeat observations are retained locally in `g3-resource-repeat-20261206-074514/`; they are not committed in the repository. The benchmark remains a synthetic, offline characterization of the review/schema-v2/serialization path, not a measurement of the entire long-running Guardian application. It does not establish a general performance budget, production quality, or universal 8 GiB suitability.
 
 ## Remaining evaluation gaps
 
 The current evidence supports closing neither production-quality evaluation nor the full G3.3 measurement gate. The following gaps remain explicit:
 
 1. **Independent real-world labels:** Collect a broader, privacy-conscious set of real PR examples with maintainer judgments about finding correctness, missed issues, usefulness, and dismissals before considering quality metrics.
-2. **API-change profile:** Exercise public API additions and relevant negative cases against real or carefully reviewed examples. The three live CLI runs did not include this profile.
-3. **Incomplete-input and collector boundaries:** Test real CLI behavior for incomplete file listings, missing patches, pagination stops, and the actual patch-byte collector boundary. G3E-015 currently models stop metadata; it does not test actual collector byte accounting at the boundary.
+2. **API-change profile:** Exercise public API additions and relevant negative cases against real or carefully reviewed examples. The synthetic corpus includes public-looking Rust declaration and comment/string negative cases, but the three live CLI runs did not include a public-API change profile.
+3. **Incomplete-input and collector boundaries:** The synthetic corpus models incomplete listings and missing patches, and a focused unit test verifies that the patch-budget helper accepts exactly 2 MiB and rejects the next byte. The real CLI collection path has not yet been exercised end-to-end for pagination stops, missing-patch responses, or an API response that crosses the retained patch budget. G3E-015 remains a report-state fixture, not a collector integration test.
 4. **Error handling:** Exercise and document API/network errors, rate limits, malformed or unexpected responses, and partial retrieval. These cases are not established by the three successful live runs.
-5. **Resource repeatability:** Run each existing benchmark profile at least three times as independent processes on an otherwise idle machine, retain raw outputs, and report process-level medians. The current six-profile table records one process per profile only.
-6. **Broader operational behavior:** Long-running operation, concurrent reviews, full application memory, and private-repository/App-authenticated operation remain outside the evidence collected so far.
+5. **Broader operational behavior:** Long-running operation, concurrent reviews, full application memory, and private-repository/App-authenticated operation remain outside the evidence collected so far.
 
 Do not expand product scope to close these gaps. Prefer a small, bounded evaluation follow-up, and only collect additional real PR data with appropriate privacy and maintainer review.
 
 ## G3.3 checkpoint assessment
 
-**Status: IN PROGRESS — core synthetic corpus and initial resource observations are merged; real-world integration observations are recorded; evaluation closure criteria are not yet fully met.**
+**Status: IN PROGRESS — synthetic corpus and three-process resource repetition are verified; selected anonymous live integrations are recorded; evaluation closure criteria are not yet fully met.**
 
 Completed evidence:
 - The 18-case synthetic corpus is version-controlled and reproducible.
 - Expected fixture outcomes have explicit rationales and the test exercises production review and schema-v2 report construction.
 - Three anonymous, read-only live CLI integrations completed for three distinct change profiles.
-- Six synthetic resource profiles completed once each on the current Linux Mint 22.3 device, with limitations recorded in the resource benchmark document.
+- Six synthetic resource profiles each completed in three independent processes (18 total) on the current Linux Mint 22.3 device; raw local outputs and process-level measurements are retained and summarized in the resource benchmark document.
 
 Not yet established:
 - Representative or independently labeled real-world quality data.
 - Meaningful production precision/recall or reviewer-impact metrics.
 - Live API-change, incomplete-input, and error-handling behavior.
-- Three independent process repetitions per resource profile.
+- Resource repeatability: **completed** for all six profiles. Remaining operational evidence is still limited.
 
 G3.3 should remain open until the maintainer and implementation review decide whether the remaining gaps require a narrowly scoped follow-up or are explicitly deferred with a reduced claim. Do not silently mark the evaluation gate complete.
 
