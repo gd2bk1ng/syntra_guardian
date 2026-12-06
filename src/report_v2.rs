@@ -232,7 +232,7 @@ mod tests {
         let value = serde_json::to_value(policy).unwrap();
         assert!(value["revision"].is_null());
         assert!(value["content_hash"].is_null());
-        assert_eq!(value["verified"], false);
+        assert!(!value["verified"].as_bool().unwrap());
     }
 
     #[test]
