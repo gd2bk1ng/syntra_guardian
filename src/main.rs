@@ -1,14 +1,15 @@
 use std::{env, io::Read, process, time::Duration};
 
 use serde::Deserialize;
-use syntra_guardian::review::{ChangedFile, PullRequestSnapshot, review};
+use syntra_guardian::review::{
+    ChangedFile, InputCollectionStopReason, PatchByteBudget, PullRequestSnapshot, review,
+};
 use zeroize::Zeroizing;
 
 mod github_app;
 
 const MAX_PAGES: u32 = 10;
 const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_PATCH_BYTES: usize = 2 * 1024 * 1024;
 const USER_AGENT: &str = "syntra-guardian/0.2 (read-only PR reviewer)";
 
 #[derive(Deserialize)]
@@ -91,20 +92,17 @@ fn run() -> Result<(), String> {
 
     let mut files = Vec::new();
     let mut files_complete = false;
-    let mut patch_bytes = 0usize;
+    let mut patch_budget = PatchByteBudget::default();
+    let mut collection_stop_reason = None;
     'pages: for page in 1..=MAX_PAGES {
         let url = format!("{base_url}/files?per_page=100&page={page}");
         let batch: Vec<FileResponse> = get_json(&url, auth_token_ref)?;
         let count = batch.len();
         for file in batch {
-            if let Some(patch) = &file.patch {
-                patch_bytes = patch_bytes
-                    .checked_add(patch.len())
-                    .ok_or("patch size counter overflowed")?;
-                if patch_bytes > MAX_PATCH_BYTES {
-                    eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
-                    break 'pages;
-                }
+            if !patch_budget.try_include(file.patch.as_deref()) {
+                eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
+                collection_stop_reason = patch_budget.stop_reason();
+                break 'pages;
             }
             files.push(ChangedFile {
                 filename: file.filename,
@@ -120,6 +118,10 @@ fn run() -> Result<(), String> {
         }
     }
 
+    if !files_complete && collection_stop_reason.is_none() {
+        collection_stop_reason = Some(InputCollectionStopReason::PageLimitReached);
+    }
+
     let snapshot = PullRequestSnapshot {
         title: pr.title,
         html_url: pr.html_url,
@@ -129,6 +131,7 @@ fn run() -> Result<(), String> {
         head_sha: pr.head.sha,
         files,
         files_complete,
+        collection_stop_reason,
     };
     let report = review(&snapshot);
     println!(
