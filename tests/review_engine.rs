@@ -10,6 +10,7 @@ fn snapshot(files: Vec<ChangedFile>) -> PullRequestSnapshot {
         head_sha: "b".repeat(40),
         files,
         files_complete: true,
+        collection_stop_reason: None,
     }
 }
 
