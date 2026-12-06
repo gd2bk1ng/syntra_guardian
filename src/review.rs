@@ -309,34 +309,58 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
                 && !file.filename.contains("/tests/")
         })
         .collect();
-    let test_files_changed = snapshot.files.iter().any(|file| {
-        file.filename.starts_with("tests/")
-            || file.filename.contains("/tests/")
-            || file.filename.ends_with("_test.rs")
-            || file.filename.ends_with("_tests.rs")
-    });
-    if !source_files.is_empty() && !test_files_changed {
+    let test_files: Vec<_> = snapshot
+        .files
+        .iter()
+        .filter(|file| {
+            file.filename.starts_with("tests/")
+                || file.filename.contains("/tests/")
+                || file.filename.ends_with("_test.rs")
+                || file.filename.ends_with("_tests.rs")
+        })
+        .collect();
+    if !source_files.is_empty() {
+        let (severity, title, detail) = if test_files.is_empty() {
+            (
+                FindingSeverityJson::Warning,
+                "Rust source changed without an obvious test-file change",
+                "This path-based heuristic cannot determine whether existing tests cover the change. Confirm regression and adversarial coverage.",
+            )
+        } else {
+            (
+                FindingSeverityJson::Informational,
+                "Test path changed; source-to-test relationship is unverified",
+                "One or more test paths changed, but path presence cannot establish that those tests relate to the changed Rust source or provide adequate regression coverage.",
+            )
+        };
+        let mut evidence: Vec<_> = source_files
+            .iter()
+            .map(|file| file.filename.clone())
+            .collect();
+        evidence.extend(test_files.iter().map(|file| file.filename.clone()));
         findings.push(ReviewFinding {
             rule_id: "GDN-TEST-001".to_owned(),
-            severity: FindingSeverityJson::Warning,
-            title: "Rust source changed without an obvious test-file change".to_owned(),
-            detail: "This path-based heuristic cannot determine whether existing tests cover the change. Confirm regression and adversarial coverage.".to_owned(),
-            evidence: source_files.iter().map(|file| file.filename.clone()).collect(),
+            severity,
+            title: title.to_owned(),
+            detail: detail.to_owned(),
+            evidence,
         });
     }
     checks.push(ReviewCheck {
         rule_id: "GDN-TEST-001".to_owned(),
-        status: if source_files.is_empty() || test_files_changed {
+        status: if source_files.is_empty() {
             ReviewStatus::Passed
-        } else {
+        } else if test_files.is_empty() {
             ReviewStatus::Findings
+        } else {
+            ReviewStatus::NotEvaluated
         },
         summary: if source_files.is_empty() {
             "No Rust source files changed.".to_owned()
-        } else if test_files_changed {
-            "Rust source and at least one obvious test path changed.".to_owned()
+        } else if test_files.is_empty() {
+            "Rust source changed without an obvious test path.".to_owned()
         } else {
-            "No obvious test path changed alongside Rust source.".to_owned()
+            "Test path(s) changed, but their relationship to changed Rust source cannot be established from paths alone.".to_owned()
         },
     });
 
@@ -366,17 +390,32 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
             evidence: api_evidence.clone(),
         });
     }
+    let missing_rust_patches = snapshot
+        .files
+        .iter()
+        .filter(|file| file.filename.ends_with(".rs") && file.patch.is_none())
+        .count();
     checks.push(ReviewCheck {
         rule_id: "GDN-API-001".to_owned(),
-        status: if api_evidence.is_empty() {
-            ReviewStatus::Passed
-        } else {
+        status: if !api_evidence.is_empty() {
             ReviewStatus::Findings
+        } else if missing_rust_patches > 0 {
+            ReviewStatus::NotEvaluated
+        } else {
+            ReviewStatus::Passed
         },
-        summary: format!(
-            "{} potential public declaration(s) detected.",
-            api_evidence.len()
-        ),
+        summary: if missing_rust_patches > 0 {
+            format!(
+                "{} potential public declaration(s) detected; {} changed Rust patch(es) unavailable.",
+                api_evidence.len(),
+                missing_rust_patches
+            )
+        } else {
+            format!(
+                "{} potential public declaration(s) detected.",
+                api_evidence.len()
+            )
+        },
     });
 
     if !patches_complete || !metadata_valid {

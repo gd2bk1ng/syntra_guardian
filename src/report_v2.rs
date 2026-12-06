@@ -608,9 +608,9 @@ fn finding_contract(
             FindingConfidence::Moderate,
         )),
         "GDN-TEST-001" => Ok((
-            "rust-source-without-obvious-test",
+            "rust-source-test-path-signal",
             FindingClassification::LexicalHeuristic,
-            FindingConfidence::Moderate,
+            FindingConfidence::Low,
         )),
         "GDN-API-001" => Ok((
             "public-rust-api-addition",
@@ -632,7 +632,7 @@ fn build_finding_evidence(
         let relevant = match rule_id {
             "GDN-WORKFLOW-001" => file.filename.starts_with(".github/workflows/"),
             "GDN-DEPENDENCY-001" => is_dependency_path(&file.filename),
-            "GDN-TEST-001" => is_rust_source_path(&file.filename),
+            "GDN-TEST-001" => is_rust_source_path(&file.filename) || is_test_path(&file.filename),
             "GDN-API-001" => file.filename.ends_with(".rs"),
             _ => false,
         };
@@ -865,7 +865,11 @@ mod tests {
                 .into_iter()
                 .map(|rule_id| RuleVersion {
                     rule_id: rule_id.to_owned(),
-                    version: 1,
+                    version: if matches!(rule_id, "GDN-TEST-001" | "GDN-API-001") {
+                        2
+                    } else {
+                        1
+                    },
                 })
                 .collect(),
             },
@@ -915,6 +919,41 @@ mod tests {
     }
 
     #[test]
+    fn production_schema_v2_test_path_signal_is_not_reported_as_coverage() {
+        let input = snapshot(vec![
+            changed_file("src/runtime.rs", Some("+changed")),
+            changed_file("tests/unrelated.rs", Some("+changed")),
+        ]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let test_check = report
+            .checks
+            .iter()
+            .find(|check| check.rule_id == "GDN-TEST-001")
+            .unwrap();
+        assert_eq!(test_check.rule_version, 2);
+        assert_eq!(test_check.status, CheckStatusV2::NotEvaluated);
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| finding.rule_id == "GDN-TEST-001")
+            .unwrap();
+        assert_eq!(finding.rule_version, 2);
+        assert!(finding.evidence.iter().any(|item| {
+            item.location
+                .as_ref()
+                .is_some_and(|location| location.path == "src/runtime.rs")
+        }));
+        assert!(finding.evidence.iter().any(|item| {
+            item.location
+                .as_ref()
+                .is_some_and(|location| location.path == "tests/unrelated.rs")
+        }));
+        assert!(!report.report_complete);
+    }
+
+    #[test]
     fn production_schema_v2_api_check_is_not_evaluated_when_rust_patch_is_missing() {
         let input = snapshot(vec![changed_file("src/lib.rs", None)]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
@@ -933,6 +972,41 @@ mod tests {
                 .iter()
                 .any(|item| item.to_ascii_lowercase().contains("public rust api"))
         );
+    }
+
+    #[test]
+    fn production_schema_v2_preserves_positive_api_finding_with_missing_rust_patch() {
+        let input = snapshot(vec![
+            changed_file(
+                "src/lib.rs",
+                Some("@@ -1 +1,2 @@\n-old\n+pub fn new_api() {}"),
+            ),
+            changed_file("src/runtime.rs", None),
+        ]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let api_check = report
+            .checks
+            .iter()
+            .find(|check| check.rule_id == "GDN-API-001")
+            .unwrap();
+        assert_eq!(api_check.rule_version, 2);
+        assert_eq!(api_check.status, CheckStatusV2::Findings);
+        assert!(
+            api_check
+                .summary
+                .contains("1 changed Rust patch(es) unavailable")
+        );
+        assert!(!report.report_complete);
+        assert!(report.findings.iter().any(|finding| {
+            finding.rule_id == "GDN-API-001"
+                && finding.evidence.iter().any(|item| {
+                    item.excerpt
+                        .as_deref()
+                        .is_some_and(|excerpt| excerpt.contains("pub fn new_api"))
+                })
+        }));
     }
 
     #[test]
