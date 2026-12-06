@@ -10,7 +10,7 @@ The eventual v2 CLI transition is a declared breaking output change. There is no
 
 ## Schema-v2 structure
 
-The Rust contract is defined in src/report_v2.rs and exported as syntra_guardian::report_v2.
+The Rust contract is defined in src/report_v2.rs and exported as syntra_guardian::report_v2. Input collection provenance is represented by `InputCollectionStopReason` and converted into `InputCoverage` with `InputCoverage::from_snapshot`.
 
 A v2 report contains:
 
@@ -20,7 +20,7 @@ A v2 report contains:
 - pull_request: repository, number, URL, title, state, and draft state.
 - commits: base and head identifiers.
 - policy: source category, optional revision/hash, and an explicit verification flag.
-- input: file-list coverage, received-file and patch counts, patch byte count/limit, and optional canonical input hash.
+- input: file-list coverage, retained-file and patch counts, patch byte count/limit, collection-stop reason, and optional canonical input hash.
 - report_complete: overall completeness, distinct from individual check outcomes.
 - checks: rule ID/version, outcome, summary, and optional reason.
 - findings: stable finding ID, rule ID/version, severity, classification, qualitative confidence, presentation, and structured evidence.
@@ -34,6 +34,12 @@ A v2 report contains:
 - findings: the rule evaluated and produced one or more findings.
 - not_evaluated: required evidence was unavailable or insufficient.
 - error: the rule could not complete reliably. This is not a synonym for missing input.
+
+### Input coverage and canonical hash
+
+`files_received` counts file records retained in the bounded snapshot; it is not an inferred total for the pull request. `patches_missing` includes files for which the GitHub API supplied no patch. `patch_bytes` counts UTF-8 bytes in retained patches only. `file_list_complete` is false when pagination or the patch-byte budget stops collection. `collection_stop_reason` distinguishes the page bound from the combined patch-byte bound.
+
+The canonical input hash uses SHA-256 with the domain tag `syntra-guardian:review-input:v1` followed by a zero byte. Its encoding uses fixed-width big-endian 64-bit lengths and counters, explicit option markers, and exact UTF-8 bytes. It includes pull-request metadata, completeness and stop-reason state, and every retained file's path, status, additions, deletions, and patch-presence/value. File records are sorted by all represented fields before hashing, so API response ordering does not affect the result. Hashing streams directly into SHA-256 without concatenating patch data. A hash is absent when the snapshot exceeds the configured 1,000-file or 2 MiB retained-patch bounds.
 
 ### Provenance
 
