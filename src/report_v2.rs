@@ -1039,7 +1039,12 @@ mod tests {
             assert_eq!(check.rule_version, expected_version, "{rule_id}");
             assert_eq!(check.status, CheckStatusV2::Findings, "{rule_id}");
             assert!(check.summary.contains("incomplete"), "{rule_id}");
-            assert!(report.findings.iter().any(|finding| finding.rule_id == rule_id));
+            assert!(
+                report
+                    .findings
+                    .iter()
+                    .any(|finding| finding.rule_id == rule_id)
+            );
         }
         assert!(!report.report_complete);
     }
