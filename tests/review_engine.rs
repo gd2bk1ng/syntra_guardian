@@ -117,10 +117,12 @@ fn workflow_pull_request_target_event_is_detected_in_on_mapping() {
         .iter()
         .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
         .unwrap();
-    assert!(finding
-        .evidence
-        .iter()
-        .any(|item| item.contains("pull_request_target")));
+    assert!(
+        finding
+            .evidence
+            .iter()
+            .any(|item| item.contains("pull_request_target"))
+    );
 }
 
 #[test]
