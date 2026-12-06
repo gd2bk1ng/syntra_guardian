@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use crate::review::{
     ChangedFile, FindingSeverityJson, InputCollectionStopReason, MAX_FILES, MAX_PATCH_BYTES,
-    PullRequestSnapshot, ReviewReport, ReviewStatus,
+    PullRequestSnapshot, ReviewStatus,
 };
 
 /// Current serialized report schema version.
@@ -450,8 +450,8 @@ struct EvidenceBudget {
 }
 
 impl ReviewReportV2 {
-    /// Build a production schema-v2 report from the existing deterministic
-    /// review result without changing schema-v1 detection or CLI serialization.
+    /// Build a production schema-v2 report by evaluating the exact snapshot
+    /// without changing schema-v1 detection or CLI serialization.
     ///
     /// Host-derived metadata is supplied explicitly; this function does not
     /// infer trust, build revisions, or repository identity from untrusted text.
