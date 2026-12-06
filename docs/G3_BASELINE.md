@@ -1,6 +1,6 @@
 # G3.0 — Deterministic Review Baseline and Rule Inventory
 
-**Status:** Baseline recorded from repository source; maintainer decisions are identified separately.  
+**Status:** Baseline recorded from repository source; schema compatibility and rule-version conventions approved by maintainer.  
 **Plan:** `docs/G3_IMPLEMENTATION_PLAN.md` (approved and merged in PR #9).  
 **Baseline source commit:** `5754e14abdbabe7ac392d64660ccc6899fb5aeea`  
 **Plan merge commit:** `1d16d3401ca2877499d893eb1161d1f56178aafb`  
@@ -177,18 +177,18 @@ A future captured output fixture must be generated from a known deterministic in
 
 The current public CLI emits schema v1, but the repository does not yet document a stable external consumer contract or a v1 migration policy.
 
-**Recommended direction for maintainer decision:** introduce schema v2 as a declared breaking-output transition, retain no v1 compatibility mode initially, and publish a field-by-field migration note. Reasons:
+**APPROVED:** Introduce schema v2 as a declared breaking-output transition, retain no v1 compatibility mode initially, and publish a field-by-field migration note. Reasons:
 
 - The current project is at version 0.1.0 and the report is an early prototype.
 - The proposed v2 contract changes the shape and semantics materially, including structured evidence and explicit per-rule outcomes.
 - Maintaining two serializers and two semantic contracts would increase test and maintenance burden on the small-device/local-first project.
 - A v1 compatibility mode can be reconsidered if actual external consumers are identified before the v2 release.
 
-This is a recommendation, not an approved implementation decision. No serializer or runtime behavior is changed by this document.
+The maintainer approved this direction on 2026-12-06. This approves the design decision only; no serializer or runtime behavior is changed by this document.
 
 ### 6.2 Initial rule version identifiers
 
-**Recommended convention:** start each existing rule at `1` for the first explicitly versioned G3 inventory; increment a rule's version when its detection logic, required evidence, interpretation, or output meaning changes materially. Rule IDs remain stable. This convention should be confirmed before G3.1 implementation.
+**APPROVED:** Start each existing rule at `1` for the first explicitly versioned G3 inventory; increment a rule's version when its detection logic, required evidence, interpretation, or output meaning changes materially. Rule IDs remain stable.
 
 ### 6.3 Current baseline and post-merge verification
 
@@ -203,8 +203,8 @@ PR #9's exact PR-head CI run `47607279079` completed successfully. The available
 - [x] Record schema-v1 fields and known omissions.
 - [x] Inventory 29 tests in the reviewed test-bearing files.
 - [x] Identify missing regression scenarios from the first audit.
-- [ ] Maintainer approves schema-v2 compatibility strategy.
-- [ ] Maintainer confirms initial rule-version convention.
+- [x] Maintainer approves schema-v2 compatibility strategy (2026-12-06).
+- [x] Maintainer confirms initial rule-version convention (2026-12-06).
 - [ ] Capture a real deterministic report fixture from a reproducible test input.
 - [ ] Verify post-merge CI on the plan merge commit or a later `main` commit.
 
