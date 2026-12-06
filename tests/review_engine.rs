@@ -45,12 +45,7 @@ fn changed_test_path_is_a_signal_not_proof_of_source_coverage() {
         finding.title,
         "Test path changed; source-to-test relationship is unverified"
     );
-    assert!(
-        finding
-            .evidence
-            .iter()
-            .any(|path| path == "src/runtime.rs")
-    );
+    assert!(finding.evidence.iter().any(|path| path == "src/runtime.rs"));
     assert!(
         finding
             .evidence
