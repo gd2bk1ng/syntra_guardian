@@ -275,7 +275,10 @@ fn truncated_github_file_listing_prevents_clean_pass_without_positive_evidence()
             .iter()
             .find(|check| check.rule_id == rule_id)
             .unwrap();
-        assert!(matches!(check.status, ReviewStatus::NotEvaluated), "{rule_id}");
+        assert!(
+            matches!(check.status, ReviewStatus::NotEvaluated),
+            "{rule_id}"
+        );
         assert!(
             check.summary.contains("incomplete"),
             "{rule_id}: {}",
@@ -296,7 +299,10 @@ fn truncated_github_file_listing_prevents_clean_pass_without_positive_evidence()
 #[test]
 fn positive_rule_evidence_is_preserved_when_file_listing_is_truncated() {
     let mut input = snapshot(vec![
-        file(".github/workflows/ci.yml", "@@ -1 +1,2 @@\\n-name: CI\\n+name: Updated CI"),
+        file(
+            ".github/workflows/ci.yml",
+            "@@ -1 +1,2 @@\\n-name: CI\\n+name: Updated CI",
+        ),
         file("Cargo.toml", "@@ -1 +1 @@\\n-old\\n+new"),
         file("src/lib.rs", "@@ -1 +1,2 @@\\n-old\\n+pub fn new_api() {}"),
     ]);
@@ -321,6 +327,11 @@ fn positive_rule_evidence_is_preserved_when_file_listing_is_truncated() {
             "{rule_id}: {}",
             check.summary
         );
-        assert!(report.findings.iter().any(|finding| finding.rule_id == rule_id));
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|finding| finding.rule_id == rule_id)
+        );
     }
 }
