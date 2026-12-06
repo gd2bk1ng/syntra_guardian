@@ -1,9 +1,9 @@
 # G3 — Deterministic Review Intelligence: Implementation Plan
 
-**Status:** Proposed implementation plan — maintainer review required  
-**Baseline:** `main` at the time this branch was created  
-**Scope:** G3.0–G3.4 only  
-**Implementation state:** Planning only. No application source code, runtime behavior, permissions, or dependencies are changed by this document.
+**Status:** Approved implementation plan — G3.0 and G3.1 merged; G3.2 correctness work in progress
+**Baseline:** `main` at the time this branch was created
+**Scope:** G3.0–G3.4 only
+**Implementation state:** G3.0 baseline and G3.1a–G3.1d are merged and verified. The first G3.2 rule-correctness slice is in progress on `g3/g3-2-test-api-correctness`. G3.3 evaluation and G3.4 release work remain.
 
 ## 1. Purpose
 
@@ -111,8 +111,10 @@ Work rule by rule. Avoid broad rewrites; retain the rule's stable ID and increme
 - **GDN-DIFF-001:** Distinguish an empty diff from an unavailable patch. Track pagination, file-list, patch, and size-limit coverage. Explain exactly why input is incomplete.
 - **GDN-WORKFLOW-001:** Treat lexical workflow permission detection as a heuristic. Add multiline and formatting fixtures. Do not claim complete YAML interpretation unless a real parser is deliberately introduced and justified. Avoid unsupported high-severity conclusions from ambiguous text.
 - **GDN-DEPENDENCY-001:** Identify supported manifest and lockfile paths. Distinguish manifest changes from lockfile-only changes where practical. Do not imply vulnerability, license, or supply-chain analysis that has not been performed.
-- **GDN-TEST-001:** Report changed test-path presence only as a path-based signal. An unrelated test change must not establish coverage for changed source, and the rule must not claim regression adequacy.
-- **GDN-API-001:** Evaluate only when the relevant Rust patch coverage is sufficient. Missing relevant patches must produce `not_evaluated`, not `passed`. Report potential declarations with exact evidence when available; do not claim semantic compatibility analysis.
+- **GDN-TEST-001:** Report changed test-path presence only as a path-based signal. When Rust source and any test path change together, emit an informational finding and `not_evaluated`; the path-only relationship is unproven, even if the test path appears relevant. With source changes and no test path, retain the warning. With no Rust source changes, the rule may pass. Never claim regression adequacy.
+- **GDN-API-001:** Evaluate only when the relevant Rust patch coverage is sufficient. If no public declaration is found and any changed Rust patch is missing, report `not_evaluated`, not `passed`. If available patches establish a positive public-declaration finding, preserve that finding while disclosing unavailable Rust patches in the check summary and report completeness. Do not claim semantic compatibility analysis.
+
+For the first G3.2 correctness slice, increment the schema-v2 versions of GDN-TEST-001 and GDN-API-001 from 1 to 2. Keep rule IDs stable. The schema-v1 JSON shape remains unchanged; the frozen pre-G3 fixture remains historical evidence, while current behavior is covered by dedicated regression tests.
 
 Every rule must specify:
 - Required inputs and the exact scope examined.
@@ -247,8 +249,6 @@ These remain separate design and approval gates. G3 must not quietly expand into
 
 ## 7. Approval gates and handoff
 
-This document is a proposed implementation plan. Review and approval of this plan are required before implementation begins.
+This implementation plan was approved by the maintainer before G3 implementation. Work proceeds as separate, reviewable slices. Each slice has its own diff review, tests, CI evidence, and explicit maintainer approval before merge.
 
-After plan approval, implementation should proceed as separate, reviewable slices, beginning with G3.0 contract/baseline work. Each slice must have its own diff review, tests, CI evidence, and explicit maintainer approval before merge.
-
-**Current status:** G3 design specification approved by the maintainer; this implementation plan is awaiting review. No G3 application source changes have been made.
+**Current status:** G3.0 and G3.1a–d are merged. G3.2 is active; G3.3 evaluation and G3.4 release gates remain outstanding.

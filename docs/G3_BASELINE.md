@@ -146,7 +146,7 @@ These should become focused, independently understandable fixtures. The tests sh
 **Reproduction test:** `tests/baseline_capture.rs`  
 **Capture method:** fixed in-memory `PullRequestSnapshot`, passed directly to the existing `review()` function, then serialized with `serde_json::to_string_pretty`.
 
-The maintainer ran the capture test locally on 2026-12-06. It completed with **1 passed, 0 failed** and asserted byte-for-byte equality between two serializations of the same report. The emitted JSON was checked into the fixture path above. The normal integration test now regenerates the report from the same fixed input and compares it against the frozen JSON, so unintended changes to the pre-G3 report are detected by CI.
+The maintainer ran the capture test locally on 2026-12-06. It completed with **1 passed, 0 failed** and asserted byte-for-byte equality between two serializations of the same pre-G3 report. The emitted JSON was checked into the fixture path above. The fixture is retained unchanged as historical evidence. After the intentional G3.2 rule corrections, `tests/baseline_capture.rs` validates that this historical fixture remains canonical and unchanged; current rule behavior is covered by focused tests in `tests/review_engine.rs` and `src/report_v2.rs`.
 
 Fixture characteristics:
 
@@ -195,5 +195,14 @@ PR #9's exact PR-head CI run `47607279079` completed successfully. The available
 - [x] Maintainer confirms initial rule-version convention (2026-12-06).
 - [x] Capture and check in a deterministic schema-v1 report fixture from a reproducible in-memory test input (PR #11; maintainer capture passed 1/1 on 2026-12-06).
 - [x] Verify post-merge CI on a later `main` commit: merge `00e743b1ae67e8506e7ca333ddc24b0ee63ff402`, push workflow run `47607974044` completed successfully; Format, Check, Test, and Clippy steps all passed.
+
+## 8. G3.2 follow-up — current rule behavior
+
+The sections above intentionally preserve the pre-G3 implementation as a historical baseline. The first G3.2 correctness slice updates two rule interpretations without changing the schema-v1 JSON field structure:
+
+- **GDN-TEST-001, rule version 2:** A changed test path is only a path-presence signal. If Rust source and any test path change together, the check is `not_evaluated` and an informational finding records both path sets; the path-only evidence cannot establish a source-to-test relationship. Source changes without a test path retain a warning. With no changed Rust source, the rule may pass.
+- **GDN-API-001, rule version 2:** If no public declaration is detected and any changed Rust file has no patch, the check is `not_evaluated`. A positive lexical declaration found in available Rust patches remains a finding even if another changed Rust patch is missing; the check summary and overall report completeness disclose the missing evidence.
+
+The schema-v1 fixture above is not regenerated from the corrected implementation: it remains the immutable record of the pre-G3 output. The schema-v2 rule metadata and finding identity use version 2 for these two rules. Neither rule performs semantic Rust analysis, test discovery, or test adequacy measurement.
 
 **Current status:** the G3.0 baseline artifacts and acceptance evidence are recorded. G3.0 is ready for maintainer review/closure. This document and the fixture do not change application runtime behavior.
