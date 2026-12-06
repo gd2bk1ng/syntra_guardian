@@ -595,21 +595,24 @@ mod http_tests {
         ]);
 
         let collection = collect_files(|page| {
-            let url = format!(
-                "{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}"
-            );
+            let url =
+                format!("{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}");
             get_json(&url, None)
         })
         .unwrap();
 
         let requests = server.join().unwrap();
         assert_eq!(requests.len(), 2);
-        assert!(requests[0].starts_with(
-            "GET /repos/example/project/pulls/1/files?per_page=100&page=1 HTTP/1.1"
-        ));
-        assert!(requests[1].starts_with(
-            "GET /repos/example/project/pulls/1/files?per_page=100&page=2 HTTP/1.1"
-        ));
+        assert!(
+            requests[0].starts_with(
+                "GET /repos/example/project/pulls/1/files?per_page=100&page=1 HTTP/1.1"
+            )
+        );
+        assert!(
+            requests[1].starts_with(
+                "GET /repos/example/project/pulls/1/files?per_page=100&page=2 HTTP/1.1"
+            )
+        );
         assert_eq!(collection.files.len(), 102);
         assert!(collection.files_complete);
         assert_eq!(collection.stop_reason, None);
@@ -622,13 +625,11 @@ mod http_tests {
             api_file(0, Some(exact_limit_patch)),
             api_file(1, Some("one-byte-over".to_owned())),
         ]);
-        let (origin, server) =
-            mock_response_sequence(vec![("200 OK", body)]);
+        let (origin, server) = mock_response_sequence(vec![("200 OK", body)]);
 
         let collection = collect_files(|page| {
-            let url = format!(
-                "{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}"
-            );
+            let url =
+                format!("{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}");
             get_json(&url, None)
         })
         .unwrap();
@@ -661,9 +662,8 @@ mod http_tests {
         ]);
 
         let result = collect_files(|page| {
-            let url = format!(
-                "{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}"
-            );
+            let url =
+                format!("{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}");
             get_json(&url, None)
         });
 
@@ -673,5 +673,4 @@ mod http_tests {
         assert!(error.contains("HTTP 500"), "{error}");
         assert!(!error.contains("private upstream diagnostic"));
     }
-
 }
