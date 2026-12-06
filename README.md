@@ -2,70 +2,44 @@
 
 **An open-source, model-agnostic AI development and governance agent for the Syntra ecosystem.**
 
-Syntra Guardian is intended to become a dependable development partner that can understand project intent, inspect changes, review code, plan work, run approved verification, and assist with implementation under explicit human-defined constraints.
+Syntra Guardian is being built to inspect, review, plan, implement, test, and explain software changes under explicit human-defined constraints. It supports SyntraLang, Syntra Kernel, Syntra OS, and external repositories without requiring those projects to depend on Guardian.
 
-It is designed to support SyntraLang, Syntra Kernel, Syntra OS, and other repositories without requiring those projects to depend on Guardian.
+## Current implementation
 
-> **SyntraLang defines the policy contract. The trusted host environment supplies authorization and enforcement. Syntra Kernel is one implementation of that trusted host—not a dependency required by SyntraLang.**
+**G1 read-only review prototype — implementation in progress; local maintainer verification required.**
 
-## Current status
+The `guardian` CLI can retrieve public GitHub pull-request metadata and changed-file patches, then run bounded deterministic checks. It does not execute pull-request code, write to GitHub, approve reviews, or merge pull requests.
 
-**Project stage: foundation / implementation not yet verified.**
+Example:
 
-The first milestone is a read-only pull-request guardian with deterministic policy checks and evidence-backed reports. This repository does not yet provide a working autonomous coding agent, AI reviewer, sandbox, or production security product. Documentation describes intended design, not shipped capability.
+```bash
+cargo run --locked -- review gd2bk1ng/syntra_lang 14
+```
 
-## Design principles
+For authenticated read-only API access and higher rate limits, set `GITHUB_TOKEN` to a token with only the repository contents/metadata and pull-request read permissions needed for the target repository. Do not use a write-capable token for this prototype.
 
-- **Human authority:** maintainers retain final approval and merge authority.
-- **Read-only first:** initial automation inspects changes; it does not execute pull-request code or modify repositories.
-- **Trusted policy baseline:** a pull request cannot change the rules used to approve itself.
-- **Least privilege:** minimal GitHub permissions, no secrets exposed to untrusted pull-request code, and no privileged execution of contributor code.
-- **Evidence over assertion:** every reported check identifies its inputs, result, and limitations.
-- **Model agnostic:** AI providers are optional adapters, not architectural dependencies.
-- **Local-first and cost-aware:** deterministic checks first; local/open models where practical; paid services are never required.
-- **Bounded autonomy:** future write-capable modes require isolated workspaces, explicit capabilities, resource limits, and auditable approval gates.
-- **Independent usefulness:** Guardian can operate without SyntraLang, Syntra Kernel, or Syntra OS.
+The output is JSON and includes pull-request base/head commit identifiers, changed-file coverage, deterministic checks and evidence-backed findings, and explicit limitations when patches or metadata are unavailable.
 
-## Initial roadmap
+Current checks are conservative heuristics, not a full Rust semantic analyzer, YAML parser, SAST engine, or security certification. Findings require human review.
 
-1. **Read-only Guardian:** deterministic PR inspection, trusted policy loading, structured findings, and adversarial tests.
-2. **AI-assisted review:** optional model adapters operating on bounded, sanitized evidence; AI findings remain advisory.
-3. **Controlled coding agent:** isolated workspaces, explicit task scope, approved commands, bounded repair loops, and human approval before publishing changes.
-4. **Multi-agent development:** independently scoped implementation, testing, security, and documentation roles with review separation.
-5. **Syntra developer partner:** reusable integrations across Syntra projects and external repositories.
+## Security boundaries
 
-Each stage must be demonstrated and verified before the next stage is treated as available.
+- PR contents are untrusted data and are never executed.
+- The CLI performs GET requests only.
+- No GitHub credentials are required for public repositories; optional `GITHUB_TOKEN` is read-only.
+- No PR can provide its own approval policy.
+- This prototype does not yet load a separately versioned trusted policy file or publish GitHub reviews.
+- Human maintainers retain approval and merge authority.
 
-## Architecture direction
-
-The intended system separates:
-- **Guardian core:** orchestration, task state, findings, and lifecycle.
-- **Policy and trust:** trusted policy sources, rule evaluation, and authorization boundaries.
-- **Review:** deterministic analyzers first; optional AI review later.
-- **Evidence:** provenance, check results, limitations, and machine-readable reports.
-- **Host adapters:** GitHub and, later, local sandbox/execution adapters.
-
-These are logical boundaries, not a commitment to create a large number of crates before the code justifies them.
-
-## Security boundary
-
-The initial GitHub integration must not execute pull-request code with privileged credentials. Policy must come from a trusted base revision or separately protected source, not from the proposed changes being evaluated. If the trusted policy cannot be loaded or verified, Guardian must fail closed and report that it could not evaluate the change.
-
-A passing policy check is not proof that a host enforces operating-system, network, filesystem, provider, or data-residency restrictions. Those controls belong to the trusted host and must be independently verified.
+A future dedicated GitHub App will give Guardian a distinct contributor identity. It must be installed only on explicitly selected repositories with minimal permissions. This prototype does not create or impersonate that identity.
 
 ## Development
 
-The project is being bootstrapped. Build and test instructions will be added with the first executable Rust implementation.
+```bash
+cargo fmt --all -- --check
+cargo check --all-targets --locked
+cargo test --all-targets --locked
+cargo clippy --all-targets --all-features -- -D warnings
+```
 
-See:
-- [Roadmap](docs/ROADMAP.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Security model](docs/SECURITY_MODEL.md)
-- [Threat model](docs/THREAT_MODEL.md)
-- [Policy model](docs/POLICY_MODEL.md)
-- [Contributing](CONTRIBUTING.md)
-- [Security reporting](SECURITY.md)
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+See [Architecture](docs/ARCHITECTURE.md), [Security Model](docs/SECURITY_MODEL.md), and [Roadmap](docs/ROADMAP.md).

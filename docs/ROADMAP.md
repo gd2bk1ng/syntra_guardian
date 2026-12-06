@@ -1,21 +1,24 @@
 # Roadmap
 
-This roadmap is directional. A stage is not complete until implementation, adversarial tests, documentation, and verification support the claim.
+A stage is complete only after implementation, adversarial tests, documentation, and verification support the claim.
 
 ## G0 — Repository foundation
 - [x] Establish public repository and project intent.
-- [x] Document architecture, security model, threat model, and policy model.
-- [x] Add minimal policy-provenance/report types and unit tests.
-- [ ] Verify locally on the maintainer's constrained hardware.
-- [ ] Review initial CI and repository settings.
+- [x] Document architecture, security, threat model, and policy model.
+- [x] Add policy-provenance/report types and trust-boundary tests.
+- [x] Verify local formatting, compilation, tests, and Clippy on the maintainer's constrained hardware.
+- [x] Verify hosted CI on the foundation branch.
+- [ ] Review initial repository settings and branch protections.
 
 ## G1 — Read-only PR Guardian
-- [ ] Retrieve PR metadata and diffs without executing PR content.
-- [ ] Load Guardian policy from a verified trusted base revision.
-- [ ] Add deterministic checks for protected paths, workflow permissions, dependency changes, public API changes, tests, and docs drift.
-- [ ] Bound input sizes and processing.
-- [ ] Produce structured evidence and explicit not-evaluated states.
-- [ ] Add adversarial fixtures for prompt injection, policy tampering, malformed diffs, and oversized input.
+- [x] Add a bounded, read-only GitHub REST client for public pull requests.
+- [x] Add deterministic checks for workflow changes, dependency manifests, likely missing tests, and potential public Rust API additions.
+- [x] Produce machine-readable reports with evidence and explicit incomplete states.
+- [x] Add adversarial unit tests for missing patches and malformed metadata.
+- [ ] Run Guardian against a real SyntraLang pull request and inspect false positives.
+- [ ] Add trusted, versioned policy configuration with independently verified provenance.
+- [ ] Add a dedicated GitHub App identity and least-privilege installation.
+- [ ] Publish review comments only after explicit maintainer configuration and authorization.
 
 ## G2 — Advisory AI review
 - [ ] Provider-neutral model interface.
