@@ -1,6 +1,6 @@
 # Report schema v2 contract
 
-**Status:** G3.1a contract types introduced; report generation is not yet wired to the CLI.
+**Status:** G3.1a schema contract and G3.1b input provenance/coverage implemented; v2 report generation is not yet wired to the CLI.
 
 ## Compatibility
 
