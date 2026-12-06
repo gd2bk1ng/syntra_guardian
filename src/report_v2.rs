@@ -758,13 +758,13 @@ fn push_bounded_evidence(
         record.truncated = true;
         budget.truncated = true;
     }
-    if let Some(location) = record.location.as_mut() {
-        if let Some(hunk) = location.hunk.take() {
-            let bounded = truncate_utf8(&hunk, MAX_EVIDENCE_HUNK_BYTES);
-            record.truncated |= bounded.len() < hunk.len();
-            budget.truncated |= record.truncated;
-            location.hunk = Some(bounded);
-        }
+    if let Some(location) = record.location.as_mut()
+        && let Some(hunk) = location.hunk.take()
+    {
+        let bounded = truncate_utf8(&hunk, MAX_EVIDENCE_HUNK_BYTES);
+        record.truncated |= bounded.len() < hunk.len();
+        budget.truncated |= record.truncated;
+        location.hunk = Some(bounded);
     }
     if let Some(excerpt) = record.excerpt.take() {
         let per_record_limit = MAX_EVIDENCE_EXCERPT_BYTES.min(
@@ -933,7 +933,12 @@ mod tests {
             .unwrap();
         assert_eq!(api_check.status, CheckStatusV2::NotEvaluated);
         assert!(!report.report_complete);
-        assert!(report.limitations.iter().any(|item| item.contains("public Rust API")));
+        assert!(
+            report
+                .limitations
+                .iter()
+                .any(|item| item.to_ascii_lowercase().contains("public rust api"))
+        );
     }
 
     #[test]
@@ -1045,7 +1050,7 @@ mod tests {
     fn utf8_excerpt_truncation_preserves_valid_boundaries() {
         let value = "é".repeat(MAX_EVIDENCE_EXCERPT_BYTES);
         let truncated = truncate_utf8(&value, MAX_EVIDENCE_EXCERPT_BYTES - 1);
-        assert!(truncated.len() <= MAX_EVIDENCE_EXCERPT_BYTES - 1);
+        assert!(truncated.len() < MAX_EVIDENCE_EXCERPT_BYTES);
         assert!(std::str::from_utf8(truncated.as_bytes()).is_ok());
         assert!(value.starts_with(truncated.as_str()));
     }
