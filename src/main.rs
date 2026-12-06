@@ -205,6 +205,12 @@ fn get_json<T: for<'de> Deserialize<'de>>(
         ureq::Error::Status(code, _) => format!("GitHub API returned HTTP {code} for {url}"),
         ureq::Error::Transport(error) => format!("GitHub API transport error: {error}"),
     })?;
+    if !(200..300).contains(&response.status()) {
+        return Err(format!(
+            "GitHub API returned HTTP {} for {url}",
+            response.status()
+        ));
+    }
     let mut body = String::new();
     response
         .into_reader()
@@ -511,7 +517,7 @@ mod http_tests {
         let (url, server) = mock_response(
             "302 Found",
             &[("Location", "http://127.0.0.1:1/redirect-target")],
-            b"",
+            br#"{"value":7}"#,
         );
 
         let result: Result<TestPayload, String> = get_json(&url, None);
