@@ -456,18 +456,16 @@ mod tests {
 
     #[test]
     fn token_permissions_reject_write_access() {
-        let permissions = std::collections::BTreeMap::from([
-            ("contents".to_owned(), "write".to_owned()),
-            ("pull_requests".to_owned(), "read".to_owned()),
-        ]);
+        let permissions =
+            std::collections::BTreeMap::from([("pull_requests".to_owned(), "write".to_owned())]);
         let error = validate_token_permissions(&permissions).unwrap_err();
-        assert!(error.contains("outside the read-only allowlist"));
+        assert!(error.contains("pull-request-only read allowlist"));
     }
 
     #[test]
     fn token_permissions_reject_unknown_permissions() {
         let permissions = std::collections::BTreeMap::from([
-            ("contents".to_owned(), "read".to_owned()),
+            ("metadata".to_owned(), "read".to_owned()),
             ("pull_requests".to_owned(), "read".to_owned()),
             ("administration".to_owned(), "read".to_owned()),
         ]);
