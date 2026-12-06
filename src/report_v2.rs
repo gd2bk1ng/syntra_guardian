@@ -7,7 +7,8 @@
 //! Unknown provenance is represented as `None`; callers must never fabricate
 //! build revisions, input hashes, or source verification metadata.
 
-use ring::digest::{Context, SHA256};
+use ring::digest::{Context, SHA256, digest};
+use std::collections::HashMap;
 use serde::Serialize;
 
 use crate::review::{
@@ -285,6 +286,113 @@ pub struct EvidenceV2 {
     pub input_hash: Option<String>,
 }
 
+
+/// Domain separator and algorithm version for stable finding identifiers.
+pub const FINDING_ID_DOMAIN: &[u8] = b"syntra-guardian:finding:v1\0";
+pub const FINDING_ID_ALGORITHM_VERSION: u32 = 1;
+pub const MAX_FINDING_IDENTITY_FIELD_BYTES: usize = 256;
+
+/// Inputs that identify one logical finding independently of its presentation
+/// and supporting evidence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FindingIdentityInput {
+    pub rule_id: String,
+    pub rule_version: u32,
+    pub finding_key: String,
+}
+
+/// Failures while deriving or validating stable finding identifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindingIdentityError {
+    EmptyRuleId,
+    EmptyFindingKey,
+    IdentityFieldTooLong,
+    InvalidFindingId,
+    DuplicateFindingId,
+    ConflictingFindingId,
+    IdentityDigestCollision,
+}
+
+impl std::fmt::Display for FindingIdentityError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{self:?}")
+    }
+}
+
+impl std::error::Error for FindingIdentityError {}
+
+/// Derive a stable identifier using an unambiguous canonical encoding.
+///
+/// Encoding: domain separator; algorithm version (u32 big-endian); rule ID
+/// (u64 byte length + UTF-8); rule version (u32 big-endian); finding key
+/// (u64 byte length + UTF-8). The complete SHA-256 digest is retained.
+pub fn finding_id(input: &FindingIdentityInput) -> Result<String, FindingIdentityError> {
+    if input.rule_id.is_empty() {
+        return Err(FindingIdentityError::EmptyRuleId);
+    }
+    if input.finding_key.is_empty() {
+        return Err(FindingIdentityError::EmptyFindingKey);
+    }
+    if input.rule_id.len() > MAX_FINDING_IDENTITY_FIELD_BYTES
+        || input.finding_key.len() > MAX_FINDING_IDENTITY_FIELD_BYTES
+    {
+        return Err(FindingIdentityError::IdentityFieldTooLong);
+    }
+
+    let mut encoded = Vec::with_capacity(
+        FINDING_ID_DOMAIN.len() + 4 + 8 + input.rule_id.len() + 4 + 8 + input.finding_key.len(),
+    );
+    encoded.extend_from_slice(FINDING_ID_DOMAIN);
+    encoded.extend_from_slice(&FINDING_ID_ALGORITHM_VERSION.to_be_bytes());
+    append_identity_string(&mut encoded, &input.rule_id);
+    encoded.extend_from_slice(&input.rule_version.to_be_bytes());
+    append_identity_string(&mut encoded, &input.finding_key);
+
+    let hash = digest(&SHA256, &encoded);
+    let mut identifier = String::with_capacity(5 + 64);
+    identifier.push_str("sgf1:");
+    for byte in hash.as_ref() {
+        use std::fmt::Write as _;
+        write!(&mut identifier, "{byte:02x}").expect("writing to String cannot fail");
+    }
+    Ok(identifier)
+}
+
+fn append_identity_string(encoded: &mut Vec<u8>, value: &str) {
+    encoded.extend_from_slice(&(value.len() as u64).to_be_bytes());
+    encoded.extend_from_slice(value.as_bytes());
+}
+
+/// Validate generated IDs and reject duplicates or conflicting records.
+///
+/// Identity inputs are retained alongside findings during construction so a
+/// digest collision between different logical inputs is reported explicitly.
+pub fn validate_finding_identities(
+    entries: &[(FindingIdentityInput, FindingV2)],
+) -> Result<(), FindingIdentityError> {
+    let mut seen: HashMap<&str, (&FindingIdentityInput, &FindingV2)> = HashMap::new();
+    for (identity, finding) in entries {
+        let expected = finding_id(identity)?;
+        if finding.finding_id != expected
+            || finding.rule_id != identity.rule_id
+            || finding.rule_version != identity.rule_version
+        {
+            return Err(FindingIdentityError::InvalidFindingId);
+        }
+        if let Some((previous_identity, previous_finding)) = seen.get(expected.as_str()) {
+            if *previous_identity != identity {
+                return Err(FindingIdentityError::IdentityDigestCollision);
+            }
+            if *previous_finding == finding {
+                return Err(FindingIdentityError::DuplicateFindingId);
+            }
+            return Err(FindingIdentityError::ConflictingFindingId);
+        }
+        seen.insert(&finding.finding_id, (identity, finding));
+    }
+    Ok(())
+}
+
 /// A finding with stable identity separated from presentation fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FindingV2 {
@@ -327,6 +435,106 @@ pub struct ReviewReportV2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    fn identity(rule_id: &str, rule_version: u32, finding_key: &str) -> FindingIdentityInput {
+        FindingIdentityInput {
+            rule_id: rule_id.to_owned(),
+            rule_version,
+            finding_key: finding_key.to_owned(),
+        }
+    }
+
+    fn identity_finding(input: &FindingIdentityInput, title: &str) -> FindingV2 {
+        FindingV2 {
+            finding_id: finding_id(input).unwrap(),
+            rule_id: input.rule_id.clone(),
+            rule_version: input.rule_version,
+            severity: FindingSeverityV2::Warning,
+            classification: FindingClassification::LexicalHeuristic,
+            confidence: FindingConfidence::Moderate,
+            title: title.to_owned(),
+            detail: "Detail".to_owned(),
+            evidence: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn finding_identity_is_deterministic_and_has_full_versioned_digest() {
+        let input = identity("GDN-WORKFLOW-001", 1, "workflow-review");
+        let first = finding_id(&input).unwrap();
+        let second = finding_id(&input).unwrap();
+        assert_eq!(first, second);
+        assert!(first.starts_with("sgf1:"));
+        assert_eq!(first.len(), 69);
+        assert!(first[5..].bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()));
+    }
+
+    #[test]
+    fn finding_identity_separates_rule_version_and_finding_key() {
+        let base = finding_id(&identity("GDN-TEST-001", 1, "rust-source")).unwrap();
+        assert_ne!(base, finding_id(&identity("GDN-API-001", 1, "rust-source")).unwrap());
+        assert_ne!(base, finding_id(&identity("GDN-TEST-001", 2, "rust-source")).unwrap());
+        assert_ne!(base, finding_id(&identity("GDN-TEST-001", 1, "other-key")).unwrap());
+    }
+
+    #[test]
+    fn finding_identity_encoding_is_unambiguous_and_supports_unicode() {
+        let first = finding_id(&identity("ab", 1, "c")).unwrap();
+        let second = finding_id(&identity("a", 1, "bc")).unwrap();
+        let unicode = finding_id(&identity("GDN-测试-001", 1, "修复-候选")).unwrap();
+        assert_ne!(first, second);
+        assert!(unicode.starts_with("sgf1:"));
+    }
+
+    #[test]
+    fn finding_identity_rejects_empty_and_oversized_fields() {
+        assert_eq!(finding_id(&identity("", 1, "key")), Err(FindingIdentityError::EmptyRuleId));
+        assert_eq!(finding_id(&identity("RULE", 1, "")), Err(FindingIdentityError::EmptyFindingKey));
+        assert_eq!(
+            finding_id(&identity(&"x".repeat(MAX_FINDING_IDENTITY_FIELD_BYTES + 1), 1, "key")),
+            Err(FindingIdentityError::IdentityFieldTooLong)
+        );
+    }
+
+    #[test]
+    fn finding_identity_does_not_depend_on_presentation_fields() {
+        let input = identity("GDN-WORKFLOW-001", 1, "workflow-review");
+        let first = identity_finding(&input, "Original title");
+        let mut revised = first.clone();
+        revised.title = "Reworded title".to_owned();
+        revised.detail = "Different detail".to_owned();
+        revised.severity = FindingSeverityV2::Error;
+        revised.confidence = FindingConfidence::High;
+        revised.evidence.push(EvidenceV2 {
+            kind: EvidenceKind::AddedLineMatch,
+            location: None,
+            excerpt: Some("different excerpt".to_owned()),
+            input_hash: None,
+        });
+        assert_eq!(first.finding_id, revised.finding_id);
+    }
+
+    #[test]
+    fn duplicate_finding_ids_are_rejected() {
+        let input = identity("GDN-TEST-001", 1, "rust-source-without-obvious-test");
+        let finding = identity_finding(&input, "A finding");
+        assert_eq!(
+            validate_finding_identities(&[(input.clone(), finding.clone()), (input, finding)]),
+            Err(FindingIdentityError::DuplicateFindingId)
+        );
+    }
+
+    #[test]
+    fn conflicting_findings_with_same_identity_are_rejected() {
+        let input = identity("GDN-TEST-001", 1, "rust-source-without-obvious-test");
+        let first = identity_finding(&input, "First wording");
+        let second = identity_finding(&input, "Second wording");
+        assert_eq!(
+            validate_finding_identities(&[(input.clone(), first), (input, second)]),
+            Err(FindingIdentityError::ConflictingFindingId)
+        );
+    }
 
     #[test]
     fn status_serialization_is_explicit_and_snake_case() {
