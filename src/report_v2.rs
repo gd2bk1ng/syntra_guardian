@@ -205,36 +205,6 @@ pub struct ReviewReportV2 {
     pub limitations: Vec<String>,
 }
 
-impl ReviewReportV2 {
-    /// Construct a report while fixing the schema version to the contract value.
-    pub fn new(
-        tool: ToolMetadata,
-        rule_set: RuleSetMetadata,
-        pull_request: PullRequestMetadata,
-        commits: CommitMetadata,
-        policy: PolicyMetadata,
-        input: InputCoverage,
-        report_complete: bool,
-        checks: Vec<CheckV2>,
-        findings: Vec<FindingV2>,
-        limitations: Vec<String>,
-    ) -> Self {
-        Self {
-            schema_version: REPORT_SCHEMA_VERSION,
-            tool,
-            rule_set,
-            pull_request,
-            commits,
-            policy,
-            input,
-            report_complete,
-            checks,
-            findings,
-            limitations,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,19 +236,20 @@ mod tests {
     }
 
     #[test]
-    fn report_constructor_sets_schema_version_two() {
-        let report = ReviewReportV2::new(
-            ToolMetadata {
+    fn report_v2_serialization_is_deterministic_and_uses_schema_two() {
+        let report = ReviewReportV2 {
+            schema_version: REPORT_SCHEMA_VERSION,
+            tool: ToolMetadata {
                 name: "syntra-guardian".to_owned(),
                 package_version: "0.1.0".to_owned(),
                 build_revision: None,
             },
-            RuleSetMetadata {
+            rule_set: RuleSetMetadata {
                 id: "guardian-default".to_owned(),
                 version: 1,
                 rules: Vec::new(),
             },
-            PullRequestMetadata {
+            pull_request: PullRequestMetadata {
                 repository: "example/project".to_owned(),
                 number: 42,
                 url: "https://github.com/example/project/pull/42".to_owned(),
@@ -286,17 +257,17 @@ mod tests {
                 state: "open".to_owned(),
                 draft: false,
             },
-            CommitMetadata {
+            commits: CommitMetadata {
                 base: "a".repeat(40),
                 head: "b".repeat(40),
             },
-            PolicyMetadata {
+            policy: PolicyMetadata {
                 source: PolicySourceKind::CompiledIn,
                 revision: None,
                 content_hash: None,
                 verified: false,
             },
-            InputCoverage {
+            input: InputCoverage {
                 file_list_complete: true,
                 files_received: 0,
                 patches_available: 0,
@@ -305,11 +276,11 @@ mod tests {
                 patch_limit_bytes: 2 * 1024 * 1024,
                 canonical_hash: None,
             },
-            false,
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-        );
+            report_complete: false,
+            checks: Vec::new(),
+            findings: Vec::new(),
+            limitations: Vec::new(),
+        };
         assert_eq!(report.schema_version, 2);
         let first = serde_json::to_string(&report).unwrap();
         let second = serde_json::to_string(&report).unwrap();
