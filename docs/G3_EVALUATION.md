@@ -90,17 +90,17 @@ These records are retained locally in `g3-live-reviews-20261206-054250/` and `g3
 
 ### What these observations establish
 
-- The anonymous public-repository path can retrieve metadata and patches for these three examples without a configured GitHub token or App credentials.
-- The CLI can pass three distinct change profiles through the existing deterministic review/report path: source/test paths, workflow files, and dependency manifests/lockfiles.
+- The three initial anonymous examples establish that the public-repository path retrieved metadata and patches without a configured GitHub token or App credentials. The saved outputs for the five additional reports do not independently establish their authentication environment.
+- Across the eight recorded live observations, the CLI exercised source/test-path changes, workflow changes, dependency manifest/lockfile changes, documentation-only changes, a potential public API addition, source changes without an obvious test-path change, and missing-patch incomplete input.
 - The current test-path rule conservatively declines to infer source-to-test coverage from path names alone.
 - The current workflow and dependency rules produce review signals for the corresponding changed-file categories.
-- The tested reports represented their collected inputs as complete and reported no collection limitations for these cases.
+- The four additional complete-input reports declared no collection limitations; the fifth additional report explicitly declared incomplete input because patch coverage was unavailable.
 
 ### What they do not establish
 
 - They do not establish that any finding was correct, incorrect, useful, or actionable; no independent maintainer labels or reviewer judgments were collected.
 - They do not measure precision, recall, false-positive rate, false-negative rate, review fatigue, time saved, or security effectiveness.
-- Three selected public PRs do not represent the distribution or difficulty of real pull requests.
+- Eight selected public PR observations still do not represent the distribution or difficulty of real pull requests.
 - They do not test authenticated private-repository access, GitHub App installation behavior, write paths, or policy loading.
 - The live observations include one positive public-API lexical signal and one live missing-patch/incomplete-input case, but they do not establish semantic API compatibility analysis, API-detector recall, live incomplete-pagination handling, live page-fetch failure behavior, or every malformed/incomplete API response path. Separately, deterministic localhost HTTP-adapter tests cover successful JSON/header handling, HTTP 403/429 status handling without response-body disclosure, malformed JSON, redirects, and the 4 MiB response bound. They do not establish GitHub-specific rate-limit recovery (including `Retry-After`/reset handling), real network failure behavior, timeout behavior, or live rate-limit recovery.
 - They do not test every rule or prove that a `passed` result is correct outside the exact evidence available in each report.
