@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "pull_request": "https://github.com/example/project/pull/42",
+  "title": "G3 baseline fixture",
+  "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "state": "open",
+  "draft": false,
+  "policy_source": "Guardian compiled-in deterministic rules",
+  "analysis_scope": "Bounded lexical checks; not semantic analysis or a complete security audit.",
+  "files_inspected": 2,
+  "input_complete": true,
+  "checks": [
+    {
+      "rule_id": "GDN-META-001",
+      "status": "passed",
+      "summary": "Base and head commit identifiers have valid SHA-1/SHA-256 shapes."
+    },
+    {
+      "rule_id": "GDN-DIFF-001",
+      "status": "passed",
+      "summary": "All 2 changed-file patches are available within configured bounds."
+    },
+    {
+      "rule_id": "GDN-WORKFLOW-001",
+      "status": "passed",
+      "summary": "0 workflow file(s) changed."
+    },
+    {
+      "rule_id": "GDN-DEPENDENCY-001",
+      "status": "passed",
+      "summary": "0 dependency file(s) changed."
+    },
+    {
+      "rule_id": "GDN-TEST-001",
+      "status": "passed",
+      "summary": "Rust source and at least one obvious test path changed."
+    },
+    {
+      "rule_id": "GDN-API-001",
+      "status": "passed",
+      "summary": "0 potential public declaration(s) detected."
+    }
+  ],
+  "findings": [],
+  "limitations": []
+}
