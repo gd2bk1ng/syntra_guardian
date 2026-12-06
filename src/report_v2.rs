@@ -1037,9 +1037,12 @@ mod tests {
 
     #[test]
     fn production_schema_v2_evidence_record_limit_is_visible() {
-        let patch = (0..=MAX_EVIDENCE_PER_FINDING)
-            .map(|index| format!("+permissions: write-{index}\n"))
-            .collect::<String>();
+        let patch = format!(
+            " permissions:\n{}",
+            (0..=MAX_EVIDENCE_PER_FINDING)
+                .map(|index| format!("+  contents-{index}: write\n"))
+                .collect::<String>()
+        );
         let input = snapshot(vec![changed_file(".github/workflows/ci.yml", Some(&patch))]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
         let report =
