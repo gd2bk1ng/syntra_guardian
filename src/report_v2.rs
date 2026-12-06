@@ -923,8 +923,8 @@ mod tests {
     #[test]
     fn production_schema_v2_test_path_signal_is_not_reported_as_coverage() {
         let input = snapshot(vec![
-            changed_file("src/runtime.rs", Some("+changed".to_owned().as_str())),
-            changed_file("tests/unrelated.rs", Some("+changed".to_owned().as_str())),
+            changed_file("src/runtime.rs", Some("+changed")),
+            changed_file("tests/unrelated.rs", Some("+changed")),
         ]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
         let report =
