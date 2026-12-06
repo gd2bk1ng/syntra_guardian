@@ -1,9 +1,9 @@
 # G3 — Deterministic Review Intelligence: Implementation Plan
 
-**Status:** Approved implementation plan — G3.0, G3.1, and G3.2 correctness slices merged; G3.3 evaluation in progress; G3.4 release gate remains.
+**Status:** Approved implementation plan — G3.0, G3.1, and G3.2 correctness slices merged; G3.3 evaluation remains in progress, with the three-process resource repetition criterion now verified; G3.4 release gate remains.
 **Baseline:** `main` at the time this branch was created
 **Scope:** G3.0–G3.4 only
-**Implementation state:** G3.0, G3.1a–G3.1d, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. The G3.3 synthetic corpus and initial resource measurements are merged. Three anonymous read-only live CLI integration observations have now been recorded, but G3.3 evaluation closure criteria remain outstanding. G3.4 release work remains.
+**Implementation state:** G3.0, G3.1a–G3.1d, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. The G3.3 synthetic corpus and initial resource measurements are merged. Three anonymous read-only live CLI integration observations have been recorded. All six resource profiles have since been repeated across three independent processes (18 successful processes); the remaining G3.3 evaluation closure criteria are still outstanding. G3.4 release work remains.
 
 ## 1. Purpose
 
@@ -251,4 +251,4 @@ These remain separate design and approval gates. G3 must not quietly expand into
 
 This implementation plan was approved by the maintainer before G3 implementation. Work proceeds as separate, reviewable slices. Each slice has its own diff review, tests, CI evidence, and explicit maintainer approval before merge.
 
-**Current status (2026-12-06):** G3.0, G3.1a–d, and G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. G3.3 includes the 18-case synthetic corpus, six initial synthetic resource profiles, and three anonymous read-only live CLI integration observations. G3.3 remains **IN PROGRESS**: the live examples are not independently labeled quality data; live API-change, incomplete-input, and error-handling profiles remain untested; and the resource profiles have not yet been repeated across three independent processes as requested by the benchmark protocol. See [G3_EVALUATION.md](G3_EVALUATION.md) for the evidence and limitations. G3.4 release gates remain outstanding.
+**Current status (2026-12-06):** G3.0, G3.1a–d, and G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. G3.3 includes the 18-case synthetic corpus, three anonymous read-only live CLI integration observations, and six synthetic resource profiles each repeated in three independent processes (18 successful processes total). The repeated resource benchmark criterion is **VERIFIED** and recorded in [G3_RESOURCE_BENCHMARK.md](G3_RESOURCE_BENCHMARK.md); raw repeat files are retained locally and are not committed. G3.3 remains **IN PROGRESS**: the live examples are not independently labeled quality data; live API-change, end-to-end incomplete-input/collector, and error-handling profiles remain untested; and broader operational behavior remains outside the evidence. See [G3_EVALUATION.md](G3_EVALUATION.md) for the evidence and limitations. G3.4 release gates remain outstanding.
