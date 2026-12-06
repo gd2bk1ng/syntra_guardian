@@ -102,6 +102,13 @@ fn run() -> Result<(), String> {
         get_json(&url, auth_token_ref)
     })?;
 
+    if matches!(
+        collection.stop_reason.as_ref(),
+        Some(InputCollectionStopReason::PatchByteLimitReached)
+    ) {
+        eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
+    }
+
     let snapshot = PullRequestSnapshot {
         title: pr.title,
         html_url: pr.html_url,
@@ -335,7 +342,10 @@ mod collection_tests {
     fn patch_over_budget_after_accepted_file_preserves_only_accepted_file() {
         let collection = collect_files(|_| {
             Ok(vec![
-                file(0, Some("x".repeat(syntra_guardian::review::MAX_PATCH_BYTES))),
+                file(
+                    0,
+                    Some("x".repeat(syntra_guardian::review::MAX_PATCH_BYTES)),
+                ),
                 file(1, Some("y".to_owned())),
             ])
         })
@@ -363,9 +373,6 @@ mod collection_tests {
         });
 
         assert_eq!(requested_pages, vec![1, 2]);
-        assert_eq!(
-            result.unwrap_err(),
-            "simulated API page failure".to_owned()
-        );
+        assert_eq!(result.unwrap_err(), "simulated API page failure".to_owned());
     }
 }
