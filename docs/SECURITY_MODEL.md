@@ -19,13 +19,13 @@ Public repositories can be inspected anonymously. The legacy GITHUB_TOKEN fallba
 
 When all GitHub App configuration variables are present, Guardian:
 
-1. Loads the PEM key from a local regular file; it rejects symlinks and, on Unix, files with group/other permissions.
-2. Signs an RS256 JWT using the App Client ID as issuer. The issued-at claim is offset to tolerate clock drift and the expiration is kept below ten minutes.
+1. Opens the PEM key as a regular file and enforces a 16 KiB size limit. On Unix, it uses O_NOFOLLOW and validates metadata on the opened file descriptor, rejecting symlinks and group/other permissions. The non-Unix fallback rejects observed symlinks and rechecks the opened handle, but does not claim the same race resistance as Unix O_NOFOLLOW.
+2. Holds the application-owned PEM buffer in a zeroizing container and scopes it to the signing operation. It creates an RS256 JWT using the App Client ID as issuer, with an issued-at clock-skew allowance and an expiration below ten minutes. The JWT and local authorization-header buffers are also zeroized after use.
 3. Exchanges the JWT for an installation access token.
 4. Requests only contents: read and pull_requests: read, scoped to the one repository being reviewed.
-5. Checks the returned token permissions against a read-only allowlist and keeps the token in process memory only.
+5. Parses the returned RFC 3339 expiry and rejects malformed or already-expired tokens. It checks returned permissions against a read-only allowlist and keeps the access token in process memory only.
 
-Partial App configuration fails closed. The private key is never accepted from an environment variable or command-line argument, and its contents are never logged. The App private key must remain outside the repository and be protected by the local operating system. Token refresh/persistence and webhook processing are not implemented.
+Partial App configuration fails closed. The private key is never accepted from an environment variable or command-line argument, and its contents are never logged. The PEM input buffer is zeroized, but the jsonwebtoken EncodingKey API does not promise zeroization of its internal parsed-key representation; Guardian limits that object to the signing scope and does not claim complete process-memory erasure. The App private key must remain outside the repository and be protected by the local operating system. Token refresh/persistence and webhook processing are not implemented.
 
 The GitHub App installation itself must be restricted to explicitly selected repositories. Guardian cannot independently prove the installation's repository-selection setting from its local configuration; GitHub enforces the installation boundary.
 
