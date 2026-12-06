@@ -85,6 +85,44 @@ Run each profile at least three times on an otherwise idle machine and retain th
 - Record whether swap was enabled and whether the run experienced swap-in/swap-out activity. Do not change system swap, zram, or kernel settings as part of this benchmark.
 - Stop if the desktop becomes unresponsive, sustained swapping begins, or the device shows thermal throttling.
 
+## Recorded measurements — 2026-12-06
+
+The six profiles below were run on the same Linux Mint 22.3 machine. Each profile was run once as a separate process, with five in-process benchmark iterations. The phase timings are the program's reported medians for those five iterations; they are not medians across three independent process runs.
+
+| Profile | Findings | Review median | Schema-v2 median | JSON median | Report bytes | Peak RSS | Process elapsed |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Small (10 files / 32 KiB) | 0 | 2 µs | 68 µs | 7 µs | 1,931 | 2,244 KiB | <0.01 s |
+| Medium (100 files / 256 KiB) | 0 | 13 µs | 569 µs | 16 µs | 1,935 | 2,452 KiB | 0.01 s |
+| Large (500 files / 1 MiB) | 0 | 62 µs | 2,428 µs | 15 µs | 1,936 | 3,252 KiB | 0.02 s |
+| File bound (1,000 files / 1 MiB) | 0 | 101 µs | 2,683 µs | 15 µs | 1,939 | 3,316 KiB | 0.02 s |
+| Patch bound (1,000 files / 2 MiB) | 0 | 134 µs | 5,096 µs | 15 µs | 1,939 | 4,388 KiB | 0.04 s |
+| Finding-heavy (1,000 files / 2 MiB) | 4 | 734 µs | 6,829 µs | 356 µs | 71,793 | 4,744 KiB | 0.06 s |
+
+All six processes exited successfully (exit status 0). The maximum observed process peak RSS was 4,744 KiB (about 4.63 MiB) in the finding-heavy profile. The per-process `time -v` output reported zero major page faults and zero process swap-outs for each run.
+
+### Recorded environment
+
+- OS: Linux Mint 22.3 (`VERSION_ID=22.3`)
+- Kernel: Linux 7.0.0-44-generic, x86_64
+- CPU: Intel Celeron N3350 @ 1.10 GHz; 2 cores / 2 threads
+- Memory: 7.6 GiB RAM reported by `free -h`
+- Storage: DOGFISH SSD 256 GB; rotational flag 0
+- zram: 3.8 GiB device
+- Rust: `rustc 1.99.1 (58cf8f9c3 2026-10-13)`
+- Cargo: `cargo 1.99.1 (5f94df478 2026-08-27)`
+- Build: release example; `CARGO_BUILD_JOBS=2`
+- Release build time: 4m05s (excluded from benchmark process timings)
+
+The host-level `free -h` snapshot showed 5.8 GiB swap total, with 1.4 GiB already used and 4.4 GiB free. This is a host snapshot, not evidence that these benchmark processes caused swap use. The separate per-process `time -v` reports showed `Swaps: 0`.
+
+### Measurement limitations
+
+- Each workload was measured in one independent process; no claim of three independent process repetitions is made.
+- The phase timings are five-iteration in-process medians, while process elapsed time and peak RSS are single-process observations.
+- Peak RSS includes process startup and synthetic fixture construction. It is not the incremental memory cost of review alone or a measurement of the entire Guardian application.
+- The workload is synthetic and offline. It does not represent real PR size distributions, GitHub network/response-body memory, concurrent work, long-running operation, or desktop-wide memory use.
+- These measurements are an encouraging result on this specific device, not a universal 8 GiB compatibility guarantee or a performance guarantee.
+
 ## Interpretation and limitations
 
 - The benchmark characterizes this implementation and these synthetic inputs only. It does not establish a universal sub-second target, a 50 MiB RSS target, production precision/recall, or superiority over other tools.
@@ -109,3 +147,34 @@ git diff --check
 ```
 
 Compilation and correctness gates do not prove performance. Actual resource measurements must be run and recorded on the target 8 GiB device before setting or claiming a performance budget.
+
+## Platform compatibility policy
+
+Guardian is intended to be portable across Debian-based Linux distributions. For the immediate development phase, **Linux Mint 22.3 is the active working platform**. Debian 13 Trixie remains the planned primary Debian reference platform, with dedicated validation deferred until the user migrates the machine. Compatibility is an engineering target, not a claim that every listed distribution has already been tested.
+
+| Platform | Intended status | Verification status |
+|---|---|---|
+| Linux Mint 22.3 | Immediate development and validation platform | Resource benchmark recorded; full application compatibility still requires build/runtime checks |
+| Debian 13 Trixie | Planned primary Debian reference platform | Deferred; not yet verified |
+| Debian 12 Bookworm | Future compatibility target | Not yet verified |
+| Debian Testing | Forward-compatibility target | Not yet verified |
+| Ubuntu LTS | Compatibility target | Not yet verified |
+| Other Debian derivatives | Best effort | Not yet verified |
+
+### Portability principles
+
+- Keep the deterministic review engine portable and avoid distribution-specific assumptions.
+- Prefer stable Rust and Linux interfaces; document any minimum kernel, compiler, or system-library requirements when established.
+- Do not make systemd a requirement for core review functionality. Service integration, if added, must remain optional.
+- Keep packaging and installation concerns separate from the core review engine.
+- Detect optional system capabilities rather than assuming a particular init system, desktop environment, swap configuration, or hardware feature.
+- Keep GitHub connectivity and optional model integrations separate from offline deterministic review.
+- Add distribution-specific CI or runtime checks only where they provide meaningful coverage and can be maintained.
+
+### Deferred Debian 13 validation plan
+
+After the machine moves to Debian 13 Trixie, repeat the six benchmark profiles on the same hardware and record the Debian kernel, Rust/Cargo versions, memory/swap state, and power/thermal conditions. This will provide a useful same-hardware comparison with the Linux Mint baseline above.
+
+A separate compatibility pass should verify installation prerequisites, build/check/test/Clippy, CLI startup and offline review behavior on Debian 13. Debian 12, Debian Testing, Ubuntu LTS, and other targets should be treated as compatibility targets only after their respective checks run successfully.
+
+Do not describe Guardian as verified on all Debian-based distributions until those checks have actually been completed. The current Linux Mint benchmark does not establish Debian 13 compatibility, nor does it prove compatibility with every Debian derivative.
