@@ -455,14 +455,14 @@ impl ReviewReportV2 {
     ///
     /// Host-derived metadata is supplied explicitly; this function does not
     /// infer trust, build revisions, or repository identity from untrusted text.
-    pub fn from_review(
+    pub fn from_snapshot(
         snapshot: &PullRequestSnapshot,
-        legacy: &ReviewReport,
         tool: ToolMetadata,
         rule_set: RuleSetMetadata,
         pull_request: PullRequestMetadata,
         policy: PolicyMetadata,
     ) -> Result<Self, FindingIdentityError> {
+        let legacy = crate::review::review(snapshot);
         let input = InputCoverage::from_snapshot(snapshot);
         let mut evidence_budget = EvidenceBudget::default();
         let mut findings = Vec::with_capacity(legacy.findings.len());
@@ -875,11 +875,9 @@ mod tests {
             ".github/workflows/ci.yml",
             Some("@@ -1 +1,2 @@\n+permissions: write-all\n+name: CI"),
         )]);
-        let legacy = crate::review::review(&input);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
-        let report = ReviewReportV2::from_review(
+        let report = ReviewReportV2::from_snapshot(
             &input,
-            &legacy,
             tool,
             rule_set,
             pull_request,
@@ -908,11 +906,9 @@ mod tests {
     #[test]
     fn production_schema_v2_api_check_is_not_evaluated_when_rust_patch_is_missing() {
         let input = snapshot(vec![changed_file("src/lib.rs", None)]);
-        let legacy = crate::review::review(&input);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
-        let report = ReviewReportV2::from_review(
+        let report = ReviewReportV2::from_snapshot(
             &input,
-            &legacy,
             tool,
             rule_set,
             pull_request,
@@ -935,11 +931,9 @@ mod tests {
             .map(|index| format!("+permissions: write-{index}\n"))
             .collect::<String>();
         let input = snapshot(vec![changed_file(".github/workflows/ci.yml", Some(&patch))]);
-        let legacy = crate::review::review(&input);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
-        let report = ReviewReportV2::from_review(
+        let report = ReviewReportV2::from_snapshot(
             &input,
-            &legacy,
             tool,
             rule_set,
             pull_request,
