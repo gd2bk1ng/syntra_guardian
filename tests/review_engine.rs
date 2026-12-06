@@ -45,8 +45,18 @@ fn changed_test_path_is_a_signal_not_proof_of_source_coverage() {
         finding.title,
         "Test path changed; source-to-test relationship is unverified"
     );
-    assert!(finding.evidence.iter().any(|path| path == "src/runtime.rs"));
-    assert!(finding.evidence.iter().any(|path| path == "tests/unrelated.rs"));
+    assert!(
+        finding
+            .evidence
+            .iter()
+            .any(|path| path == "src/runtime.rs")
+    );
+    assert!(
+        finding
+            .evidence
+            .iter()
+            .any(|path| path == "tests/unrelated.rs")
+    );
 }
 
 #[test]
@@ -103,8 +113,7 @@ fn missing_rust_patch_makes_api_check_not_evaluated() {
     changed.patch = None;
     let report = review(&snapshot(vec![changed]));
     assert!(report.checks.iter().any(|check| {
-        check.rule_id == "GDN-API-001"
-            && matches!(check.status, ReviewStatus::NotEvaluated)
+        check.rule_id == "GDN-API-001" && matches!(check.status, ReviewStatus::NotEvaluated)
     }));
 }
 
@@ -118,12 +127,17 @@ fn positive_api_evidence_is_preserved_when_another_rust_patch_is_missing() {
     ]));
     assert!(report.findings.iter().any(|finding| {
         finding.rule_id == "GDN-API-001"
-            && finding.evidence.iter().any(|item| item.contains("pub fn new_api"))
+            && finding
+                .evidence
+                .iter()
+                .any(|item| item.contains("pub fn new_api"))
     }));
     assert!(report.checks.iter().any(|check| {
         check.rule_id == "GDN-API-001"
             && matches!(check.status, ReviewStatus::Findings)
-            && check.summary.contains("1 changed Rust patch(es) unavailable")
+            && check
+                .summary
+                .contains("1 changed Rust patch(es) unavailable")
     }));
 }
 
