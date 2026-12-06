@@ -15,9 +15,9 @@ use std::{
 #[cfg(not(unix))]
 use std::fs;
 
-use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
-use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use zeroize::Zeroizing;
 
 const API_VERSION: &str = "2022-11-28";
@@ -116,8 +116,7 @@ fn config_from_values(
     }
     if count != configured.len() {
         return Err(
-            "GitHub App authentication requires all three SYNTRA_GITHUB_APP_* variables"
-                .to_owned(),
+            "GitHub App authentication requires all three SYNTRA_GITHUB_APP_* variables".to_owned(),
         );
     }
 
@@ -128,10 +127,15 @@ fn config_from_values(
         .ok_or_else(|| "SYNTRA_GITHUB_APP_INSTALLATION_ID must be a positive integer".to_owned())?;
 
     Ok(Some(AppConfig {
-        client_id: client_id.expect("validated complete configuration").trim().to_owned(),
+        client_id: client_id
+            .expect("validated complete configuration")
+            .trim()
+            .to_owned(),
         installation_id,
         private_key_path: PathBuf::from(
-            private_key_path.expect("validated complete configuration").trim(),
+            private_key_path
+                .expect("validated complete configuration")
+                .trim(),
         ),
     }))
 }
@@ -284,8 +288,10 @@ fn request_installation_token(
     validate_token_expiry(&token_response.expires_at, OffsetDateTime::now_utc())?;
 
     for (permission, access) in &token_response.permissions {
-        if !matches!(permission.as_str(), "metadata" | "contents" | "pull_requests")
-            || access != "read"
+        if !matches!(
+            permission.as_str(),
+            "metadata" | "contents" | "pull_requests"
+        ) || access != "read"
         {
             return Err(
                 "GitHub installation token contains permissions outside the read-only allowlist"
@@ -293,7 +299,11 @@ fn request_installation_token(
             );
         }
     }
-    if token_response.permissions.get("contents").map(String::as_str) != Some("read")
+    if token_response
+        .permissions
+        .get("contents")
+        .map(String::as_str)
+        != Some("read")
         || token_response
             .permissions
             .get("pull_requests")
@@ -308,14 +318,16 @@ fn request_installation_token(
 
 #[cfg(test)]
 mod tests {
-    use super::{config_from_values, read_private_key, validate_token_expiry, MAX_PRIVATE_KEY_BYTES};
+    use super::{
+        MAX_PRIVATE_KEY_BYTES, config_from_values, read_private_key, validate_token_expiry,
+    };
     use std::{
         fs::{self, OpenOptions},
         io::Write,
         path::{Path, PathBuf},
         sync::atomic::{AtomicU64, Ordering},
     };
-    use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
     static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -337,7 +349,8 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(fs::Permissions::from_mode(mode)).unwrap();
+            file.set_permissions(fs::Permissions::from_mode(mode))
+                .unwrap();
         }
         #[cfg(not(unix))]
         let _ = mode;
