@@ -173,6 +173,6 @@ These are engineering targets, not current claims:
 
 ## Delivery strategy
 
-Prioritize one useful, testable vertical slice at a time. Finish and verify the current G2 security work; then make G3 deterministic findings materially more useful before introducing AI. Build the context packer and optional AI path only around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
+Prioritize one useful, testable vertical slice at a time. G2 source hardening is merged and CI-verified; App installation/live authentication and trusted-base policy loading remain explicit follow-up gates. Begin G3 with the versioned evidence schema, deterministic rule quality, and representative evaluation. Do not treat built-in rules as trusted-base policy until the loader is implemented and verified. Introduce AI only after deterministic findings are useful and measurable; build the context packer around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
 
 At every handoff, record the exact branch and commit, working-tree status, verification results, unresolved risks, and the next smallest safe action.
