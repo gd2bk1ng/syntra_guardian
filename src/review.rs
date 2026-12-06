@@ -432,6 +432,18 @@ mod input_collection_tests {
     use super::*;
 
     #[test]
+    fn collection_stop_reasons_serialize_as_snake_case() {
+        assert_eq!(
+            serde_json::to_string(&InputCollectionStopReason::PageLimitReached).unwrap(),
+            "\"page_limit_reached\""
+        );
+        assert_eq!(
+            serde_json::to_string(&InputCollectionStopReason::PatchByteLimitReached).unwrap(),
+            "\"patch_byte_limit_reached\""
+        );
+    }
+
+    #[test]
     fn patch_budget_accepts_exact_limit_and_rejects_next_byte() {
         let mut budget = PatchByteBudget::default();
         let exact_limit = "x".repeat(MAX_PATCH_BYTES);
