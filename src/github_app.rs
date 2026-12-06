@@ -470,11 +470,8 @@ mod tests {
     fn installation_token_response_accepts_classic_opaque_token() {
         let expected = "ghs_classic_short_fixture";
         let body = installation_token_response(expected);
-        let token = parse_installation_token_response(
-            &body,
-            fixed_time("2030-01-01T00:00:00Z"),
-        )
-        .unwrap();
+        let token =
+            parse_installation_token_response(&body, fixed_time("2030-01-01T00:00:00Z")).unwrap();
         assert_eq!(token.as_str(), expected);
     }
 
@@ -490,11 +487,8 @@ mod tests {
         );
         assert_eq!(expected.len(), 520);
         let body = installation_token_response(&expected);
-        let token = parse_installation_token_response(
-            &body,
-            fixed_time("2030-01-01T00:00:00Z"),
-        )
-        .unwrap();
+        let token =
+            parse_installation_token_response(&body, fixed_time("2030-01-01T00:00:00Z")).unwrap();
         assert_eq!(token.as_str(), expected);
     }
 
