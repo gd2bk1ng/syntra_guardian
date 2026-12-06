@@ -561,9 +561,8 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
                 ));
             }
             if !snapshot.files_complete {
-                summary.push_str(
-                    " File listing incomplete; additional Rust changes may be absent.",
-                );
+                summary
+                    .push_str(" File listing incomplete; additional Rust changes may be absent.");
             }
             summary
         },
