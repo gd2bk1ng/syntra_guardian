@@ -548,14 +548,14 @@ mod http_tests {
                         break;
                     }
                     request.extend_from_slice(&chunk[..count]);
-                    if request.windows(4).any(|window| window == b"\\r\\n\\r\\n") {
+                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
                         break;
                     }
                 }
 
                 requests.push(String::from_utf8_lossy(&request).into_owned());
                 let response_headers = format!(
-                    "HTTP/1.1 {status}\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\nContent-Type: application/json\\r\\n\\r\\n",
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n",
                     body.len()
                 );
                 stream.write_all(response_headers.as_bytes()).unwrap();
