@@ -7,7 +7,10 @@
 //! Unknown provenance is represented as `None`; callers must never fabricate
 //! build revisions, input hashes, or source verification metadata.
 
+use ring::digest::{Context, SHA256};
 use serde::Serialize;
+
+use crate::review::{ChangedFile, InputCollectionStopReason, MAX_FILES, MAX_PATCH_BYTES, PullRequestSnapshot};
 
 /// Current serialized report schema version.
 pub const REPORT_SCHEMA_VERSION: u32 = 2;
@@ -77,14 +80,117 @@ pub struct PolicyMetadata {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InputCoverage {
     pub file_list_complete: bool,
+    /// File records retained in the bounded snapshot, not an inferred PR total.
     pub files_received: usize,
     pub patches_available: usize,
     pub patches_missing: usize,
+    /// UTF-8 bytes in retained patches only.
     pub patch_bytes: usize,
     pub patch_limit_bytes: usize,
-    /// Hash of a documented canonical input representation; absent until
-    /// G3.1b defines and computes that representation.
+    /// Why host-side collection stopped before the full list was obtained.
+    pub collection_stop_reason: Option<InputCollectionStopReason>,
+    /// Versioned SHA-256 of the exact bounded snapshot; absent outside supported bounds.
     pub canonical_hash: Option<String>,
+}
+
+impl InputCoverage {
+    /// Derive coverage and provenance from the exact bounded snapshot reviewed.
+    pub fn from_snapshot(snapshot: &PullRequestSnapshot) -> Self {
+        let patches_available = snapshot.files.iter().filter(|file| file.patch.is_some()).count();
+        let patches_missing = snapshot.files.len() - patches_available;
+        let patch_bytes = snapshot.files.iter()
+            .filter_map(|file| file.patch.as_ref())
+            .fold(0usize, |total, patch| total.saturating_add(patch.len()));
+
+        Self {
+            file_list_complete: snapshot.files_complete,
+            files_received: snapshot.files.len(),
+            patches_available,
+            patches_missing,
+            patch_bytes,
+            patch_limit_bytes: MAX_PATCH_BYTES,
+            collection_stop_reason: snapshot.collection_stop_reason,
+            canonical_hash: canonical_input_hash(snapshot),
+        }
+    }
+}
+
+/// Hash the exact bounded review input, not an assumed complete PR diff.
+///
+/// Encoding v1 uses a domain tag, fixed-width big-endian integers, explicit
+/// option markers, and length-prefixed UTF-8 strings/patch bytes. File records
+/// are sorted by all represented fields so API response ordering is irrelevant.
+/// Hashing streams directly into SHA-256; it does not concatenate patch data.
+fn canonical_input_hash(snapshot: &PullRequestSnapshot) -> Option<String> {
+    if snapshot.files.len() > MAX_FILES {
+        return None;
+    }
+    let patch_bytes = snapshot.files.iter().filter_map(|file| file.patch.as_ref())
+        .try_fold(0usize, |total, patch| total.checked_add(patch.len()))?;
+    if patch_bytes > MAX_PATCH_BYTES {
+        return None;
+    }
+
+    let mut context = Context::new(&SHA256);
+    context.update(b"syntra-guardian:review-input:v1\0");
+    update_u64(&mut context, MAX_FILES as u64);
+    update_u64(&mut context, MAX_PATCH_BYTES as u64);
+    update_string(&mut context, &snapshot.title);
+    update_string(&mut context, &snapshot.html_url);
+    update_string(&mut context, &snapshot.state);
+    context.update(&[u8::from(snapshot.draft)]);
+    update_string(&mut context, &snapshot.base_sha);
+    update_string(&mut context, &snapshot.head_sha);
+    context.update(&[u8::from(snapshot.files_complete)]);
+    context.update(&[match snapshot.collection_stop_reason {
+        None => 0,
+        Some(InputCollectionStopReason::PageLimitReached) => 1,
+        Some(InputCollectionStopReason::PatchByteLimitReached) => 2,
+    }]);
+
+    let mut files: Vec<&ChangedFile> = snapshot.files.iter().collect();
+    files.sort_by(|left, right| {
+        left.filename.cmp(&right.filename)
+            .then_with(|| left.status.cmp(&right.status))
+            .then_with(|| left.additions.cmp(&right.additions))
+            .then_with(|| left.deletions.cmp(&right.deletions))
+            .then_with(|| left.patch.cmp(&right.patch))
+    });
+    update_u64(&mut context, files.len() as u64);
+    for file in files {
+        update_string(&mut context, &file.filename);
+        update_string(&mut context, &file.status);
+        update_u64(&mut context, file.additions);
+        update_u64(&mut context, file.deletions);
+        match &file.patch {
+            None => context.update(&[0]),
+            Some(patch) => {
+                context.update(&[1]);
+                update_bytes(&mut context, patch.as_bytes());
+            }
+        }
+    }
+
+    let digest = context.finish();
+    let mut encoded = String::with_capacity(64);
+    for byte in digest.as_ref() {
+        use std::fmt::Write as _;
+        write!(&mut encoded, "{byte:02x}").expect("writing to String cannot fail");
+    }
+    Some(encoded)
+}
+
+fn update_string(context: &mut Context, value: &str) {
+    update_bytes(context, value.as_bytes());
+}
+
+fn update_bytes(context: &mut Context, value: &[u8]) {
+    update_u64(context, value.len() as u64);
+    context.update(value);
+}
+
+fn update_u64(context: &mut Context, value: u64) {
+    context.update(&value.to_be_bytes());
 }
 
 /// Outcome of one rule evaluation.
@@ -362,6 +468,7 @@ mod tests {
                 patches_missing: 0,
                 patch_bytes: 0,
                 patch_limit_bytes: 2 * 1024 * 1024,
+                collection_stop_reason: None,
                 canonical_hash: None,
             },
             report_complete: false,
