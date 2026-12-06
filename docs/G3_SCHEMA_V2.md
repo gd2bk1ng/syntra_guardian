@@ -35,9 +35,9 @@ A v2 report contains:
 - `not_evaluated`: required evidence was unavailable or insufficient.
 - `error`: the rule could not complete reliably. This is not a synonym for missing input.
 
-The schema-v2 builder reports `GDN-API-001` as `not_evaluated` when no public declaration was detected but at least one changed Rust file has no patch. A positive finding established by available patch evidence remains a finding, while the summary and report completeness disclose missing input. This behavior is shared by the schema-v1 review engine; the serialized v1 field shape is unchanged.
+When the changed-file listing is incomplete, `GDN-WORKFLOW-001`, `GDN-DEPENDENCY-001`, `GDN-TEST-001`, and `GDN-API-001` must not return `passed` merely because no matching path was observed. If no positive evidence exists, these checks return `not_evaluated` and their summaries disclose incomplete listing coverage. If available files establish a positive finding, the finding and `findings` outcome are preserved, while the summary and report completeness disclose that additional matching files may be absent. For `GDN-API-001`, missing Rust patches remain a separate reason for `not_evaluated` when no positive declaration evidence exists. This behavior is shared by the schema-v1 review engine; the serialized v1 field shape is unchanged.
 
-For `GDN-TEST-001`, changed test-path presence is never treated as proof of source coverage. When Rust source and any test path change together, the report includes an informational path-signal finding with both source and test paths and returns `not_evaluated` because their relationship cannot be established from paths alone. A source change without a test-path change remains a warning; no Rust source change may pass.
+For `GDN-TEST-001`, changed test-path presence is never treated as proof of source coverage. When Rust source and any test path change together, the report includes an informational path-signal finding with both source and test paths and returns `not_evaluated` because their relationship cannot be established from paths alone. A source change without a test-path change remains a warning. No Rust source change may pass only when the changed-file listing is complete; an incomplete listing without observed Rust source returns `not_evaluated`.
 
 ## Input coverage and canonical hash
 
@@ -63,10 +63,10 @@ Current aggregate finding keys:
 
 | Rule ID | Rule version | Finding key |
 | --- | ---: | --- |
-| GDN-WORKFLOW-001 | 2 | `workflow-review` |
-| GDN-DEPENDENCY-001 | 1 | `dependency-manifest-change` |
-| GDN-TEST-001 | 2 | `rust-source-test-path-signal` |
-| GDN-API-001 | 2 | `public-rust-api-addition` |
+| GDN-WORKFLOW-001 | 3 | `workflow-review` |
+| GDN-DEPENDENCY-001 | 2 | `dependency-manifest-change` |
+| GDN-TEST-001 | 3 | `rust-source-test-path-signal` |
+| GDN-API-001 | 3 | `public-rust-api-addition` |
 
 A rule that later emits multiple independent findings must define a distinct stable key for each logical finding. Array positions and iteration order are not identity inputs.
 
@@ -133,7 +133,7 @@ A report is complete only when the underlying schema-v1 review input is complete
 - G3.1b adds bounded input-coverage accounting and canonical input hashing.
 - G3.1c implements versioned finding identity, duplicate/conflict validation, bounded structured evidence, and a production schema-v2 builder; merged in PR #14 with local verification and GitHub CI passed.
 - G3.1d adds opaque installation-token format compatibility; merged in PR #15 with local verification and post-merge CI passed.
-- G3.2 increments GDN-TEST-001 and GDN-API-001 to rule version 2 for the corrected evidence interpretation; CLI JSON remains schema v1 until a separately approved migration.
+- G3.2 increments GDN-TEST-001 and GDN-API-001 to rule version 2 for corrected evidence interpretation; later workflow and incomplete-listing slices increment GDN-WORKFLOW-001, GDN-TEST-001, and GDN-API-001 to version 3 and GDN-DEPENDENCY-001 to version 2. CLI JSON remains schema v1 until a separately approved migration.
 - The CLI continues to emit schema v1.
 - The v1 regression fixture remains unchanged.
 - Policy verification and build-revision claims remain absent unless genuinely established.
