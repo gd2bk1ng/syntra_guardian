@@ -82,6 +82,8 @@ pub(crate) fn installation_token_for_repository(
         encode(&header, &claims, &signing_key)
             .map_err(|_| "could not sign GitHub App authentication JWT".to_owned())?,
     );
+    // Keep the parsed signing key alive only for the signing operation.
+    drop(signing_key);
 
     request_installation_token(&config, repository, &jwt).map(Some)
 }
@@ -245,13 +247,14 @@ fn request_installation_token(
         .timeout_read(std::time::Duration::from_secs(20))
         .timeout_write(std::time::Duration::from_secs(10))
         .build();
+    let authorization = Zeroizing::new(format!("Bearer {jwt}"));
     let response = agent
         .post(&url)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "application/vnd.github+json")
         .set("Content-Type", "application/json")
         .set("X-GitHub-Api-Version", API_VERSION)
-        .set("Authorization", &format!("Bearer {jwt}"))
+        .set("Authorization", &authorization)
         .send_string(&body)
         .map_err(|error| match error {
             ureq::Error::Status(code, _) => {
