@@ -600,7 +600,7 @@ fn finding_contract(
         "GDN-WORKFLOW-001" => Ok((
             "workflow-review",
             FindingClassification::LexicalHeuristic,
-            FindingConfidence::Moderate,
+            FindingConfidence::Low,
         )),
         "GDN-DEPENDENCY-001" => Ok((
             "dependency-manifest-change",
