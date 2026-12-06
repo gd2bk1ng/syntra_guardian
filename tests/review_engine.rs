@@ -65,6 +65,10 @@ fn workflow_permission_escalation_is_reported_with_added_line_evidence() {
         .iter()
         .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
         .unwrap();
+    assert!(matches!(
+        finding.severity,
+        syntra_guardian::review::FindingSeverityJson::Warning
+    ));
     assert!(
         finding
             .evidence
@@ -73,6 +77,42 @@ fn workflow_permission_escalation_is_reported_with_added_line_evidence() {
     );
 }
 
+#[test]
+fn workflow_multiline_permission_values_are_detected_from_added_lines() {
+    let report = review(&snapshot(vec![file(
+        ".github/workflows/ci.yml",
+        "@@ -1,2 +1,4 @@\n permissions:\n+  contents: write\n+  pull-requests: write\n name: CI",
+    )]));
+    let finding = report
+        .findings
+        .iter()
+        .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
+        .unwrap();
+    assert!(matches!(
+        finding.severity,
+        syntra_guardian::review::FindingSeverityJson::Warning
+    ));
+    assert!(finding.evidence.iter().any(|item| item.contains("+  contents: write")));
+    assert!(finding.evidence.iter().any(|item| item.contains("+  pull-requests: write")));
+}
+
+#[test]
+fn workflow_comment_only_permission_text_is_not_privilege_evidence() {
+    let report = review(&snapshot(vec![file(
+        ".github/workflows/ci.yml",
+        "@@ -1 +1,3 @@\n+# permissions: write-all\n+# pull_request_target: do-not-enable\n+name: CI",
+    )]));
+    let finding = report
+        .findings
+        .iter()
+        .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
+        .unwrap();
+    assert!(matches!(
+        finding.severity,
+        syntra_guardian::review::FindingSeverityJson::Warning
+    ));
+    assert_eq!(finding.evidence, vec![".github/workflows/ci.yml"]);
+}
 #[test]
 fn dependency_manifest_changes_are_reported() {
     let report = review(&snapshot(vec![file(
