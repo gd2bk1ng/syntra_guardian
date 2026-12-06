@@ -123,6 +123,25 @@ The host-level `free -h` snapshot showed 5.8 GiB swap total, with 1.4 GiB alread
 - The workload is synthetic and offline. It does not represent real PR size distributions, GitHub network/response-body memory, concurrent work, long-running operation, or desktop-wide memory use.
 - These measurements are an encouraging result on this specific device, not a universal 8 GiB compatibility guarantee or a performance guarantee.
 
+## Repeated measurements — 2026-12-06
+
+After the initial single-process observations above, every profile was run three additional times as a separate process on the same device and release binary. Each process used five in-process benchmark iterations. The raw JSON, stderr, exit status, and `/usr/bin/time -v` output were retained locally in `g3-resource-repeat-20261206-074514/`; these raw files were not committed to the repository.
+
+| Profile | Files / patch bytes | Review median range | Schema-v2 median range | JSON median range | Report bytes | Peak RSS range | Process elapsed range |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Small | 10 / 32 KiB | 2–3 µs | 68–69 µs | 7 µs | 1,931 | 2,116–2,204 KiB | <0.01 s (rounded) |
+| Medium | 100 / 256 KiB | 9–10 µs | 532–570 µs | 8–10 µs | 1,935 | 2,440–2,516 KiB | <0.01 s (rounded) |
+| Large | 500 / 1 MiB | 61–65 µs | 2,428–3,190 µs | 14–16 µs | 1,936 | 3,160–3,300 KiB | 0.02 s |
+| File bound | 1,000 / 1 MiB | 106–118 µs | 2,713–3,040 µs | 15–16 µs | 1,939 | 3,396–3,472 KiB | 0.02 s |
+| Patch bound | 1,000 / 2 MiB | 130–161 µs | 4,683–4,935 µs | 15–16 µs | 1,939 | 4,424–4,448 KiB | 0.04–0.05 s |
+| Finding-heavy | 1,000 / 2 MiB | 721–773 µs | 6,963–7,504 µs | 337–374 µs | 71,793 | 4,708–4,820 KiB | 0.05–0.07 s |
+
+All 18 repeated processes exited with status 0 and produced empty stderr. Each process-level report recorded zero major page faults and zero swaps. The maximum observed process peak RSS across the repeated runs was 4,820 KiB. The finding-heavy fixture produced four findings in each run; the other five profiles produced zero findings. The phase timing ranges above are ranges across three independent processes, where each process reports its own five-iteration median; they are not pooled per-iteration measurements.
+
+The host had approximately 3.2 GiB available memory before the finding-heavy runs and remained at approximately 3.1 GiB afterward. Host-level zram usage was already approximately 1.4 GiB and remained stable; this is not evidence that the benchmark processes caused swapping. The per-process `time -v` reports recorded `Swaps: 0`.
+
+These repeated measurements satisfy the benchmark protocol's three-independent-process repetition requirement for all six synthetic profiles on this one device. They do not close the other G3.3 evaluation gaps or establish production accuracy, full-application memory use, concurrency, long-running behavior, private-repository operation, or universal 8 GiB compatibility.
+
 ## Interpretation and limitations
 
 - The benchmark characterizes this implementation and these synthetic inputs only. It does not establish a universal sub-second target, a 50 MiB RSS target, production precision/recall, or superiority over other tools.
