@@ -2,16 +2,18 @@
 //!
 //! These types define the next report format without changing the schema-v1
 //! review engine or CLI output. G3.1b derives bounded input provenance and coverage;
-//! G3.1c will define finding identity and production structured evidence.
+//! G3.1c adds stable identity and bounded structured evidence.
 //!
 //! Unknown provenance is represented as `None`; callers must never fabricate
 //! build revisions, input hashes, or source verification metadata.
 
-use ring::digest::{Context, SHA256};
+use ring::digest::{Context, SHA256, digest};
 use serde::Serialize;
+use std::collections::HashMap;
 
 use crate::review::{
-    ChangedFile, InputCollectionStopReason, MAX_FILES, MAX_PATCH_BYTES, PullRequestSnapshot,
+    ChangedFile, FindingSeverityJson, InputCollectionStopReason, MAX_FILES, MAX_PATCH_BYTES,
+    PullRequestSnapshot, ReviewStatus,
 };
 
 /// Current serialized report schema version.
@@ -283,6 +285,115 @@ pub struct EvidenceV2 {
     pub excerpt: Option<String>,
     /// Hash reference to the canonical input that contains this evidence.
     pub input_hash: Option<String>,
+    /// True when this record's location or excerpt was shortened.
+    pub truncated: bool,
+}
+
+/// Domain separator and algorithm version for stable finding identifiers.
+pub const FINDING_ID_DOMAIN: &[u8] = b"syntra-guardian:finding:v1\0";
+pub const FINDING_ID_ALGORITHM_VERSION: u32 = 1;
+pub const MAX_FINDING_IDENTITY_FIELD_BYTES: usize = 256;
+
+/// Inputs that identify one logical finding independently of its presentation
+/// and supporting evidence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FindingIdentityInput {
+    pub rule_id: String,
+    pub rule_version: u32,
+    pub finding_key: String,
+}
+
+/// Failures while deriving or validating stable finding identifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FindingIdentityError {
+    EmptyRuleId,
+    EmptyFindingKey,
+    IdentityFieldTooLong,
+    InvalidFindingId,
+    DuplicateFindingId,
+    ConflictingFindingId,
+    IdentityDigestCollision,
+    MissingRuleVersion,
+}
+
+impl std::fmt::Display for FindingIdentityError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{self:?}")
+    }
+}
+
+impl std::error::Error for FindingIdentityError {}
+
+/// Derive a stable identifier using an unambiguous canonical encoding.
+///
+/// Encoding: domain separator; algorithm version (u32 big-endian); rule ID
+/// (u64 byte length + UTF-8); rule version (u32 big-endian); finding key
+/// (u64 byte length + UTF-8). The complete SHA-256 digest is retained.
+pub fn finding_id(input: &FindingIdentityInput) -> Result<String, FindingIdentityError> {
+    if input.rule_id.is_empty() {
+        return Err(FindingIdentityError::EmptyRuleId);
+    }
+    if input.finding_key.is_empty() {
+        return Err(FindingIdentityError::EmptyFindingKey);
+    }
+    if input.rule_id.len() > MAX_FINDING_IDENTITY_FIELD_BYTES
+        || input.finding_key.len() > MAX_FINDING_IDENTITY_FIELD_BYTES
+    {
+        return Err(FindingIdentityError::IdentityFieldTooLong);
+    }
+
+    let mut encoded = Vec::with_capacity(
+        FINDING_ID_DOMAIN.len() + 4 + 8 + input.rule_id.len() + 4 + 8 + input.finding_key.len(),
+    );
+    encoded.extend_from_slice(FINDING_ID_DOMAIN);
+    encoded.extend_from_slice(&FINDING_ID_ALGORITHM_VERSION.to_be_bytes());
+    append_identity_string(&mut encoded, &input.rule_id);
+    encoded.extend_from_slice(&input.rule_version.to_be_bytes());
+    append_identity_string(&mut encoded, &input.finding_key);
+
+    let hash = digest(&SHA256, &encoded);
+    let mut identifier = String::with_capacity(5 + 64);
+    identifier.push_str("sgf1:");
+    for byte in hash.as_ref() {
+        use std::fmt::Write as _;
+        write!(&mut identifier, "{byte:02x}").expect("writing to String cannot fail");
+    }
+    Ok(identifier)
+}
+
+fn append_identity_string(encoded: &mut Vec<u8>, value: &str) {
+    encoded.extend_from_slice(&(value.len() as u64).to_be_bytes());
+    encoded.extend_from_slice(value.as_bytes());
+}
+
+/// Validate generated IDs and reject duplicates or conflicting records.
+///
+/// Identity inputs are retained alongside findings during construction so a
+/// digest collision between different logical inputs is reported explicitly.
+pub fn validate_finding_identities(
+    entries: &[(FindingIdentityInput, FindingV2)],
+) -> Result<(), FindingIdentityError> {
+    let mut seen: HashMap<&str, (&FindingIdentityInput, &FindingV2)> = HashMap::new();
+    for (identity, finding) in entries {
+        let expected = finding_id(identity)?;
+        if finding.finding_id != expected
+            || finding.rule_id != identity.rule_id
+            || finding.rule_version != identity.rule_version
+        {
+            return Err(FindingIdentityError::InvalidFindingId);
+        }
+        if let Some((previous_identity, previous_finding)) = seen.get(expected.as_str()) {
+            if *previous_identity != identity {
+                return Err(FindingIdentityError::IdentityDigestCollision);
+            }
+            if *previous_finding == finding {
+                return Err(FindingIdentityError::DuplicateFindingId);
+            }
+            return Err(FindingIdentityError::ConflictingFindingId);
+        }
+        seen.insert(&finding.finding_id, (identity, finding));
+    }
+    Ok(())
 }
 
 /// A finding with stable identity separated from presentation fields.
@@ -324,9 +435,745 @@ pub struct ReviewReportV2 {
     pub limitations: Vec<String>,
 }
 
+/// Evidence and identity limits for schema-v2 reports.
+pub const MAX_EVIDENCE_PER_FINDING: usize = 100;
+pub const MAX_EVIDENCE_EXCERPT_BYTES: usize = 512;
+pub const MAX_REPORT_EVIDENCE_EXCERPT_BYTES: usize = 256 * 1024;
+pub const MAX_EVIDENCE_PATH_BYTES: usize = 1024;
+pub const MAX_EVIDENCE_HUNK_BYTES: usize = 512;
+
+#[derive(Default)]
+struct EvidenceBudget {
+    excerpt_bytes: usize,
+    truncated: bool,
+}
+
+impl ReviewReportV2 {
+    /// Build a production schema-v2 report by evaluating the exact snapshot
+    /// without changing schema-v1 detection or CLI serialization.
+    ///
+    /// Host-derived metadata is supplied explicitly; this function does not
+    /// infer trust, build revisions, or repository identity from untrusted text.
+    pub fn from_snapshot(
+        snapshot: &PullRequestSnapshot,
+        tool: ToolMetadata,
+        rule_set: RuleSetMetadata,
+        pull_request: PullRequestMetadata,
+        policy: PolicyMetadata,
+    ) -> Result<Self, FindingIdentityError> {
+        let legacy = crate::review::review(snapshot);
+        let input = InputCoverage::from_snapshot(snapshot);
+        let mut evidence_budget = EvidenceBudget::default();
+        let mut findings = Vec::with_capacity(legacy.findings.len());
+        let mut identity_entries = Vec::with_capacity(legacy.findings.len());
+
+        for legacy_finding in &legacy.findings {
+            let (finding_key, classification, confidence) =
+                finding_contract(&legacy_finding.rule_id)?;
+            let rule_version = rule_version(&rule_set, &legacy_finding.rule_id)?;
+            let identity = FindingIdentityInput {
+                rule_id: legacy_finding.rule_id.clone(),
+                rule_version,
+                finding_key: finding_key.to_owned(),
+            };
+            let identifier = finding_id(&identity)?;
+            let evidence = build_finding_evidence(
+                snapshot,
+                &legacy_finding.rule_id,
+                input.canonical_hash.as_deref(),
+                &mut evidence_budget,
+            );
+            let finding = FindingV2 {
+                finding_id: identifier,
+                rule_id: legacy_finding.rule_id.clone(),
+                rule_version,
+                severity: match legacy_finding.severity {
+                    FindingSeverityJson::Informational => FindingSeverityV2::Informational,
+                    FindingSeverityJson::Warning => FindingSeverityV2::Warning,
+                    FindingSeverityJson::Error => FindingSeverityV2::Error,
+                },
+                classification,
+                confidence,
+                title: legacy_finding.title.clone(),
+                detail: legacy_finding.detail.clone(),
+                evidence,
+            };
+            identity_entries.push((identity, finding.clone()));
+            findings.push(finding);
+        }
+        validate_finding_identities(&identity_entries)?;
+
+        let mut checks = Vec::with_capacity(legacy.checks.len());
+        for check in &legacy.checks {
+            let version = rule_version(&rule_set, &check.rule_id)?;
+            let mut status = match check.status {
+                ReviewStatus::Passed => CheckStatusV2::Passed,
+                ReviewStatus::Findings => CheckStatusV2::Findings,
+                ReviewStatus::NotEvaluated => CheckStatusV2::NotEvaluated,
+            };
+            let mut reason = None;
+            let mut summary = check.summary.clone();
+            // GDN-API-001 depends on Rust patch contents. A missing Rust patch
+            // cannot be interpreted as evidence that no public API was added.
+            if check.rule_id == "GDN-API-001"
+                && matches!(status, CheckStatusV2::Passed)
+                && snapshot
+                    .files
+                    .iter()
+                    .any(|file| file.filename.ends_with(".rs") && file.patch.is_none())
+            {
+                status = CheckStatusV2::NotEvaluated;
+                summary = "Public Rust API detection was not evaluated because patch evidence is missing.".to_owned();
+                reason = Some(
+                    "At least one changed Rust file has no patch; public API additions could not be fully evaluated."
+                        .to_owned(),
+                );
+            } else if matches!(status, CheckStatusV2::NotEvaluated) {
+                reason = Some(check.summary.clone());
+            }
+            checks.push(CheckV2 {
+                rule_id: check.rule_id.clone(),
+                rule_version: version,
+                status,
+                summary,
+                reason,
+            });
+        }
+
+        let mut limitations = legacy.limitations.clone();
+        if evidence_budget.truncated {
+            limitations.push(
+                "Structured evidence was truncated to enforce per-finding and per-report bounds."
+                    .to_owned(),
+            );
+        }
+        if checks.iter().any(|check| {
+            check.rule_id == "GDN-API-001" && matches!(check.status, CheckStatusV2::NotEvaluated)
+        }) {
+            limitations.push(
+                "Public Rust API detection was not evaluated completely because one or more changed Rust patches were unavailable."
+                    .to_owned(),
+            );
+        }
+
+        let report_complete = legacy.input_complete
+            && !evidence_budget.truncated
+            && checks.iter().all(|check| {
+                !matches!(
+                    check.status,
+                    CheckStatusV2::NotEvaluated | CheckStatusV2::Error
+                )
+            });
+
+        Ok(Self {
+            schema_version: REPORT_SCHEMA_VERSION,
+            tool,
+            rule_set,
+            pull_request,
+            commits: CommitMetadata {
+                base: snapshot.base_sha.clone(),
+                head: snapshot.head_sha.clone(),
+            },
+            policy,
+            input,
+            report_complete,
+            checks,
+            findings,
+            limitations,
+        })
+    }
+}
+
+fn rule_version(rule_set: &RuleSetMetadata, rule_id: &str) -> Result<u32, FindingIdentityError> {
+    rule_set
+        .rules
+        .iter()
+        .find(|rule| rule.rule_id == rule_id)
+        .map(|rule| rule.version)
+        .ok_or(FindingIdentityError::MissingRuleVersion)
+}
+
+fn finding_contract(
+    rule_id: &str,
+) -> Result<(&'static str, FindingClassification, FindingConfidence), FindingIdentityError> {
+    match rule_id {
+        "GDN-WORKFLOW-001" => Ok((
+            "workflow-review",
+            FindingClassification::LexicalHeuristic,
+            FindingConfidence::Moderate,
+        )),
+        "GDN-DEPENDENCY-001" => Ok((
+            "dependency-manifest-change",
+            FindingClassification::Metadata,
+            FindingConfidence::Moderate,
+        )),
+        "GDN-TEST-001" => Ok((
+            "rust-source-without-obvious-test",
+            FindingClassification::LexicalHeuristic,
+            FindingConfidence::Moderate,
+        )),
+        "GDN-API-001" => Ok((
+            "public-rust-api-addition",
+            FindingClassification::LexicalHeuristic,
+            FindingConfidence::Low,
+        )),
+        _ => Err(FindingIdentityError::MissingRuleVersion),
+    }
+}
+
+fn build_finding_evidence(
+    snapshot: &PullRequestSnapshot,
+    rule_id: &str,
+    input_hash: Option<&str>,
+    budget: &mut EvidenceBudget,
+) -> Vec<EvidenceV2> {
+    let mut evidence = Vec::new();
+    for file in &snapshot.files {
+        let relevant = match rule_id {
+            "GDN-WORKFLOW-001" => file.filename.starts_with(".github/workflows/"),
+            "GDN-DEPENDENCY-001" => is_dependency_path(&file.filename),
+            "GDN-TEST-001" => is_rust_source_path(&file.filename),
+            "GDN-API-001" => file.filename.ends_with(".rs"),
+            _ => false,
+        };
+        if !relevant {
+            continue;
+        }
+
+        let location = bounded_location(&file.filename, None);
+        let mut workflow_match_found = false;
+        let Some(patch) = file.patch.as_deref() else {
+            push_bounded_evidence(
+                &mut evidence,
+                budget,
+                EvidenceV2 {
+                    kind: EvidenceKind::MissingPatch,
+                    location,
+                    excerpt: None,
+                    input_hash: input_hash.map(str::to_owned),
+                    truncated: file.filename.len() > MAX_EVIDENCE_PATH_BYTES,
+                },
+            );
+            continue;
+        };
+
+        match rule_id {
+            "GDN-WORKFLOW-001" | "GDN-API-001" => {
+                for line in patch
+                    .lines()
+                    .filter(|line| line.starts_with('+') && !line.starts_with("+++"))
+                {
+                    let matched = if rule_id == "GDN-WORKFLOW-001" {
+                        let lower = line.to_ascii_lowercase();
+                        lower.contains("pull_request_target")
+                            || lower.contains("write-all")
+                            || (lower.contains("permissions:") && lower.contains("write"))
+                            || (lower.contains("contents:") && lower.contains("write"))
+                            || (lower.contains("pull-requests:") && lower.contains("write"))
+                    } else {
+                        line.starts_with("+pub ") || line.starts_with("+    pub ")
+                    };
+                    if matched {
+                        workflow_match_found |= rule_id == "GDN-WORKFLOW-001";
+                        push_bounded_evidence(
+                            &mut evidence,
+                            budget,
+                            EvidenceV2 {
+                                kind: EvidenceKind::AddedLineMatch,
+                                location: bounded_location(&file.filename, Some(DiffSide::New)),
+                                excerpt: Some(line.trim().to_owned()),
+                                input_hash: input_hash.map(str::to_owned),
+                                truncated: file.filename.len() > MAX_EVIDENCE_PATH_BYTES,
+                            },
+                        );
+                    }
+                }
+                if rule_id == "GDN-WORKFLOW-001" && !workflow_match_found {
+                    push_bounded_evidence(
+                        &mut evidence,
+                        budget,
+                        EvidenceV2 {
+                            kind: EvidenceKind::FileChange,
+                            location,
+                            excerpt: None,
+                            input_hash: input_hash.map(str::to_owned),
+                            truncated: file.filename.len() > MAX_EVIDENCE_PATH_BYTES,
+                        },
+                    );
+                }
+            }
+            "GDN-DEPENDENCY-001" | "GDN-TEST-001" => {
+                push_bounded_evidence(
+                    &mut evidence,
+                    budget,
+                    EvidenceV2 {
+                        kind: EvidenceKind::FileChange,
+                        location,
+                        excerpt: None,
+                        input_hash: input_hash.map(str::to_owned),
+                        truncated: file.filename.len() > MAX_EVIDENCE_PATH_BYTES,
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+
+    if rule_id == "GDN-TEST-001" {
+        let test_path_changed = snapshot
+            .files
+            .iter()
+            .any(|file| is_test_path(&file.filename));
+        if !test_path_changed {
+            push_bounded_evidence(
+                &mut evidence,
+                budget,
+                EvidenceV2 {
+                    kind: EvidenceKind::CoverageGap,
+                    location: None,
+                    excerpt: Some(
+                        "No obvious test-file path changed in the bounded file list.".to_owned(),
+                    ),
+                    input_hash: input_hash.map(str::to_owned),
+                    truncated: false,
+                },
+            );
+        }
+    }
+    evidence
+}
+
+fn push_bounded_evidence(
+    evidence: &mut Vec<EvidenceV2>,
+    budget: &mut EvidenceBudget,
+    mut record: EvidenceV2,
+) {
+    if evidence.len() >= MAX_EVIDENCE_PER_FINDING {
+        budget.truncated = true;
+        return;
+    }
+    budget.truncated |= record.truncated;
+    if record
+        .location
+        .as_ref()
+        .is_some_and(|location| location.path.len() > MAX_EVIDENCE_PATH_BYTES)
+    {
+        record.location = None;
+        record.truncated = true;
+        budget.truncated = true;
+    }
+    if let Some(location) = record.location.as_mut()
+        && let Some(hunk) = location.hunk.take()
+    {
+        let bounded = truncate_utf8(&hunk, MAX_EVIDENCE_HUNK_BYTES);
+        record.truncated |= bounded.len() < hunk.len();
+        budget.truncated |= record.truncated;
+        location.hunk = Some(bounded);
+    }
+    if let Some(excerpt) = record.excerpt.take() {
+        let per_record_limit = MAX_EVIDENCE_EXCERPT_BYTES
+            .min(MAX_REPORT_EVIDENCE_EXCERPT_BYTES.saturating_sub(budget.excerpt_bytes));
+        let bounded = truncate_utf8(&excerpt, per_record_limit);
+        record.truncated |= bounded.len() < excerpt.len();
+        budget.truncated |= record.truncated;
+        budget.excerpt_bytes = budget.excerpt_bytes.saturating_add(bounded.len());
+        record.excerpt = Some(bounded);
+    }
+    evidence.push(record);
+}
+
+fn truncate_utf8(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
+        return value.to_owned();
+    }
+    let mut boundary = max_bytes.min(value.len());
+    while !value.is_char_boundary(boundary) {
+        boundary -= 1;
+    }
+    value[..boundary].to_owned()
+}
+
+fn bounded_location(path: &str, side: Option<DiffSide>) -> Option<EvidenceLocation> {
+    (path.len() <= MAX_EVIDENCE_PATH_BYTES).then(|| EvidenceLocation {
+        path: path.to_owned(),
+        side,
+        line: None,
+        hunk: None,
+    })
+}
+
+fn is_rust_source_path(path: &str) -> bool {
+    path.ends_with(".rs") && !path.starts_with("tests/") && !path.contains("/tests/")
+}
+
+fn is_test_path(path: &str) -> bool {
+    path.starts_with("tests/")
+        || path.contains("/tests/")
+        || path.ends_with("_test.rs")
+        || path.ends_with("_tests.rs")
+}
+
+fn is_dependency_path(path: &str) -> bool {
+    matches!(
+        path,
+        "Cargo.toml"
+            | "Cargo.lock"
+            | "package.json"
+            | "package-lock.json"
+            | "pnpm-lock.yaml"
+            | "yarn.lock"
+            | "requirements.txt"
+            | "pyproject.toml"
+            | "poetry.lock"
+            | "Pipfile"
+            | "Pipfile.lock"
+            | "go.mod"
+            | "go.sum"
+            | "Gemfile"
+            | "Gemfile.lock"
+    ) || path.ends_with(".csproj")
+        || path.ends_with(".sln")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn schema_v2_metadata() -> (
+        ToolMetadata,
+        RuleSetMetadata,
+        PullRequestMetadata,
+        PolicyMetadata,
+    ) {
+        (
+            ToolMetadata {
+                name: "syntra-guardian".to_owned(),
+                package_version: "0.1.0".to_owned(),
+                build_revision: None,
+            },
+            RuleSetMetadata {
+                id: "guardian-default".to_owned(),
+                version: 1,
+                rules: [
+                    "GDN-META-001",
+                    "GDN-DIFF-001",
+                    "GDN-WORKFLOW-001",
+                    "GDN-DEPENDENCY-001",
+                    "GDN-TEST-001",
+                    "GDN-API-001",
+                ]
+                .into_iter()
+                .map(|rule_id| RuleVersion {
+                    rule_id: rule_id.to_owned(),
+                    version: 1,
+                })
+                .collect(),
+            },
+            PullRequestMetadata {
+                repository: "example/project".to_owned(),
+                number: 7,
+                url: "https://github.com/example/project/pull/7".to_owned(),
+                title: "Fixture".to_owned(),
+                state: "open".to_owned(),
+                draft: false,
+            },
+            PolicyMetadata {
+                source: PolicySourceKind::CompiledIn,
+                revision: None,
+                content_hash: None,
+                verified: false,
+            },
+        )
+    }
+
+    #[test]
+    fn production_schema_v2_builder_populates_stable_structured_workflow_evidence() {
+        let input = snapshot(vec![changed_file(
+            ".github/workflows/ci.yml",
+            Some("@@ -1 +1,2 @@\n+permissions: write-all\n+name: CI"),
+        )]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
+            .unwrap();
+        assert!(finding.finding_id.starts_with("sgf1:"));
+        assert!(finding.evidence.iter().any(|item| {
+            item.kind == EvidenceKind::AddedLineMatch
+                && item.location.as_ref().is_some_and(|location| {
+                    location.path == ".github/workflows/ci.yml"
+                        && location.side == Some(DiffSide::New)
+                        && location.line.is_none()
+                })
+                && item.excerpt.as_deref() == Some("+permissions: write-all")
+                && item.input_hash.is_some()
+        }));
+        assert!(report.report_complete);
+    }
+
+    #[test]
+    fn production_schema_v2_api_check_is_not_evaluated_when_rust_patch_is_missing() {
+        let input = snapshot(vec![changed_file("src/lib.rs", None)]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let api_check = report
+            .checks
+            .iter()
+            .find(|check| check.rule_id == "GDN-API-001")
+            .unwrap();
+        assert_eq!(api_check.status, CheckStatusV2::NotEvaluated);
+        assert!(!report.report_complete);
+        assert!(
+            report
+                .limitations
+                .iter()
+                .any(|item| item.to_ascii_lowercase().contains("public rust api"))
+        );
+    }
+
+    #[test]
+    fn production_schema_v2_evidence_record_limit_is_visible() {
+        let patch = (0..=MAX_EVIDENCE_PER_FINDING)
+            .map(|index| format!("+permissions: write-{index}\n"))
+            .collect::<String>();
+        let input = snapshot(vec![changed_file(".github/workflows/ci.yml", Some(&patch))]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
+            .unwrap();
+        assert_eq!(finding.evidence.len(), MAX_EVIDENCE_PER_FINDING);
+        assert!(finding.evidence.iter().all(|item| !item.truncated));
+        assert!(!report.report_complete);
+        assert!(
+            report
+                .limitations
+                .iter()
+                .any(|item| item.contains("truncated"))
+        );
+    }
+
+    #[test]
+    fn evidence_excerpt_limit_sets_record_truncation_flag() {
+        let mut evidence = Vec::new();
+        let mut budget = EvidenceBudget::default();
+        push_bounded_evidence(
+            &mut evidence,
+            &mut budget,
+            EvidenceV2 {
+                kind: EvidenceKind::AddedLineMatch,
+                location: Some(EvidenceLocation {
+                    path: "src/lib.rs".to_owned(),
+                    side: Some(DiffSide::New),
+                    line: None,
+                    hunk: None,
+                }),
+                excerpt: Some("x".repeat(MAX_EVIDENCE_EXCERPT_BYTES + 1)),
+                input_hash: None,
+                truncated: false,
+            },
+        );
+        assert_eq!(evidence.len(), 1);
+        assert_eq!(
+            evidence[0].excerpt.as_ref().unwrap().len(),
+            MAX_EVIDENCE_EXCERPT_BYTES
+        );
+        assert!(evidence[0].truncated);
+        assert!(budget.truncated);
+    }
+
+    #[test]
+    fn oversized_evidence_path_is_omitted_and_disclosed() {
+        let path = format!("src/{}.rs", "x".repeat(MAX_EVIDENCE_PATH_BYTES));
+        let mut evidence = Vec::new();
+        let mut budget = EvidenceBudget::default();
+        push_bounded_evidence(
+            &mut evidence,
+            &mut budget,
+            EvidenceV2 {
+                kind: EvidenceKind::FileChange,
+                location: bounded_location(&path, None),
+                excerpt: None,
+                input_hash: None,
+                truncated: path.len() > MAX_EVIDENCE_PATH_BYTES,
+            },
+        );
+        assert_eq!(evidence.len(), 1);
+        assert!(evidence[0].location.is_none());
+        assert!(evidence[0].truncated);
+        assert!(budget.truncated);
+    }
+
+    #[test]
+    fn hunk_representation_is_bounded_when_supplied() {
+        let mut evidence = Vec::new();
+        let mut budget = EvidenceBudget::default();
+        push_bounded_evidence(
+            &mut evidence,
+            &mut budget,
+            EvidenceV2 {
+                kind: EvidenceKind::AddedLineMatch,
+                location: Some(EvidenceLocation {
+                    path: "src/lib.rs".to_owned(),
+                    side: Some(DiffSide::New),
+                    line: None,
+                    hunk: Some("h".repeat(MAX_EVIDENCE_HUNK_BYTES + 1)),
+                }),
+                excerpt: None,
+                input_hash: None,
+                truncated: false,
+            },
+        );
+        let hunk = evidence[0]
+            .location
+            .as_ref()
+            .unwrap()
+            .hunk
+            .as_ref()
+            .unwrap();
+        assert_eq!(hunk.len(), MAX_EVIDENCE_HUNK_BYTES);
+        assert!(evidence[0].truncated);
+        assert!(budget.truncated);
+    }
+
+    #[test]
+    fn utf8_excerpt_truncation_preserves_valid_boundaries() {
+        let value = "é".repeat(MAX_EVIDENCE_EXCERPT_BYTES);
+        let truncated = truncate_utf8(&value, MAX_EVIDENCE_EXCERPT_BYTES - 1);
+        assert!(truncated.len() < MAX_EVIDENCE_EXCERPT_BYTES);
+        assert!(std::str::from_utf8(truncated.as_bytes()).is_ok());
+        assert!(value.starts_with(truncated.as_str()));
+    }
+
+    fn identity(rule_id: &str, rule_version: u32, finding_key: &str) -> FindingIdentityInput {
+        FindingIdentityInput {
+            rule_id: rule_id.to_owned(),
+            rule_version,
+            finding_key: finding_key.to_owned(),
+        }
+    }
+
+    fn identity_finding(input: &FindingIdentityInput, title: &str) -> FindingV2 {
+        FindingV2 {
+            finding_id: finding_id(input).unwrap(),
+            rule_id: input.rule_id.clone(),
+            rule_version: input.rule_version,
+            severity: FindingSeverityV2::Warning,
+            classification: FindingClassification::LexicalHeuristic,
+            confidence: FindingConfidence::Moderate,
+            title: title.to_owned(),
+            detail: "Detail".to_owned(),
+            evidence: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn finding_identity_is_deterministic_and_has_full_versioned_digest() {
+        let input = identity("GDN-WORKFLOW-001", 1, "workflow-review");
+        let first = finding_id(&input).unwrap();
+        let second = finding_id(&input).unwrap();
+        assert_eq!(first, second);
+        assert!(first.starts_with("sgf1:"));
+        assert_eq!(first.len(), 69);
+        assert!(
+            first[5..]
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        );
+    }
+
+    #[test]
+    fn finding_identity_separates_rule_version_and_finding_key() {
+        let base = finding_id(&identity("GDN-TEST-001", 1, "rust-source")).unwrap();
+        assert_ne!(
+            base,
+            finding_id(&identity("GDN-API-001", 1, "rust-source")).unwrap()
+        );
+        assert_ne!(
+            base,
+            finding_id(&identity("GDN-TEST-001", 2, "rust-source")).unwrap()
+        );
+        assert_ne!(
+            base,
+            finding_id(&identity("GDN-TEST-001", 1, "other-key")).unwrap()
+        );
+    }
+
+    #[test]
+    fn finding_identity_encoding_is_unambiguous_and_supports_unicode() {
+        let first = finding_id(&identity("ab", 1, "c")).unwrap();
+        let second = finding_id(&identity("a", 1, "bc")).unwrap();
+        let unicode = finding_id(&identity("GDN-测试-001", 1, "修复-候选")).unwrap();
+        assert_ne!(first, second);
+        assert!(unicode.starts_with("sgf1:"));
+    }
+
+    #[test]
+    fn finding_identity_rejects_empty_and_oversized_fields() {
+        assert_eq!(
+            finding_id(&identity("", 1, "key")),
+            Err(FindingIdentityError::EmptyRuleId)
+        );
+        assert_eq!(
+            finding_id(&identity("RULE", 1, "")),
+            Err(FindingIdentityError::EmptyFindingKey)
+        );
+        assert_eq!(
+            finding_id(&identity(
+                &"x".repeat(MAX_FINDING_IDENTITY_FIELD_BYTES + 1),
+                1,
+                "key"
+            )),
+            Err(FindingIdentityError::IdentityFieldTooLong)
+        );
+    }
+
+    #[test]
+    fn finding_identity_does_not_depend_on_presentation_fields() {
+        let input = identity("GDN-WORKFLOW-001", 1, "workflow-review");
+        let first = identity_finding(&input, "Original title");
+        let mut revised = first.clone();
+        revised.title = "Reworded title".to_owned();
+        revised.detail = "Different detail".to_owned();
+        revised.severity = FindingSeverityV2::Error;
+        revised.confidence = FindingConfidence::High;
+        revised.evidence.push(EvidenceV2 {
+            kind: EvidenceKind::AddedLineMatch,
+            location: None,
+            excerpt: Some("different excerpt".to_owned()),
+            input_hash: None,
+            truncated: false,
+        });
+        assert_eq!(first.finding_id, revised.finding_id);
+    }
+
+    #[test]
+    fn duplicate_finding_ids_are_rejected() {
+        let input = identity("GDN-TEST-001", 1, "rust-source-without-obvious-test");
+        let finding = identity_finding(&input, "A finding");
+        assert_eq!(
+            validate_finding_identities(&[(input.clone(), finding.clone()), (input, finding)]),
+            Err(FindingIdentityError::DuplicateFindingId)
+        );
+    }
+
+    #[test]
+    fn conflicting_findings_with_same_identity_are_rejected() {
+        let input = identity("GDN-TEST-001", 1, "rust-source-without-obvious-test");
+        let first = identity_finding(&input, "First wording");
+        let second = identity_finding(&input, "Second wording");
+        assert_eq!(
+            validate_finding_identities(&[(input.clone(), first), (input, second)]),
+            Err(FindingIdentityError::ConflictingFindingId)
+        );
+    }
 
     #[test]
     fn status_serialization_is_explicit_and_snake_case() {
