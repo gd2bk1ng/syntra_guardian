@@ -115,7 +115,7 @@ Classification describes the method actually used; it does not imply correctness
 - `semantic`
 - `coverage`
 
-Current workflow, test-path, and API findings are lexical heuristics. The workflow heuristic examines added lines and relevant diff context to recognize multiline permission mappings, but it is not a YAML parser and cannot establish effective permissions or exploitability; matched patterns are warnings, not confirmed security errors. Dependency findings are based on changed path metadata. Confidence values (`low`, `moderate`, `high`) are qualitative and are not calibrated probabilities.
+Current workflow, test-path, and API findings are lexical heuristics. The workflow heuristic examines added lines and relevant diff context to recognize multiline permission mappings and `pull_request_target` declarations within the workflow `on:` mapping. It ignores occurrences outside that mapping, but is not a YAML parser and cannot establish effective permissions or exploitability; matched patterns are warnings, not confirmed security errors. Dependency findings are based on changed path metadata. Confidence values (`low`, `moderate`, `high`) are qualitative and are not calibrated probabilities.
 
 ## Provenance
 
