@@ -17,6 +17,43 @@ pub enum InputCollectionStopReason {
     PatchByteLimitReached,
 }
 
+/// Tracks the combined patch-byte budget while retaining only accepted files.
+#[derive(Debug, Default)]
+pub struct PatchByteBudget {
+    retained_bytes: usize,
+    stop_reason: Option<InputCollectionStopReason>,
+}
+
+impl PatchByteBudget {
+    /// Accept a patch when it fits. Missing patches consume no byte budget.
+    pub fn try_include(&mut self, patch: Option<&str>) -> bool {
+        if self.stop_reason.is_some() {
+            return false;
+        }
+        let Some(patch) = patch else {
+            return true;
+        };
+        let Some(next_total) = self.retained_bytes.checked_add(patch.len()) else {
+            self.stop_reason = Some(InputCollectionStopReason::PatchByteLimitReached);
+            return false;
+        };
+        if next_total > MAX_PATCH_BYTES {
+            self.stop_reason = Some(InputCollectionStopReason::PatchByteLimitReached);
+            return false;
+        }
+        self.retained_bytes = next_total;
+        true
+    }
+
+    pub fn retained_bytes(&self) -> usize {
+        self.retained_bytes
+    }
+
+    pub fn stop_reason(&self) -> Option<InputCollectionStopReason> {
+        self.stop_reason
+    }
+}
+
 /// Metadata and bounded file changes fetched from GitHub's read-only API.
 #[derive(Debug, Clone, Deserialize)]
 pub struct PullRequestSnapshot {
@@ -388,4 +425,34 @@ fn is_dependency_file(path: &str) -> bool {
             | "Gemfile.lock"
     ) || path.ends_with(".csproj")
         || path.ends_with(".sln")
+}
+
+
+#[cfg(test)]
+mod input_collection_tests {
+    use super::*;
+
+    #[test]
+    fn patch_budget_accepts_exact_limit_and_rejects_next_byte() {
+        let mut budget = PatchByteBudget::default();
+        let exact_limit = "x".repeat(MAX_PATCH_BYTES);
+        assert!(budget.try_include(Some(&exact_limit)));
+        assert_eq!(budget.retained_bytes(), MAX_PATCH_BYTES);
+        assert!(!budget.try_include(Some("x")));
+        assert_eq!(budget.retained_bytes(), MAX_PATCH_BYTES);
+        assert_eq!(
+            budget.stop_reason(),
+            Some(InputCollectionStopReason::PatchByteLimitReached)
+        );
+        assert!(!budget.try_include(None));
+    }
+
+    #[test]
+    fn missing_patch_does_not_consume_patch_byte_budget() {
+        let mut budget = PatchByteBudget::default();
+        assert!(budget.try_include(None));
+        assert!(budget.try_include(Some("abc")));
+        assert_eq!(budget.retained_bytes(), 3);
+        assert_eq!(budget.stop_reason(), None);
+    }
 }
