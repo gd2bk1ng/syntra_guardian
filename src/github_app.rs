@@ -57,12 +57,6 @@ pub(crate) fn installation_token_for_repository(
         return Ok(None);
     };
 
-    // Zeroize the application-owned PEM buffer when it leaves scope.
-    let private_key = read_private_key(&config.private_key_path)?;
-    let signing_key = EncodingKey::from_rsa_pem(private_key.as_slice())
-        .map_err(|_| "GitHub App private key is not a valid RSA PEM key".to_owned())?;
-    drop(private_key);
-
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "system clock is before the Unix epoch".to_owned())?
@@ -74,19 +68,23 @@ pub(crate) fn installation_token_for_repository(
             .checked_add(8 * 60)
             .ok_or_else(|| "system clock overflow while creating JWT".to_owned())?,
     };
-    let mut header = Header::new(Algorithm::RS256);
-    header.typ = Some("JWT".to_owned());
+
+    // Scope the application-owned PEM and the library's parsed key to signing.
+    // jsonwebtoken does not promise zeroization of its internal key representation.
+    let jwt = {
+        let private_key = read_private_key(&config.private_key_path)?;
+        let signing_key = EncodingKey::from_rsa_pem(private_key.as_slice())
+            .map_err(|_| "GitHub App private key is not a valid RSA PEM key".to_owned())?;
+        let mut header = Header::new(Algorithm::RS256);
+        header.typ = Some("JWT".to_owned());
+        Zeroizing::new(
+            encode(&header, &claims, &signing_key)
+                .map_err(|_| "could not sign GitHub App authentication JWT".to_owned())?,
+        )
+    };
 
     // The JWT is a short-lived credential; clear its application-owned
     // buffer after the installation-token exchange completes.
-    let jwt = Zeroizing::new(
-        encode(&header, &claims, &signing_key)
-            .map_err(|_| "could not sign GitHub App authentication JWT".to_owned())?,
-    );
-    // jsonwebtoken does not expose a zeroizing EncodingKey wrapper. Drop its
-    // parsed key representation immediately after signing to limit its lifetime.
-    drop(signing_key);
-
     request_installation_token(&config, repository, &jwt).map(Some)
 }
 
@@ -279,9 +277,8 @@ fn request_installation_token(
 
     let token_response: InstallationTokenResponse = serde_json::from_slice(&response_body)
         .map_err(|_| "GitHub returned an invalid installation-token response".to_owned())?;
-    if token_response.token.trim().is_empty()
-        || token_response.token.trim() != token_response.token
-    {
+    let token = Zeroizing::new(token_response.token);
+    if token.trim().is_empty() || token.trim() != token.as_str() {
         return Err("GitHub returned an incomplete installation-token response".to_owned());
     }
     validate_token_expiry(&token_response.expires_at, OffsetDateTime::now_utc())?;
@@ -306,7 +303,7 @@ fn request_installation_token(
         return Err("GitHub installation token is missing required read permissions".to_owned());
     }
 
-    Ok(token_response.token)
+    Ok(token.to_string())
 }
 
 #[cfg(test)]
@@ -315,7 +312,7 @@ mod tests {
     use std::{
         fs::{self, OpenOptions},
         io::Write,
-        path::PathBuf,
+        path::{Path, PathBuf},
         sync::atomic::{AtomicU64, Ordering},
     };
     use time::{format_description::well_known::Rfc3339, OffsetDateTime};
@@ -330,7 +327,7 @@ mod tests {
         ))
     }
 
-    fn write_private_key_fixture(path: &PathBuf, bytes: &[u8], mode: u32) {
+    fn write_private_key_fixture(path: &Path, bytes: &[u8], mode: u32) {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -431,11 +428,8 @@ mod tests {
         fs::remove_file(empty).unwrap();
 
         let oversized = temporary_path("oversized-key");
-        write_private_key_fixture(
-            &oversized,
-            &vec![b'x'; MAX_PRIVATE_KEY_BYTES as usize + 1],
-            0o600,
-        );
+        let oversized_contents = vec![b'x'; MAX_PRIVATE_KEY_BYTES as usize + 1];
+        write_private_key_fixture(&oversized, &oversized_contents, 0o600);
         assert!(read_private_key(&oversized).is_err());
         fs::remove_file(oversized).unwrap();
     }
