@@ -1,0 +1,254 @@
+# G3 — Deterministic Review Intelligence: Implementation Plan
+
+**Status:** Proposed implementation plan — maintainer review required  
+**Baseline:** `main` at the time this branch was created  
+**Scope:** G3.0–G3.4 only  
+**Implementation state:** Planning only. No application source code, runtime behavior, permissions, or dependencies are changed by this document.
+
+## 1. Purpose
+
+G3 makes Guardian's deterministic review output more reliable, explainable, reproducible, and measurable before optional AI assistance or automated repair is considered.
+
+The governing rule is:
+
+> A check may report only what its available, validated evidence supports. Missing or ambiguous evidence must never be converted into a clean result.
+
+G3 preserves the existing small Rust architecture and read-only review boundary. It does not introduce a heavyweight framework, paid service, hosted dependency, or new execution authority.
+
+## 2. Baseline and constraints
+
+The plan builds on the existing read-only pull-request inspector and its bounded GitHub input handling. Existing checks include metadata validation, diff completeness, workflow permission heuristics, dependency-change detection, test-path heuristics, and potential public Rust API detection.
+
+The initial audit identified design risks that must be converted into regression tests before or alongside changes:
+
+- A public-API check may appear clean when a relevant Rust patch is unavailable.
+- The presence of any changed test path must not be represented as proof that changed source is adequately tested.
+- Workflow permission detection is lexical and must disclose its limitations, including unsupported YAML layouts.
+- Evidence represented only as free-form strings is difficult to locate, deduplicate, and compare.
+- A schema version alone does not identify the exact rule implementation or inputs that produced a report.
+- There is not yet a representative, labeled evaluation corpus or measured quality baseline.
+
+These are audit observations and risks, not claims that a particular production report is already a confirmed false positive or false negative. G3 must establish reproducible fixtures before making quality claims.
+
+Constraints:
+
+- Keep inspection read-only; do not execute PR-controlled code.
+- Keep policy provenance distinct from evidence that a policy source is trusted.
+- Compiled-in rules must not be described as policy loaded from a verified PR base.
+- Preserve bounded input, pagination, patch, memory, and output behavior.
+- Prefer existing dependencies and standard-library solutions; justify any dependency by concrete value and measured cost.
+- Remain useful without paid APIs or hosted infrastructure, including on constrained 8 GB systems.
+- Preserve the existing G0/G1/G2 trust boundaries and tests.
+- Do not change `main` directly. Work in small reviewed pull requests.
+
+## 3. Delivery sequence
+
+### G3.0 — Freeze baseline and define contracts
+
+**Goal:** Make current behavior measurable before changing it.
+
+Tasks:
+
+1. Record the exact starting commit, current test inventory, current report examples, and existing limits.
+2. Add or finalize a rule inventory. For each rule record its stable ID, initial rule version, method/classification, required inputs, scope, known limitations, and missing-input behavior.
+3. Define the report-v2 contract and compatibility policy before changing serialized output.
+4. Convert the audit risks into focused regression fixtures, especially missing Rust patches, unrelated test changes, and multiline workflow permission declarations.
+5. Capture a deterministic baseline from the existing fixtures. Do not describe it as a quality benchmark until expected outcomes have been independently labeled.
+
+**Exit criteria:**
+
+- Baseline and rule inventory are documented.
+- Each rule has explicit required-input and insufficient-evidence behavior.
+- Schema versioning and migration policy are approved.
+- Regression cases reproduce the identified risks.
+- No production rule behavior has been silently reinterpreted.
+
+### G3.1 — Versioned evidence and report contract
+
+**Goal:** Reports explain which tool, rules, policy source, and inputs produced each result.
+
+Tasks:
+
+1. Introduce an explicit report schema version without silently changing v1 semantics.
+2. Add tool identity/version and rule-set identity/version metadata where available. Unknown build revision must be represented as unavailable, never fabricated.
+3. Record PR identity and base/head commit identifiers, input coverage, completeness, and content hashes for the precisely defined input representation.
+4. Define canonical hash inputs. Hashing must use documented bytes or a deterministic canonical serialization; do not hash ambiguous display strings.
+5. Represent policy source explicitly (initially compiled-in). A future trusted-base or externally verified source must include verifiable source revision/hash metadata and cannot be asserted until the loader proves it.
+6. Give findings stable IDs derived from documented stable inputs. Keep finding identity separate from display text and line numbers that may shift.
+7. Add structured evidence: path, diff side, line/hunk location when genuinely available, evidence kind, bounded excerpt or matched value, and input-hash reference.
+8. Represent unavailable locations as unavailable/null. Never invent line numbers or infer a precise location from incomplete patches.
+9. Define finding classification (for example metadata, lexical heuristic, syntax-aware, semantic, or coverage) and confidence as a conservative qualitative assessment, not a calibrated probability.
+10. Define explicit check outcomes:
+    - `passed`: evaluated with sufficient required evidence and no finding.
+    - `findings`: evaluated and one or more findings were produced.
+    - `not_evaluated`: required evidence was unavailable or insufficient.
+    - `error`: the rule could not complete reliably.
+11. Keep input completeness, per-rule evaluability, and overall report completeness distinct. A report may contain useful findings and still be incomplete.
+12. Bound evidence excerpts, finding counts, and serialized report size.
+
+**Schema compatibility policy:**
+
+- Do not silently reinterpret or mutate v1 fields while continuing to label output as v1.
+- Before implementation, decide and document whether the CLI offers an explicit v1 compatibility mode or makes a clearly declared v2 breaking-output transition.
+- If v1 compatibility is retained, test it against frozen v1 fixtures and keep its semantics unchanged.
+- If v2 becomes the default without a compatibility mode, document the breaking change, migration mapping, and consumer-visible release note.
+- Never emit a mixed or ambiguous payload that claims v1 while carrying v2 semantics.
+
+**Exit criteria:**
+
+- Schema contract and compatibility behavior are tested.
+- Equivalent inputs and tool/rule versions produce equivalent normalized reports.
+- Every finding has stable rule identity and bounded evidence or a clear reason why precise evidence is unavailable.
+- Incomplete inputs cannot produce a false complete/clean report.
+
+### G3.2 — Deterministic rule correctness
+
+**Goal:** Make each existing rule conservative about what it claims.
+
+Work rule by rule. Avoid broad rewrites; retain the rule's stable ID and increment its rule version whenever behavior or interpretation changes materially.
+
+- **GDN-META-001:** Validate metadata shape. A valid-looking SHA is not proof that the commit exists, is reachable, or is trusted.
+- **GDN-DIFF-001:** Distinguish an empty diff from an unavailable patch. Track pagination, file-list, patch, and size-limit coverage. Explain exactly why input is incomplete.
+- **GDN-WORKFLOW-001:** Treat lexical workflow permission detection as a heuristic. Add multiline and formatting fixtures. Do not claim complete YAML interpretation unless a real parser is deliberately introduced and justified. Avoid unsupported high-severity conclusions from ambiguous text.
+- **GDN-DEPENDENCY-001:** Identify supported manifest and lockfile paths. Distinguish manifest changes from lockfile-only changes where practical. Do not imply vulnerability, license, or supply-chain analysis that has not been performed.
+- **GDN-TEST-001:** Report changed test-path presence only as a path-based signal. An unrelated test change must not establish coverage for changed source, and the rule must not claim regression adequacy.
+- **GDN-API-001:** Evaluate only when the relevant Rust patch coverage is sufficient. Missing relevant patches must produce `not_evaluated`, not `passed`. Report potential declarations with exact evidence when available; do not claim semantic compatibility analysis.
+
+Every rule must specify:
+- Required inputs and the exact scope examined.
+- Behavior for missing, truncated, malformed, or over-limit inputs.
+- Classification and confidence rationale.
+- Evidence and location requirements.
+- Known blind spots and explicit non-claims.
+- Stable rule version and regression fixtures.
+
+**Exit criteria:**
+
+- All rule-specific regression tests pass.
+- No rule reports `passed` when its required evidence is missing.
+- Heuristic output is visibly distinguished from syntax-aware or semantic analysis.
+- Existing trust-boundary behavior remains unchanged.
+
+### G3.3 — Evaluation corpus and measurements
+
+**Goal:** Establish a reproducible basis for quality and resource claims.
+
+Start with small synthetic fixtures. Each fixture must include an ID, scenario, input files/metadata/patches, expected completeness, expected check outcomes/findings, expected evidence, and documented limitations.
+
+Minimum scenario coverage:
+
+1. Documentation-only change.
+2. Source change with a relevant test change.
+3. Source change with an unrelated test change.
+4. Source change with no test-path change.
+5. Workflow permission escalation in a simple layout.
+6. Workflow permission declaration across multiple YAML lines.
+7. Harmless workflow formatting/comment changes.
+8. Dependency manifest change.
+9. Lockfile-only dependency change.
+10. Potential public API addition.
+11. Public-looking text inside comments or strings.
+12. Binary/generated file with no patch.
+13. Missing patch for a relevant Rust file.
+14. Truncated file pagination.
+15. Patch or response size-limit reached.
+16. Malformed commit metadata.
+17. Mixed source, workflow, dependency, and documentation changes.
+18. Adversarial filenames, malformed diff structure, duplicate evidence, and bounded-output cases.
+
+Measure:
+- Fixture-level true/false positives and true/false negatives where labels support those terms.
+- Precision/recall only when the corpus and ground truth are sufficient to make those metrics meaningful.
+- Incomplete-input handling and rule-level evaluability.
+- Runtime, peak memory, and report size for documented workloads.
+- Regression stability across rule/schema versions.
+
+Record hardware, OS, Rust/tool versions, input sizes, workload, cache conditions, raw results, and methodology. Benchmark the constrained 8 GB machine. Do not extrapolate from synthetic fixtures to production accuracy without real-world evaluation.
+
+**Exit criteria:**
+
+- Corpus is version-controlled and reproducible.
+- Expected outcomes have explicit rationale.
+- Regression results are stable and explainable.
+- Resource measurements include methodology and raw observations.
+- Quality claims are limited to what the corpus actually establishes.
+
+### G3.4 — Documentation, review, and release gate
+
+**Goal:** Deliver a coherent, reviewed G3 slice without overstating completion.
+
+Tasks:
+
+1. Update README current-state wording to distinguish merged implementation, verified tests, and outstanding evaluation/operational work.
+2. Update architecture and policy documentation to match the actual schema and trust behavior.
+3. Update the roadmap only for work demonstrably completed; keep trusted-base policy loading, App installation/live authentication, lifecycle/deduplication, caching, and later milestones explicitly separate if unfinished.
+4. Document schema migration and compatibility behavior.
+5. Publish known limitations and evaluation methodology.
+6. Review the complete diff for trust-boundary changes, dependency changes, accidental write/execution paths, and claims unsupported by tests.
+7. Run required local checks and exact PR-head CI; verify post-merge CI before calling the work merged/verified.
+
+**Exit criteria:**
+
+- Documentation matches implementation and test evidence.
+- No unsupported security, semantic-analysis, compliance, or accuracy claims.
+- Required local checks and hosted PR CI pass.
+- Maintainer explicitly approves the implementation PR before merge.
+
+## 4. Required verification gates
+
+Run the repository's established checks with the constrained-device job limit:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo check --all-targets --locked
+CARGO_BUILD_JOBS=2 cargo test --all-targets --locked
+CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings
+git diff --check
+```
+
+Formatting must follow the repository's file-scoped workflow. Do not use broad formatting commands that rewrite unrelated files. For a module declaration file, preserve the established `skip_children=true` behavior.
+
+Also require:
+
+- Existing trust-boundary and authentication tests remain green.
+- New schema, completeness, rule, corpus, determinism, and adversarial tests pass.
+- No test relies on PR-controlled code execution in the inspector.
+- Exact PR-head hosted CI succeeds.
+- Post-merge `main` CI succeeds before marking the slice verified.
+
+A successful command is evidence only for the check it actually ran. It is not proof of overall security or correctness.
+
+## 5. Explicitly out of scope
+
+This plan does not authorize or implement:
+
+- GitHub App private-key generation, App installation, or live authentication.
+- Trusted-base policy loading or claims that compiled-in rules are verified repository policy.
+- GitHub comments, reviews, approvals, merges, pushes, or permission changes.
+- AI context packing or model calls (G4).
+- Automated repair or file modification (G5).
+- PR-code execution, sandboxing, or a coding agent (G6).
+- Persistent cross-repository memory/agent behavior (G7).
+- Caching, finding lifecycle, suppressions, or broad change-impact analysis unless separately scoped and approved after the core G3 evidence contract is stable.
+
+These remain separate design and approval gates. G3 must not quietly expand into them.
+
+## 6. Risks and controls
+
+| Risk | Control |
+|---|---|
+| Report consumers silently misread changed fields | Explicit schema version, frozen v1 semantics or documented breaking migration |
+| Missing patches appear clean | Per-rule required-input contracts and `not_evaluated` outcomes |
+| Heuristics sound more authoritative than they are | Classification, confidence rationale, limitations, conservative wording |
+| Unstable finding identity causes noisy comparisons | Documented stable ID inputs and determinism fixtures |
+| Hashes cannot be reproduced | Precisely define canonical bytes/serialization |
+| Corpus metrics are mistaken for production accuracy | Publish corpus scope, labels, sample limitations, and methodology |
+| Resource costs grow on small devices | Bounded input/output and measured RSS/runtime |
+| G3 expands into unsafe automation | Keep write, execution, policy loading, AI, and repair outside this approval |
+
+## 7. Approval gates and handoff
+
+This document is a proposed implementation plan. Review and approval of this plan are required before implementation begins.
+
+After plan approval, implementation should proceed as separate, reviewable slices, beginning with G3.0 contract/baseline work. Each slice must have its own diff review, tests, CI evidence, and explicit maintainer approval before merge.
+
+**Current status:** G3 design specification approved by the maintainer; this implementation plan is awaiting review. No G3 application source changes have been made.
