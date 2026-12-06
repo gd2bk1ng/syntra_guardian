@@ -88,7 +88,7 @@ The reports also recorded valid-looking base/head SHA metadata and successful pa
 - They do not measure precision, recall, false-positive rate, false-negative rate, review fatigue, time saved, or security effectiveness.
 - Three selected public PRs do not represent the distribution or difficulty of real pull requests.
 - They do not test authenticated private-repository access, GitHub App installation behavior, write paths, or policy loading.
-- They do not establish behavior for incomplete file listings, missing/truncated patches, API changes, malformed responses, rate limits, network failures, or other error paths.
+- These live PR observations do not establish behavior for incomplete file listings, missing/truncated patches, API changes, or error paths. Separately, deterministic localhost HTTP-adapter tests cover successful JSON/header handling, HTTP 403/429 status handling without response-body disclosure, malformed JSON, redirects, and the 4 MiB response bound. They do not establish GitHub-specific rate-limit recovery (including `Retry-After`/reset handling), real network failure behavior, timeout behavior, or partial retrieval through the live API.
 - They do not test every rule or prove that a `passed` result is correct outside the exact evidence available in each report.
 
 Keep these cases separate from the 18 synthetic fixtures. Do not add them to synthetic fixture counts or use them to calculate quality metrics.
@@ -109,8 +109,8 @@ The current evidence supports closing neither production-quality evaluation nor 
 
 1. **Independent real-world labels:** Collect a broader, privacy-conscious set of real PR examples with maintainer judgments about finding correctness, missed issues, usefulness, and dismissals before considering quality metrics.
 2. **API-change profile:** Exercise public API additions and relevant negative cases against real or carefully reviewed examples. The synthetic corpus includes public-looking Rust declaration and comment/string negative cases, but the three live CLI runs did not include a public-API change profile.
-3. **Incomplete-input and collector boundaries:** The synthetic corpus models incomplete listings and missing patches, and a focused unit test verifies that the patch-budget helper accepts exactly 2 MiB and rejects the next byte. The real CLI collection path has not yet been exercised end-to-end for pagination stops, missing-patch responses, or an API response that crosses the retained patch budget. G3E-015 remains a report-state fixture, not a collector integration test.
-4. **Error handling:** Exercise and document API/network errors, rate limits, malformed or unexpected responses, and partial retrieval. These cases are not established by the three successful live runs.
+3. **Incomplete-input and collector boundaries:** The synthetic corpus models incomplete listings and missing patches. Eight deterministic collector tests exercise pagination completion, the ten-page stop, missing patches, exact patch-budget boundaries, retention behavior, and page-fetch error propagation. These tests exercise the production collection helper with a stubbed page fetcher; they do not exercise the complete CLI against GitHub's live file-listing endpoint or prove behavior for every malformed API payload. G3E-015 remains a report-state fixture, not a live API integration test.
+4. **Error handling:** Local HTTP-adapter tests cover HTTP 403/429 responses, malformed JSON, redirects, oversized bodies, expected request headers, and successful parsing. The adapter rejects non-2xx responses and does not echo error response bodies. Still untested are connection failures, read/write/connect timeout behavior, GitHub rate-limit headers and reset/retry guidance, unexpected-but-valid JSON shapes, and end-to-end partial retrieval.
 5. **Broader operational behavior:** Long-running operation, concurrent reviews, full application memory, and private-repository/App-authenticated operation remain outside the evidence collected so far.
 
 Do not expand product scope to close these gaps. Prefer a small, bounded evaluation follow-up, and only collect additional real PR data with appropriate privacy and maintainer review.
@@ -128,7 +128,7 @@ Completed evidence:
 Not yet established:
 - Representative or independently labeled real-world quality data.
 - Meaningful production precision/recall or reviewer-impact metrics.
-- Live API-change, incomplete-input, and error-handling behavior.
+- A live API-change profile and end-to-end live collector behavior for incomplete inputs; connection/timeout behavior and GitHub rate-limit reset/retry handling remain unestablished.
 
 G3.3 should remain open until the maintainer and implementation review decide whether the remaining gaps require a narrowly scoped follow-up or are explicitly deferred with a reduced claim. Do not silently mark the evaluation gate complete.
 
