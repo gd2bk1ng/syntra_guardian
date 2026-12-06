@@ -442,6 +442,7 @@ pub const MAX_EVIDENCE_PER_FINDING: usize = 100;
 pub const MAX_EVIDENCE_EXCERPT_BYTES: usize = 512;
 pub const MAX_REPORT_EVIDENCE_EXCERPT_BYTES: usize = 256 * 1024;
 pub const MAX_EVIDENCE_PATH_BYTES: usize = 1024;
+pub const MAX_EVIDENCE_HUNK_BYTES: usize = 512;
 
 #[derive(Default)]
 struct EvidenceBudget {
@@ -513,6 +514,7 @@ impl ReviewReportV2 {
                 ReviewStatus::NotEvaluated => CheckStatusV2::NotEvaluated,
             };
             let mut reason = None;
+            let mut summary = check.summary.clone();
             // GDN-API-001 depends on Rust patch contents. A missing Rust patch
             // cannot be interpreted as evidence that no public API was added.
             if check.rule_id == "GDN-API-001"
@@ -522,6 +524,7 @@ impl ReviewReportV2 {
                 })
             {
                 status = CheckStatusV2::NotEvaluated;
+                summary = "Public Rust API detection was not evaluated because patch evidence is missing.".to_owned();
                 reason = Some(
                     "At least one changed Rust file has no patch; public API additions could not be fully evaluated."
                         .to_owned(),
@@ -533,7 +536,7 @@ impl ReviewReportV2 {
                 rule_id: check.rule_id.clone(),
                 rule_version: version,
                 status,
-                summary: check.summary.clone(),
+                summary,
                 reason,
             });
         }
@@ -754,6 +757,14 @@ fn push_bounded_evidence(
         record.location = None;
         record.truncated = true;
         budget.truncated = true;
+    }
+    if let Some(location) = record.location.as_mut() {
+        if let Some(hunk) = location.hunk.take() {
+            let bounded = truncate_utf8(&hunk, MAX_EVIDENCE_HUNK_BYTES);
+            record.truncated |= bounded.len() < hunk.len();
+            budget.truncated |= record.truncated;
+            location.hunk = Some(bounded);
+        }
     }
     if let Some(excerpt) = record.excerpt.take() {
         let per_record_limit = MAX_EVIDENCE_EXCERPT_BYTES.min(
