@@ -1,0 +1,420 @@
+{
+  "corpus_version": 1,
+  "description": "Synthetic G3 evaluation fixtures. Regression scenarios, not a representative production pull-request sample.",
+  "fixtures": [
+    {
+      "id": "G3E-001",
+      "scenario": "documentation-only change",
+      "files": [
+        {
+          "filename": "docs/guide.md",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": true,
+      "expected_findings": [],
+      "expected_checks": {
+        "GDN-WORKFLOW-001": "passed",
+        "GDN-DEPENDENCY-001": "passed",
+        "GDN-TEST-001": "passed",
+        "GDN-API-001": "passed"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation."
+    },
+    {
+      "id": "G3E-002",
+      "scenario": "Rust source and relevant-looking test path",
+      "files": [
+        {
+          "filename": "src/cache.rs",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        },
+        {
+          "filename": "tests/cache.rs",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": false,
+      "expected_findings": [
+        "GDN-TEST-001"
+      ],
+      "expected_checks": {
+        "GDN-TEST-001": "not_evaluated"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation.",
+      "expected_evidence_tokens": [
+        "src/cache.rs",
+        "tests/cache.rs"
+      ]
+    },
+    {
+      "id": "G3E-003",
+      "scenario": "Rust source and unrelated test path",
+      "files": [
+        {
+          "filename": "src/cache.rs",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        },
+        {
+          "filename": "tests/network.rs",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": false,
+      "expected_findings": [
+        "GDN-TEST-001"
+      ],
+      "expected_checks": {
+        "GDN-TEST-001": "not_evaluated"
+      },
+      "label_rationale": "Path-only evidence cannot prove the changed test relates to changed source.",
+      "expected_evidence_tokens": [
+        "src/cache.rs",
+        "tests/network.rs"
+      ]
+    },
+    {
+      "id": "G3E-004",
+      "scenario": "Rust source without test path",
+      "files": [
+        {
+          "filename": "src/runtime.rs",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": true,
+      "expected_findings": [
+        "GDN-TEST-001"
+      ],
+      "expected_checks": {
+        "GDN-TEST-001": "findings"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation.",
+      "expected_evidence_tokens": [
+        "src/runtime.rs"
+      ]
+    },
+    {
+      "id": "G3E-005",
+      "scenario": "workflow inline write-all escalation",
+      "files": [
+        {
+          "filename": ".github/workflows/ci.yml",
+          "patch": "@@ -1,2 +1,3 @@\n on: pull_request\n+permissions: write-all"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": true,
+      "expected_findings": [
+        "GDN-WORKFLOW-001"
+      ],
+      "expected_checks": {
+        "GDN-WORKFLOW-001": "findings"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation.",
+      "expected_evidence_tokens": [
+        "write-all"
+      ]
+    },
+    {
+      "id": "G3E-006",
+      "scenario": "workflow multiline write permission",
+      "files": [
+        {
+          "filename": ".github/workflows/ci.yml",
+          "patch": "@@ -1,2 +1,4 @@\n permissions:\n+  contents: write\n+  pull-requests: write\n name: CI"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": true,
+      "expected_findings": [
+        "GDN-WORKFLOW-001"
+      ],
+      "expected_checks": {
+        "GDN-WORKFLOW-001": "findings"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation.",
+      "expected_evidence_tokens": [
+        "contents: write",
+        "pull-requests: write"
+      ]
+    },
+    {
+      "id": "G3E-007",
+      "scenario": "harmless workflow comment change",
+      "files": [
+        {
+          "filename": ".github/workflows/ci.yml",
+          "patch": "@@ -1 +1,2 @@\n-name: CI\n+# routine workflow update\n+name: CI"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": true,
+      "expected_findings": [
+        "GDN-WORKFLOW-001"
+      ],
+      "expected_checks": {
+        "GDN-WORKFLOW-001": "findings"
+      },
+      "label_rationale": "The current rule flags any workflow-file change, documenting its broad false-positive-prone signal."
+    },
+    {
+      "id": "G3E-008",
+      "scenario": "Cargo dependency manifest change",
+      "files": [
+        {
+          "filename": "Cargo.toml",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": true,
+      "expected_findings": [
+        "GDN-DEPENDENCY-001"
+      ],
+      "expected_checks": {
+        "GDN-DEPENDENCY-001": "findings"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation.",
+      "expected_evidence_tokens": [
+        "Cargo.toml"
+      ]
+    },
+    {
+      "id": "G3E-009",
+      "scenario": "lockfile-only dependency change",
+      "files": [
+        {
+          "filename": "Cargo.lock",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": true,
+      "expected_findings": [
+        "GDN-DEPENDENCY-001"
+      ],
+      "expected_checks": {
+        "GDN-DEPENDENCY-001": "findings"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation.",
+      "expected_evidence_tokens": [
+        "Cargo.lock"
+      ]
+    },
+    {
+      "id": "G3E-010",
+      "scenario": "potential public Rust API addition",
+      "files": [
+        {
+          "filename": "src/lib.rs",
+          "patch": "@@ -1 +1,2 @@\n-old\n+pub fn new_api() {}"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": true,
+      "expected_findings": [
+        "GDN-API-001",
+        "GDN-TEST-001"
+      ],
+      "expected_checks": {
+        "GDN-API-001": "findings",
+        "GDN-TEST-001": "findings"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation.",
+      "expected_evidence_tokens": [
+        "pub fn new_api"
+      ]
+    },
+    {
+      "id": "G3E-011",
+      "scenario": "public-looking text inside comment and string",
+      "files": [
+        {
+          "filename": "src/lib.rs",
+          "patch": "@@ -1 +1,3 @@\n-old\n+// pub fn commented_out() {}\n+let example = \"pub fn text_only()\";"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": true,
+      "expected_findings": [
+        "GDN-TEST-001"
+      ],
+      "expected_checks": {
+        "GDN-API-001": "passed",
+        "GDN-TEST-001": "findings"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation."
+    },
+    {
+      "id": "G3E-012",
+      "scenario": "binary/generated file with unavailable patch",
+      "files": [
+        {
+          "filename": "assets/logo.png",
+          "patch": null
+        }
+      ],
+      "expected_input_complete": false,
+      "expected_report_complete": false,
+      "expected_findings": [],
+      "expected_checks": {
+        "GDN-DIFF-001": "not_evaluated",
+        "GDN-API-001": "passed"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation."
+    },
+    {
+      "id": "G3E-013",
+      "scenario": "missing patch for relevant Rust file",
+      "files": [
+        {
+          "filename": "src/api.rs",
+          "patch": null
+        }
+      ],
+      "expected_input_complete": false,
+      "expected_report_complete": false,
+      "expected_findings": [
+        "GDN-TEST-001"
+      ],
+      "expected_checks": {
+        "GDN-DIFF-001": "not_evaluated",
+        "GDN-API-001": "not_evaluated",
+        "GDN-TEST-001": "findings"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation."
+    },
+    {
+      "id": "G3E-014",
+      "scenario": "truncated pagination without positive evidence",
+      "files": [],
+      "expected_input_complete": false,
+      "expected_report_complete": false,
+      "expected_findings": [],
+      "expected_checks": {
+        "GDN-WORKFLOW-001": "not_evaluated",
+        "GDN-DEPENDENCY-001": "not_evaluated",
+        "GDN-TEST-001": "not_evaluated",
+        "GDN-API-001": "not_evaluated"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation.",
+      "files_complete": false,
+      "collection_stop_reason": "page_limit_reached"
+    },
+    {
+      "id": "G3E-015",
+      "scenario": "patch byte budget stop metadata",
+      "files": [
+        {
+          "filename": "docs/large.md",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        }
+      ],
+      "expected_input_complete": false,
+      "expected_report_complete": false,
+      "expected_findings": [],
+      "expected_checks": {
+        "GDN-WORKFLOW-001": "not_evaluated",
+        "GDN-DEPENDENCY-001": "not_evaluated",
+        "GDN-TEST-001": "not_evaluated",
+        "GDN-API-001": "not_evaluated"
+      },
+      "label_rationale": "Models the explicit collector stop state without allocating a multi-megabyte fixture; does not test byte-boundary accounting.",
+      "files_complete": false,
+      "collection_stop_reason": "patch_byte_limit_reached"
+    },
+    {
+      "id": "G3E-016",
+      "scenario": "malformed commit metadata",
+      "files": [
+        {
+          "filename": "docs/guide.md",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        }
+      ],
+      "expected_input_complete": false,
+      "expected_report_complete": false,
+      "expected_findings": [],
+      "expected_checks": {
+        "GDN-META-001": "not_evaluated"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation.",
+      "base_sha": "not-a-commit"
+    },
+    {
+      "id": "G3E-017",
+      "scenario": "mixed source workflow dependency and docs",
+      "files": [
+        {
+          "filename": "src/lib.rs",
+          "patch": "@@ -1 +1,2 @@\n-old\n+pub fn mixed_api() {}"
+        },
+        {
+          "filename": "tests/lib.rs",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        },
+        {
+          "filename": ".github/workflows/ci.yml",
+          "patch": "@@ -1 +1,2 @@\n permissions:\n+  contents: write"
+        },
+        {
+          "filename": "Cargo.toml",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        },
+        {
+          "filename": "docs/guide.md",
+          "patch": "@@ -1 +1 @@\n-old\n+new"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": false,
+      "expected_findings": [
+        "GDN-API-001",
+        "GDN-DEPENDENCY-001",
+        "GDN-TEST-001",
+        "GDN-WORKFLOW-001"
+      ],
+      "expected_checks": {
+        "GDN-API-001": "findings",
+        "GDN-DEPENDENCY-001": "findings",
+        "GDN-TEST-001": "not_evaluated",
+        "GDN-WORKFLOW-001": "findings"
+      },
+      "label_rationale": "Synthetic expected behavior for the current bounded deterministic implementation.",
+      "expected_evidence_tokens": [
+        "mixed_api",
+        "contents: write"
+      ]
+    },
+    {
+      "id": "G3E-018",
+      "scenario": "unusual filename malformed diff and duplicate added lines",
+      "files": [
+        {
+          "filename": "odd name [x].rs",
+          "patch": "not-a-diff\n+pub fn bounded() {}\n+pub fn bounded() {}"
+        }
+      ],
+      "expected_input_complete": true,
+      "expected_report_complete": true,
+      "expected_findings": [
+        "GDN-API-001",
+        "GDN-TEST-001"
+      ],
+      "expected_checks": {
+        "GDN-API-001": "findings",
+        "GDN-TEST-001": "findings"
+      },
+      "label_rationale": "Exercises unusual path text, missing hunk headers, and repeated lines; not a parser or security proof.",
+      "expected_evidence_tokens": [
+        "odd name [x].rs",
+        "pub fn bounded"
+      ]
+    }
+  ]
+}
