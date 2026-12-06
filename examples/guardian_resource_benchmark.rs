@@ -32,15 +32,30 @@ fn parse_config() -> Result<Config, String> {
     let mut args = env::args().skip(1);
     while let Some(argument) = args.next() {
         let value = |args: &mut std::iter::Skip<std::env::Args>, name: &str| {
-            args.next().ok_or_else(|| format!("missing value for {name}"))
+            args.next()
+                .ok_or_else(|| format!("missing value for {name}"))
         };
         match argument.as_str() {
-            "--files" => files = value(&mut args, "--files")?.parse().map_err(|_| "invalid --files".to_owned())?,
-            "--patch-bytes" => patch_bytes = value(&mut args, "--patch-bytes")?.parse().map_err(|_| "invalid --patch-bytes".to_owned())?,
-            "--iterations" => iterations = value(&mut args, "--iterations")?.parse().map_err(|_| "invalid --iterations".to_owned())?,
+            "--files" => {
+                files = value(&mut args, "--files")?
+                    .parse()
+                    .map_err(|_| "invalid --files".to_owned())?
+            }
+            "--patch-bytes" => {
+                patch_bytes = value(&mut args, "--patch-bytes")?
+                    .parse()
+                    .map_err(|_| "invalid --patch-bytes".to_owned())?
+            }
+            "--iterations" => {
+                iterations = value(&mut args, "--iterations")?
+                    .parse()
+                    .map_err(|_| "invalid --iterations".to_owned())?
+            }
             "--finding-heavy" => finding_heavy = true,
             "--help" | "-h" => {
-                println!("guardian_resource_benchmark [--files N] [--patch-bytes N] [--iterations N] [--finding-heavy]");
+                println!(
+                    "guardian_resource_benchmark [--files N] [--patch-bytes N] [--iterations N] [--finding-heavy]"
+                );
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument: {other}")),
@@ -55,7 +70,12 @@ fn parse_config() -> Result<Config, String> {
     if iterations == 0 || iterations > 100 {
         return Err("--iterations must be in 1..=100".to_owned());
     }
-    Ok(Config { files, patch_bytes, iterations, finding_heavy })
+    Ok(Config {
+        files,
+        patch_bytes,
+        iterations,
+        finding_heavy,
+    })
 }
 
 fn synthetic_snapshot(config: &Config) -> PullRequestSnapshot {
@@ -127,7 +147,10 @@ fn rule_set() -> RuleSetMetadata {
             ("GDN-API-001", 3),
         ]
         .into_iter()
-        .map(|(rule_id, version)| RuleVersion { rule_id: rule_id.to_owned(), version })
+        .map(|(rule_id, version)| RuleVersion {
+            rule_id: rule_id.to_owned(),
+            version,
+        })
         .collect(),
     }
 }
@@ -224,5 +247,8 @@ fn main() {
             "peak_rss_must_be_measured_externally": true
         }
     });
-    println!("{}", serde_json::to_string_pretty(&output).expect("benchmark output serializes"));
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&output).expect("benchmark output serializes")
+    );
 }
