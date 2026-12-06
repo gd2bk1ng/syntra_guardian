@@ -82,9 +82,9 @@ pub struct ChangedFile {
 
 /// Return added workflow diff lines that match the bounded privilege heuristic.
 ///
-/// Context lines are read only to determine whether an added permission key is
-/// inside an existing permissions mapping. This is deliberately not a YAML
-/// parser; unsupported layouts remain a documented blind spot.
+/// Context lines are read only to determine whether added permission keys are
+/// inside a permissions mapping or an event key is inside the root `on:` map.
+/// This is deliberately not a YAML parser; unsupported layouts remain a blind spot.
 pub(crate) fn workflow_added_line_matches(patch: &str) -> Vec<String> {
     let mut matches = Vec::new();
     let mut permissions_indent: Option<usize> = None;
@@ -124,7 +124,7 @@ pub(crate) fn workflow_added_line_matches(patch: &str) -> Vec<String> {
 
         if let Some((key, value)) = trimmed.split_once(':') {
             let key = normalize_yaml_key(key.trim());
-            if key == "on" {
+            if key == "on" && indent == 0 {
                 on_indent = Some(indent);
                 if added && contains_event_name(value, "pull_request_target") {
                     matches.push(line.trim().to_owned());
