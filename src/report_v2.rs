@@ -627,7 +627,6 @@ fn build_finding_evidence(
     budget: &mut EvidenceBudget,
 ) -> Vec<EvidenceV2> {
     let mut evidence = Vec::new();
-    let mut workflow_match_found = false;
     for file in &snapshot.files {
         let relevant = match rule_id {
             "GDN-WORKFLOW-001" => file.filename.starts_with(".github/workflows/"),
@@ -641,6 +640,7 @@ fn build_finding_evidence(
         }
 
         let location = bounded_location(&file.filename, None);
+        let mut workflow_match_found = false;
         let Some(patch) = file.patch.as_deref() else {
             push_bounded_evidence(
                 &mut evidence,
@@ -650,7 +650,7 @@ fn build_finding_evidence(
                     location,
                     excerpt: None,
                     input_hash: input_hash.map(str::to_owned),
-                    truncated: false,
+                    truncated: file.filename.len() > MAX_EVIDENCE_PATH_BYTES,
                 },
             );
             continue;
@@ -681,7 +681,7 @@ fn build_finding_evidence(
                                 location: bounded_location(&file.filename, Some(DiffSide::New)),
                                 excerpt: Some(line.trim().to_owned()),
                                 input_hash: input_hash.map(str::to_owned),
-                                truncated: false,
+                                truncated: file.filename.len() > MAX_EVIDENCE_PATH_BYTES,
                             },
                         );
                     }
@@ -695,7 +695,7 @@ fn build_finding_evidence(
                             location,
                             excerpt: None,
                             input_hash: input_hash.map(str::to_owned),
-                            truncated: false,
+                            truncated: file.filename.len() > MAX_EVIDENCE_PATH_BYTES,
                         },
                     );
                 }
@@ -709,7 +709,7 @@ fn build_finding_evidence(
                         location,
                         excerpt: None,
                         input_hash: input_hash.map(str::to_owned),
-                        truncated: false,
+                        truncated: file.filename.len() > MAX_EVIDENCE_PATH_BYTES,
                     },
                 );
             }
@@ -745,6 +745,7 @@ fn push_bounded_evidence(
         budget.truncated = true;
         return;
     }
+    budget.truncated |= record.truncated;
     if record
         .location
         .as_ref()
@@ -788,7 +789,7 @@ fn bounded_location(path: &str, side: Option<DiffSide>) -> Option<EvidenceLocati
 }
 
 fn is_rust_source_path(path: &str) -> bool {
-    path.ends_with(".rs") && !is_test_path(path)
+    path.ends_with(".rs") && !path.starts_with("tests/") && !path.contains("/tests/")
 }
 
 fn is_test_path(path: &str) -> bool {
@@ -824,6 +825,146 @@ fn is_dependency_path(path: &str) -> bool {
 mod tests {
     use super::*;
 
+
+
+    fn schema_v2_metadata() -> (ToolMetadata, RuleSetMetadata, PullRequestMetadata, PolicyMetadata) {
+        (
+            ToolMetadata {
+                name: "syntra-guardian".to_owned(),
+                package_version: "0.1.0".to_owned(),
+                build_revision: None,
+            },
+            RuleSetMetadata {
+                id: "guardian-default".to_owned(),
+                version: 1,
+                rules: [
+                    "GDN-META-001",
+                    "GDN-DIFF-001",
+                    "GDN-WORKFLOW-001",
+                    "GDN-DEPENDENCY-001",
+                    "GDN-TEST-001",
+                    "GDN-API-001",
+                ]
+                .into_iter()
+                .map(|rule_id| RuleVersion {
+                    rule_id: rule_id.to_owned(),
+                    version: 1,
+                })
+                .collect(),
+            },
+            PullRequestMetadata {
+                repository: "example/project".to_owned(),
+                number: 7,
+                url: "https://github.com/example/project/pull/7".to_owned(),
+                title: "Fixture".to_owned(),
+                state: "open".to_owned(),
+                draft: false,
+            },
+            PolicyMetadata {
+                source: PolicySourceKind::CompiledIn,
+                revision: None,
+                content_hash: None,
+                verified: false,
+            },
+        )
+    }
+
+    #[test]
+    fn production_schema_v2_builder_populates_stable_structured_workflow_evidence() {
+        let input = snapshot(vec![changed_file(
+            ".github/workflows/ci.yml",
+            Some("@@ -1 +1,2 @@\n+permissions: write-all\n+name: CI"),
+        )]);
+        let legacy = crate::review::review(&input);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report = ReviewReportV2::from_review(
+            &input,
+            &legacy,
+            tool,
+            rule_set,
+            pull_request,
+            policy,
+        )
+        .unwrap();
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
+            .unwrap();
+        assert!(finding.finding_id.starts_with("sgf1:"));
+        assert!(finding.evidence.iter().any(|item| {
+            item.kind == EvidenceKind::AddedLineMatch
+                && item.location.as_ref().is_some_and(|location| {
+                    location.path == ".github/workflows/ci.yml"
+                        && location.side == Some(DiffSide::New)
+                        && location.line.is_none()
+                })
+                && item.excerpt.as_deref() == Some("+permissions: write-all")
+                && item.input_hash.is_some()
+        }));
+        assert!(report.report_complete);
+    }
+
+    #[test]
+    fn production_schema_v2_api_check_is_not_evaluated_when_rust_patch_is_missing() {
+        let input = snapshot(vec![changed_file("src/lib.rs", None)]);
+        let legacy = crate::review::review(&input);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report = ReviewReportV2::from_review(
+            &input,
+            &legacy,
+            tool,
+            rule_set,
+            pull_request,
+            policy,
+        )
+        .unwrap();
+        let api_check = report
+            .checks
+            .iter()
+            .find(|check| check.rule_id == "GDN-API-001")
+            .unwrap();
+        assert_eq!(api_check.status, CheckStatusV2::NotEvaluated);
+        assert!(!report.report_complete);
+        assert!(report.limitations.iter().any(|item| item.contains("public Rust API")));
+    }
+
+    #[test]
+    fn production_schema_v2_evidence_record_limit_is_visible() {
+        let patch = (0..=MAX_EVIDENCE_PER_FINDING)
+            .map(|index| format!("+permissions: write-{index}\n"))
+            .collect::<String>();
+        let input = snapshot(vec![changed_file(".github/workflows/ci.yml", Some(&patch))]);
+        let legacy = crate::review::review(&input);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report = ReviewReportV2::from_review(
+            &input,
+            &legacy,
+            tool,
+            rule_set,
+            pull_request,
+            policy,
+        )
+        .unwrap();
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
+            .unwrap();
+        assert_eq!(finding.evidence.len(), MAX_EVIDENCE_PER_FINDING);
+        assert!(finding.evidence.iter().all(|item| item.truncated == false));
+        assert!(!report.report_complete);
+        assert!(report.limitations.iter().any(|item| item.contains("truncated")));
+    }
+
+    #[test]
+    fn utf8_excerpt_truncation_preserves_valid_boundaries() {
+        let value = "é".repeat(MAX_EVIDENCE_EXCERPT_BYTES);
+        let truncated = truncate_utf8(&value, MAX_EVIDENCE_EXCERPT_BYTES - 1);
+        assert!(truncated.len() <= MAX_EVIDENCE_EXCERPT_BYTES - 1);
+        assert!(std::str::from_utf8(truncated.as_bytes()).is_ok());
+        assert!(value.starts_with(&truncated));
+    }
 
     fn identity(rule_id: &str, rule_version: u32, finding_key: &str) -> FindingIdentityInput {
         FindingIdentityInput {
