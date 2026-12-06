@@ -1017,7 +1017,7 @@ mod tests {
             changed_file("Cargo.toml", Some("@@ -1 +1 @@\\n-old\\n+new")),
             changed_file(
                 "src/lib.rs",
-                Some("@@ -1 +1,2 @@\\n-old\\n+pub fn new_api() {}"),
+                Some("@@ -1 +1,2 @@\n-old\n+pub fn new_api() {}"),
             ),
         ]);
         input.files_complete = false;
