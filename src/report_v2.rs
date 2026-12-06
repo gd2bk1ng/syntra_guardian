@@ -450,6 +450,16 @@ mod tests {
     }
 
     #[test]
+    fn canonical_hash_is_absent_when_snapshot_exceeds_file_count_bound() {
+        let files = (0..=MAX_FILES)
+            .map(|index| changed_file(&format!("src/{index}.rs"), None))
+            .collect();
+        let coverage = InputCoverage::from_snapshot(&snapshot(files));
+        assert_eq!(coverage.files_received, MAX_FILES + 1);
+        assert!(coverage.canonical_hash.is_none());
+    }
+
+    #[test]
     fn report_v2_serialization_is_deterministic_and_uses_schema_two() {
         let report = ReviewReportV2 {
             schema_version: REPORT_SCHEMA_VERSION,
