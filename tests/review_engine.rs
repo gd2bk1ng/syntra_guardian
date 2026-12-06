@@ -92,8 +92,18 @@ fn workflow_multiline_permission_values_are_detected_from_added_lines() {
         finding.severity,
         syntra_guardian::review::FindingSeverityJson::Warning
     ));
-    assert!(finding.evidence.iter().any(|item| item.contains("+  contents: write")));
-    assert!(finding.evidence.iter().any(|item| item.contains("+  pull-requests: write")));
+    assert!(
+        finding
+            .evidence
+            .iter()
+            .any(|item| item.contains("+  contents: write"))
+    );
+    assert!(
+        finding
+            .evidence
+            .iter()
+            .any(|item| item.contains("+  pull-requests: write"))
+    );
 }
 
 #[test]
