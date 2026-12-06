@@ -61,6 +61,7 @@ pub(crate) fn installation_token_for_repository(
     let private_key = read_private_key(&config.private_key_path)?;
     let signing_key = EncodingKey::from_rsa_pem(private_key.as_slice())
         .map_err(|_| "GitHub App private key is not a valid RSA PEM key".to_owned())?;
+    drop(private_key);
 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -82,7 +83,8 @@ pub(crate) fn installation_token_for_repository(
         encode(&header, &claims, &signing_key)
             .map_err(|_| "could not sign GitHub App authentication JWT".to_owned())?,
     );
-    // Keep the parsed signing key alive only for the signing operation.
+    // jsonwebtoken does not expose a zeroizing EncodingKey wrapper. Drop its
+    // parsed key representation immediately after signing to limit its lifetime.
     drop(signing_key);
 
     request_installation_token(&config, repository, &jwt).map(Some)
