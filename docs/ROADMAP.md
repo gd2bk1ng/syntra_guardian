@@ -69,20 +69,24 @@ The App integration must not be described as installed or operational until the 
 
 ## G3 — Deterministic review intelligence
 
-**Next implementation priority.** G2 source hardening is merged; G3 can begin with deterministic schema, rule-quality, and evaluation work. Trusted-base policy loading remains a prerequisite before policy-sourced rules can be treated as authoritative.
+<badge>IMPLEMENTATION SLICES MERGED — EVALUATION AND RELEASE GATES OPEN</badge>
 
-- [ ] Define a versioned finding/evidence schema: rule ID and version, severity, confidence/classification, input hashes, file and line/hunk locations, structured evidence, remediation, limitations, policy version, and tool version.
-- [ ] Improve Rust-aware analysis incrementally; distinguish lexical heuristics from syntax-aware or semantic results.
-- [ ] Add rule configuration sourced from trusted policy with explicit defaults and validation.
-- [ ] Add finding lifecycle and deduplication across commits: new, confirmed, acknowledged, resolved.
-- [ ] Add suppressions only with a reason, owner/context, and expiry; make expired suppressions visible.
-- [ ] Add incremental analysis and content-addressed caching with complete cache keys (input, rule/tool version, policy, and relevant configuration).
-- [ ] Bound cache size, validate cache entries, use safe atomic writes and restrictive permissions, and never cache secrets.
-- [ ] Add change-impact analysis for affected modules, public interfaces, likely tests, documentation, and dependency/blast-radius evidence.
-- [ ] Make intent-versus-diff alignment advisory until its false-positive rate is measured.
-- [ ] Evaluate against a representative corpus and track precision, false positives, missed findings, runtime, memory, and reviewer effort.
+G3.0, G3.1a–d, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. The implementation includes a versioned schema-v2 report model, stable finding identity and structured evidence, conservative rule outcomes, an 18-case synthetic evaluation corpus, and a bounded offline resource benchmark. The CLI still emits schema v1; schema-v2 CLI migration is not yet complete.
 
-Do not claim semantic dead-code detection, complete API compatibility analysis, or security coverage from lexical heuristics.
+- [x] Define and test the schema-v2 finding/evidence contract without silently changing schema-v1 semantics.
+- [x] Add stable finding identity, structured evidence, rule/tool metadata, input coverage, and explicit completeness semantics to the schema-v2 report model.
+- [x] Make deterministic checks conservative when required patches or complete file-list evidence are unavailable.
+- [x] Add a versioned 18-case synthetic corpus with expected outcomes, evidence tokens, label rationales, and deterministic schema-v2 serialization tests.
+- [x] Record three anonymous, read-only live CLI integration observations for source/test, workflow, and dependency change profiles.
+- [x] Run six synthetic resource profiles three times each as independent processes on the Linux Mint 22.3 development device; retain raw local observations and document methodology and limits.
+- [ ] Collect a broader, privacy-conscious set of real PR examples with independent maintainer labels before considering quality metrics.
+- [ ] Add reviewed live/API integration coverage for public API changes, incomplete collection (pagination, missing patches, patch-budget stop), and error paths (HTTP/API errors, rate limits, malformed responses, transport failures).
+- [ ] Decide and document the bounded G3.3 evaluation closure claim; do not imply production precision/recall or broad operational readiness.
+- [ ] Complete G3.4 release documentation, full diff review, local verification, and exact PR-head CI.
+
+The 18 synthetic fixtures characterize intended behavior and known limitations; they do not establish production accuracy. The three live CLI observations establish only that the anonymous public-repository path completed for those selected examples. The repeated resource benchmark is synthetic, offline, and device-specific. It does not establish full-application memory use, concurrency, long-running behavior, authenticated private-repository operation, or universal 8 GiB compatibility.
+
+Trusted-base policy loading remains unimplemented. App installation/live authentication, finding lifecycle/deduplication, suppressions, caching, broader change-impact analysis, AI assistance, repair, and execution remain separate future work. Do not treat schema-v2 provenance fields as proof of trusted policy or expand G3 into later milestones.
 
 ## G4 — Review productivity and optional AI assistance
 
