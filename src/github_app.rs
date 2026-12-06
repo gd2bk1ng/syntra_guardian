@@ -452,7 +452,6 @@ mod tests {
         fs::remove_file(oversized).unwrap();
     }
 
-
     #[test]
     fn token_permissions_accept_only_required_read_access() {
         let permissions = std::collections::BTreeMap::from([
@@ -485,9 +484,8 @@ mod tests {
 
     #[test]
     fn token_permissions_require_both_repository_read_permissions() {
-        let permissions = std::collections::BTreeMap::from([
-            ("contents".to_owned(), "read".to_owned()),
-        ]);
+        let permissions =
+            std::collections::BTreeMap::from([("contents".to_owned(), "read".to_owned())]);
         let error = validate_token_permissions(&permissions).unwrap_err();
         assert!(error.contains("missing required"));
     }
