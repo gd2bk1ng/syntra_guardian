@@ -867,13 +867,10 @@ mod tests {
                 .into_iter()
                 .map(|rule_id| RuleVersion {
                     rule_id: rule_id.to_owned(),
-                    version: if matches!(
-                        rule_id,
-                        "GDN-WORKFLOW-001" | "GDN-TEST-001" | "GDN-API-001"
-                    ) {
-                        2
-                    } else {
-                        1
+                    version: match rule_id {
+                        "GDN-WORKFLOW-001" | "GDN-TEST-001" | "GDN-API-001" => 3,
+                        "GDN-DEPENDENCY-001" => 2,
+                        _ => 1,
                     },
                 })
                 .collect(),
@@ -939,7 +936,7 @@ mod tests {
             .iter()
             .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
             .unwrap();
-        assert_eq!(finding.rule_version, 2);
+        assert_eq!(finding.rule_version, 3);
         assert_eq!(finding.severity, FindingSeverityV2::Warning);
         assert_eq!(finding.confidence, FindingConfidence::Low);
         assert!(finding.evidence.iter().any(|item| {
@@ -962,14 +959,14 @@ mod tests {
             .iter()
             .find(|check| check.rule_id == "GDN-TEST-001")
             .unwrap();
-        assert_eq!(test_check.rule_version, 2);
+        assert_eq!(test_check.rule_version, 3);
         assert_eq!(test_check.status, CheckStatusV2::NotEvaluated);
         let finding = report
             .findings
             .iter()
             .find(|finding| finding.rule_id == "GDN-TEST-001")
             .unwrap();
-        assert_eq!(finding.rule_version, 2);
+        assert_eq!(finding.rule_version, 3);
         assert!(finding.evidence.iter().any(|item| {
             item.location
                 .as_ref()
@@ -980,6 +977,70 @@ mod tests {
                 .as_ref()
                 .is_some_and(|location| location.path == "tests/unrelated.rs")
         }));
+        assert!(!report.report_complete);
+    }
+
+    #[test]
+    fn production_schema_v2_truncated_listing_makes_unmatched_rules_not_evaluated() {
+        let mut input = snapshot(Vec::new());
+        input.files_complete = false;
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+
+        for (rule_id, expected_version) in [
+            ("GDN-WORKFLOW-001", 3),
+            ("GDN-DEPENDENCY-001", 2),
+            ("GDN-TEST-001", 3),
+            ("GDN-API-001", 3),
+        ] {
+            let check = report
+                .checks
+                .iter()
+                .find(|check| check.rule_id == rule_id)
+                .unwrap();
+            assert_eq!(check.rule_version, expected_version, "{rule_id}");
+            assert_eq!(check.status, CheckStatusV2::NotEvaluated, "{rule_id}");
+            assert!(check.summary.contains("incomplete"), "{rule_id}");
+            assert!(check.reason.is_some(), "{rule_id}");
+        }
+        assert!(!report.report_complete);
+    }
+
+    #[test]
+    fn production_schema_v2_preserves_positive_findings_with_truncated_listing() {
+        let mut input = snapshot(vec![
+            changed_file(
+                ".github/workflows/ci.yml",
+                Some("@@ -1 +1 @@\\n-name: CI\\n+name: Updated CI"),
+            ),
+            changed_file("Cargo.toml", Some("@@ -1 +1 @@\\n-old\\n+new")),
+            changed_file(
+                "src/lib.rs",
+                Some("@@ -1 +1,2 @@\\n-old\\n+pub fn new_api() {}"),
+            ),
+        ]);
+        input.files_complete = false;
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+
+        for (rule_id, expected_version) in [
+            ("GDN-WORKFLOW-001", 3),
+            ("GDN-DEPENDENCY-001", 2),
+            ("GDN-TEST-001", 3),
+            ("GDN-API-001", 3),
+        ] {
+            let check = report
+                .checks
+                .iter()
+                .find(|check| check.rule_id == rule_id)
+                .unwrap();
+            assert_eq!(check.rule_version, expected_version, "{rule_id}");
+            assert_eq!(check.status, CheckStatusV2::Findings, "{rule_id}");
+            assert!(check.summary.contains("incomplete"), "{rule_id}");
+            assert!(report.findings.iter().any(|finding| finding.rule_id == rule_id));
+        }
         assert!(!report.report_complete);
     }
 
@@ -1021,7 +1082,7 @@ mod tests {
             .iter()
             .find(|check| check.rule_id == "GDN-API-001")
             .unwrap();
-        assert_eq!(api_check.rule_version, 2);
+        assert_eq!(api_check.rule_version, 3);
         assert_eq!(api_check.status, CheckStatusV2::Findings);
         assert!(
             api_check
