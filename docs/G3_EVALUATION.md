@@ -54,10 +54,83 @@ The synthetic set is deliberately small and hand-authored. It is useful for dete
 
 Do not calculate or publish production false-positive/false-negative rates from these 18 synthetic cases. Add a separately reviewed, privacy-conscious real-world dataset before making such claims.
 
+## Real-world CLI integration observations
+
+### Method
+
+On 2026-12-06, the maintainer ran three anonymous, read-only CLI reviews against public pull requests. The runs explicitly unset `GITHUB_TOKEN` and all three Syntra Guardian GitHub App configuration variables. The inspector retrieved pull-request metadata and changed-file patches, then evaluated the existing compiled-in deterministic rules.
+
+All three commands returned normally. Each report stated `input_complete: true`, reported no collection limitations, and did not execute PR-controlled code. No GitHub comments, reviews, approvals, pushes, or other writes were performed. No model-provider API calls were involved; GitHub API calls were used to retrieve the public pull-request metadata and changed-file patches.
+
+These are integration observations supplied from the maintainer's local CLI output. They are not independently labeled quality examples and are not a statistically meaningful sample.
+
+### Observed cases
+
+| Case | Pull request | Change profile | Observed result |
+|---|---|---|---|
+| A | [gd2bk1ng/syntra_lang#14](https://github.com/gd2bk1ng/syntra_lang/pull/14) | Rust example and test paths; draft PR | One informational `GDN-TEST-001` finding. The check was `not_evaluated` because path presence cannot establish a source-to-test relationship. Three changed files were inspected. |
+| B | [gd2bk1ng/syntra_lang#11](https://github.com/gd2bk1ng/syntra_lang/pull/11) | GitHub Actions workflow changes | One warning `GDN-WORKFLOW-001` finding requiring maintainer review of triggers, permissions, action pinning, and untrusted-input handling. Two changed files were inspected. |
+| C | [laudebugs/laminapdf#1012](https://github.com/laudebugs/laminapdf/pull/1012) | Cargo dependency manifest and lockfile changes | One warning `GDN-DEPENDENCY-001` finding recommending review of provenance, maintenance, licensing, feature flags, and supply-chain risk. Two changed files were inspected. |
+
+The reports also recorded valid-looking base/head SHA metadata and successful patch retrieval for all inspected files. Other applicable checks passed when their required evidence was available; checks outside the observed change profile were not evidence of broader rule correctness.
+
+### What these observations establish
+
+- The anonymous public-repository path can retrieve metadata and patches for these three examples without a configured GitHub token or App credentials.
+- The CLI can pass three distinct change profiles through the existing deterministic review/report path: source/test paths, workflow files, and dependency manifests/lockfiles.
+- The current test-path rule conservatively declines to infer source-to-test coverage from path names alone.
+- The current workflow and dependency rules produce review signals for the corresponding changed-file categories.
+- The tested reports represented their collected inputs as complete and reported no collection limitations for these cases.
+
+### What they do not establish
+
+- They do not establish that any finding was correct, incorrect, useful, or actionable; no independent maintainer labels or reviewer judgments were collected.
+- They do not measure precision, recall, false-positive rate, false-negative rate, review fatigue, time saved, or security effectiveness.
+- Three selected public PRs do not represent the distribution or difficulty of real pull requests.
+- They do not test authenticated private-repository access, GitHub App installation behavior, write paths, or policy loading.
+- They do not establish behavior for incomplete file listings, missing/truncated patches, API changes, malformed responses, rate limits, network failures, or other error paths.
+- They do not test every rule or prove that a `passed` result is correct outside the exact evidence available in each report.
+
+Keep these cases separate from the 18 synthetic fixtures. Do not add them to synthetic fixture counts or use them to calculate quality metrics.
+
 ## Determinism
 
 For each fixture, the runner evaluates the same immutable in-memory snapshot twice and compares the complete serialized schema-v2 report. This detects nondeterminism in the report path exercised by these fixtures; it does not prove determinism for all possible inputs, process environments, or future tool versions.
 
 ## Resource measurement
 
-Runtime, peak RSS, CPU, and report-size measurements are intentionally deferred to G3.3b. The corpus test is a correctness gate, not a performance benchmark. No performance target is claimed as verified by this corpus.
+Runtime, peak RSS, CPU, and report-size measurements are recorded separately in [G3_RESOURCE_BENCHMARK.md](G3_RESOURCE_BENCHMARK.md). Six synthetic workload profiles were measured on the maintainer's Linux Mint 22.3 device, with each profile run once as a separate process and five in-process benchmark iterations. This is a useful initial device-specific observation, not the three-independent-process repetition requested by the benchmark protocol. The repeatability portion of that protocol remains outstanding.
+
+The resource benchmark is a correctness/performance characterization of the synthetic review/report path, not a measurement of the entire long-running Guardian application. No general performance budget or universal 8 GiB suitability claim is established.
+
+## Remaining evaluation gaps
+
+The current evidence supports closing neither production-quality evaluation nor the full G3.3 measurement gate. The following gaps remain explicit:
+
+1. **Independent real-world labels:** Collect a broader, privacy-conscious set of real PR examples with maintainer judgments about finding correctness, missed issues, usefulness, and dismissals before considering quality metrics.
+2. **API-change profile:** Exercise public API additions and relevant negative cases against real or carefully reviewed examples. The three live CLI runs did not include this profile.
+3. **Incomplete-input and collector boundaries:** Test real CLI behavior for incomplete file listings, missing patches, pagination stops, and the actual patch-byte collector boundary. G3E-015 currently models stop metadata; it does not test actual collector byte accounting at the boundary.
+4. **Error handling:** Exercise and document API/network errors, rate limits, malformed or unexpected responses, and partial retrieval. These cases are not established by the three successful live runs.
+5. **Resource repeatability:** Run each existing benchmark profile at least three times as independent processes on an otherwise idle machine, retain raw outputs, and report process-level medians. The current six-profile table records one process per profile only.
+6. **Broader operational behavior:** Long-running operation, concurrent reviews, full application memory, and private-repository/App-authenticated operation remain outside the evidence collected so far.
+
+Do not expand product scope to close these gaps. Prefer a small, bounded evaluation follow-up, and only collect additional real PR data with appropriate privacy and maintainer review.
+
+## G3.3 checkpoint assessment
+
+**Status: IN PROGRESS — core synthetic corpus and initial resource observations are merged; real-world integration observations are recorded; evaluation closure criteria are not yet fully met.**
+
+Completed evidence:
+- The 18-case synthetic corpus is version-controlled and reproducible.
+- Expected fixture outcomes have explicit rationales and the test exercises production review and schema-v2 report construction.
+- Three anonymous, read-only live CLI integrations completed for three distinct change profiles.
+- Six synthetic resource profiles completed once each on the current Linux Mint 22.3 device, with limitations recorded in the resource benchmark document.
+
+Not yet established:
+- Representative or independently labeled real-world quality data.
+- Meaningful production precision/recall or reviewer-impact metrics.
+- Live API-change, incomplete-input, and error-handling behavior.
+- Three independent process repetitions per resource profile.
+
+G3.3 should remain open until the maintainer and implementation review decide whether the remaining gaps require a narrowly scoped follow-up or are explicitly deferred with a reduced claim. Do not silently mark the evaluation gate complete.
+
