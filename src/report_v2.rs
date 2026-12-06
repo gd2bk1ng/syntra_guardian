@@ -669,7 +669,9 @@ fn build_finding_evidence(
                     .filter(|line| line.starts_with('+') && !line.starts_with("+++"))
                 {
                     let matched = if rule_id == "GDN-WORKFLOW-001" {
-                        workflow_matches.iter().any(|candidate| candidate == line.trim())
+                        workflow_matches
+                            .iter()
+                            .any(|candidate| candidate == line.trim())
                     } else {
                         line.starts_with("+pub ") || line.starts_with("+    pub ")
                     };
@@ -925,7 +927,9 @@ mod tests {
     fn production_schema_v2_detects_multiline_workflow_permissions_as_warning() {
         let input = snapshot(vec![changed_file(
             ".github/workflows/ci.yml",
-            Some("@@ -1,2 +1,4 @@\n permissions:\n+  contents: write\n+  pull-requests: write\n name: CI"),
+            Some(
+                "@@ -1,2 +1,4 @@\n permissions:\n+  contents: write\n+  pull-requests: write\n name: CI",
+            ),
         )]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
         let report =
