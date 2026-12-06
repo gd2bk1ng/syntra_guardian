@@ -40,4 +40,4 @@
 
 ## Residual risks
 
-GitHub configuration, branch protection, app installation permissions, and runner isolation remain host responsibilities. A source-level check cannot prove those settings. The initial scaffold has not yet implemented the GitHub inspector or validated these controls in a live workflow.
+The read-only GitHub inspector is implemented and has completed selected anonymous public-PR integration observations. Those observations do not independently validate repository branch protection, GitHub App installation selection, effective permissions, runner isolation, or the full hosted workflow configuration. GitHub configuration and runner isolation remain host responsibilities; source-level checks cannot prove those settings.
