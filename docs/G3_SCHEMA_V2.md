@@ -1,6 +1,6 @@
 # Report schema v2 contract
 
-**Status:** G3.1a schema contract and G3.1b input provenance/coverage implemented. G3.1c implementation is in progress on a feature branch and awaits local/CI verification. CLI output remains schema v1 pending a separately approved migration.
+**Status:** G3.1a schema contract, G3.1b input provenance/coverage, and G3.1c stable finding identity/structured evidence are implemented. G3.1c local verification and GitHub CI have passed on the feature branch; merge is pending. CLI output remains schema v1 pending a separately approved migration.
 
 ## Compatibility
 
@@ -47,7 +47,7 @@ The canonical input hash is a deterministic identifier for the captured input, n
 
 Finding identity is independent of title, detail, severity, confidence, line number, hunk position, evidence excerpt, and input hash. Those fields may change without changing the logical finding's ID.
 
-The v1 identity algorithm uses SHA-256 and the domain separator `syntra-guardian:finding:v1\0`. Its exact canonical encoding is:
+The v1 identity algorithm uses SHA-256 and the domain separator `syntra-guardian:finding:v1\\0`. Its exact canonical encoding is:
 
 1. Domain separator bytes.
 2. Algorithm version as a 32-bit unsigned big-endian integer (currently 1).
@@ -129,7 +129,7 @@ A report is complete only when the underlying schema-v1 review input is complete
 
 - G3.1a introduced the serializable schema types.
 - G3.1b adds bounded input-coverage accounting and canonical input hashing.
-- G3.1c is implementing versioned finding identity, duplicate/conflict validation, bounded structured evidence, and a production schema-v2 builder; verification is pending.
+- G3.1c implements versioned finding identity, duplicate/conflict validation, bounded structured evidence, and a production schema-v2 builder; local verification and GitHub CI passed on the feature branch.
 - The CLI continues to emit schema v1.
 - The v1 regression fixture remains unchanged.
 - Policy verification and build-revision claims remain absent unless genuinely established.
