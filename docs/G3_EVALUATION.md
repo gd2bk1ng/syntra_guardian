@@ -60,7 +60,7 @@ Do not calculate or publish production false-positive/false-negative rates from 
 
 On 2026-12-06, the maintainer ran three anonymous, read-only CLI reviews against public pull requests. The runs explicitly unset `GITHUB_TOKEN` and all three Syntra Guardian GitHub App configuration variables. The inspector retrieved pull-request metadata and changed-file patches, then evaluated the existing compiled-in deterministic rules.
 
-All three commands returned normally. Each report stated `input_complete: true`, reported no collection limitations, and did not execute PR-controlled code. No GitHub comments, reviews, approvals, pushes, or other writes were performed. No model/API calls were involved.
+All three commands returned normally. Each report stated `input_complete: true`, reported no collection limitations, and did not execute PR-controlled code. No GitHub comments, reviews, approvals, pushes, or other writes were performed. No model-provider API calls were involved; GitHub API calls were used to retrieve the public pull-request metadata and changed-file patches.
 
 These are integration observations supplied from the maintainer's local CLI output. They are not independently labeled quality examples and are not a statistically meaningful sample.
 
