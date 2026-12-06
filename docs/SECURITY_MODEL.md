@@ -39,7 +39,7 @@ The GitHub App installation itself must be restricted to explicitly selected rep
 
 PR titles, metadata, filenames, and patch contents are untrusted data. They are treated as strings and never interpreted as shell commands, source code, YAML, or instructions. Current workflow and public-API checks are lexical heuristics. They can produce false positives and false negatives and must not be used as sole approval gates.
 
-The current deterministic rules are compiled into the Guardian program. The PR cannot modify the running review rules by changing its own files. A separately versioned policy configuration with independently verified provenance is still future G1 work.
+The current deterministic rules are compiled into the Guardian program. The PR cannot modify the running review rules by changing its own files. A separately versioned policy configuration with independently verified provenance remains unimplemented G2 work. Until trusted-base policy loading is implemented, compiled-in rules must not be described as policy loaded from a verified PR base.
 
 ## Workflow integration
 

@@ -58,9 +58,9 @@ Do not calculate or publish production false-positive/false-negative rates from 
 
 ### Method
 
-On 2026-12-06, the maintainer ran three anonymous, read-only CLI reviews against public pull requests. The runs explicitly unset `GITHUB_TOKEN` and all three Syntra Guardian GitHub App configuration variables. The inspector retrieved pull-request metadata and changed-file patches, then evaluated the existing compiled-in deterministic rules.
+On 2026-12-06, the maintainer ran three initial anonymous, read-only CLI reviews against public pull requests. Those runs explicitly unset `GITHUB_TOKEN` and all three Syntra Guardian GitHub App configuration variables. Four additional complete-input live reviews and one live incomplete-input review were subsequently recorded against public pull requests. The saved reports and stderr establish the CLI invocations and their reported outcomes; the additional records do not independently establish the authentication environment used for those invocations.
 
-All three commands returned normally. Each report stated `input_complete: true`, reported no collection limitations, and did not execute PR-controlled code. No GitHub comments, reviews, approvals, pushes, or other writes were performed. No model-provider API calls were involved; GitHub API calls were used to retrieve the public pull-request metadata and changed-file patches.
+The reports show pull-request metadata and changed-file patches being evaluated by the existing compiled-in deterministic rules. The four additional complete-input reports state `input_complete: true` with no collection limitations. The additional Zed report states `input_complete: false`, identifies missing patch coverage, and marks `GDN-DIFF-001` as `not_evaluated`. The recorded commands are review invocations; no PR-controlled code execution is part of this inspection path.
 
 These are integration observations supplied from the maintainer's local CLI output. They are not independently labeled quality examples and are not a statistically meaningful sample.
 
@@ -74,21 +74,35 @@ These are integration observations supplied from the maintainer's local CLI outp
 
 The reports also recorded valid-looking base/head SHA metadata and successful patch retrieval for all inspected files. Other applicable checks passed when their required evidence was available; checks outside the observed change profile were not evidence of broader rule correctness.
 
+### Additional live CLI observations
+
+The following five saved reports were inspected on 2026-12-06. Four are complete-input reviews; one is an incomplete-input review caused by unavailable patch coverage.
+
+| Case | Pull request | Change profile | Observed result |
+|---|---|---|---|
+| D | [hyperium/hyper#4277](https://github.com/hyperium/hyper/pull/4277) | Documentation-only change | Complete input; two changed-file patches available; applicable checks passed; no findings. |
+| E | [hyperium/hyper#4293](https://github.com/hyperium/hyper/pull/4293) | Public API addition | Complete input; five changed-file patches available; one informational `GDN-API-001` finding for the potential public `idle_timeout` declaration. `GDN-TEST-001` was `not_evaluated` because test-path presence did not establish a source-to-test relationship. |
+| F | [tokio-rs/tokio#8850](https://github.com/tokio-rs/tokio/pull/8850) | Rust source change without an obvious test-file change | Complete input; two changed-file patches available; one warning `GDN-TEST-001` finding. |
+| G | [tokio-rs/tokio#8878](https://github.com/tokio-rs/tokio/pull/8878) | Rust source and test paths both changed | Complete input; four changed-file patches available; informational `GDN-TEST-001` finding and `not_evaluated` check because path presence cannot establish test relevance. |
+| H | [zed-industries/zed#58788](https://github.com/zed-industries/zed/pull/58788) | Incomplete patch coverage | Eight files inspected; at least one file had no patch. The report set `input_complete: false`, marked `GDN-DIFF-001` `not_evaluated`, and included limitations explaining that full diff coverage was unavailable. The CLI stderr warned users to inspect limitations before relying on findings. |
+
+These records are retained locally in `g3-live-reviews-20261206-054250/` and `g3-incomplete-input-20261206-060317/`; they are not committed as a dataset. The API-change case establishes that the lexical detector emitted a signal for this observed declaration, not that it performed semantic Rust analysis or judged API compatibility. The incomplete-input case exercises a live missing-patch outcome; it does not establish live pagination truncation, a live page-fetch failure, or every incomplete-listing condition.
+
 ### What these observations establish
 
-- The anonymous public-repository path can retrieve metadata and patches for these three examples without a configured GitHub token or App credentials.
-- The CLI can pass three distinct change profiles through the existing deterministic review/report path: source/test paths, workflow files, and dependency manifests/lockfiles.
+- The three initial anonymous examples establish that the public-repository path retrieved metadata and patches without a configured GitHub token or App credentials. The saved outputs for the five additional reports do not independently establish their authentication environment.
+- Across the eight recorded live observations, the CLI exercised source/test-path changes, workflow changes, dependency manifest/lockfile changes, documentation-only changes, a potential public API addition, source changes without an obvious test-path change, and missing-patch incomplete input.
 - The current test-path rule conservatively declines to infer source-to-test coverage from path names alone.
 - The current workflow and dependency rules produce review signals for the corresponding changed-file categories.
-- The tested reports represented their collected inputs as complete and reported no collection limitations for these cases.
+- The four additional complete-input reports declared no collection limitations; the fifth additional report explicitly declared incomplete input because patch coverage was unavailable.
 
 ### What they do not establish
 
 - They do not establish that any finding was correct, incorrect, useful, or actionable; no independent maintainer labels or reviewer judgments were collected.
 - They do not measure precision, recall, false-positive rate, false-negative rate, review fatigue, time saved, or security effectiveness.
-- Three selected public PRs do not represent the distribution or difficulty of real pull requests.
+- Eight selected public PR observations still do not represent the distribution or difficulty of real pull requests.
 - They do not test authenticated private-repository access, GitHub App installation behavior, write paths, or policy loading.
-- They do not establish behavior for incomplete file listings, missing/truncated patches, API changes, malformed responses, rate limits, network failures, or other error paths.
+- The live observations include one positive public-API lexical signal and one live missing-patch/incomplete-input case, but they do not establish semantic API compatibility analysis, API-detector recall, live incomplete-pagination handling, live page-fetch failure behavior, or every malformed/incomplete API response path. Separately, deterministic localhost HTTP-adapter tests cover successful JSON/header handling, HTTP 403/429 status handling without response-body disclosure, malformed JSON, redirects, and the 4 MiB response bound. They do not establish GitHub-specific rate-limit recovery (including `Retry-After`/reset handling), real network failure behavior, timeout behavior, or live rate-limit recovery.
 - They do not test every rule or prove that a `passed` result is correct outside the exact evidence available in each report.
 
 Keep these cases separate from the 18 synthetic fixtures. Do not add them to synthetic fixture counts or use them to calculate quality metrics.
@@ -108,27 +122,27 @@ The raw repeat observations are retained locally in `g3-resource-repeat-20261206
 The current evidence supports closing neither production-quality evaluation nor the full G3.3 measurement gate. The following gaps remain explicit:
 
 1. **Independent real-world labels:** Collect a broader, privacy-conscious set of real PR examples with maintainer judgments about finding correctness, missed issues, usefulness, and dismissals before considering quality metrics.
-2. **API-change profile:** Exercise public API additions and relevant negative cases against real or carefully reviewed examples. The synthetic corpus includes public-looking Rust declaration and comment/string negative cases, but the three live CLI runs did not include a public-API change profile.
-3. **Incomplete-input and collector boundaries:** The synthetic corpus models incomplete listings and missing patches, and a focused unit test verifies that the patch-budget helper accepts exactly 2 MiB and rejects the next byte. The real CLI collection path has not yet been exercised end-to-end for pagination stops, missing-patch responses, or an API response that crosses the retained patch budget. G3E-015 remains a report-state fixture, not a collector integration test.
-4. **Error handling:** Exercise and document API/network errors, rate limits, malformed or unexpected responses, and partial retrieval. These cases are not established by the three successful live runs.
+2. **API-change profile:** A live Hyper PR now exercises a positive public-API addition signal, and the synthetic corpus includes public-looking Rust declaration and comment/string negative cases. Broader independently reviewed positive and negative examples are still needed before making claims about detector quality, recall, or semantic API compatibility.
+3. **Incomplete-input and collector boundaries:** The synthetic corpus models incomplete listings and missing patches. Eight deterministic collector tests exercise pagination completion, the ten-page stop, missing patches, exact patch-budget boundaries, retention behavior, and page-fetch error propagation. A live Zed PR review also encountered unavailable patch coverage and correctly returned `input_complete: false` with `GDN-DIFF-001` `not_evaluated`. The deterministic tests still use a stubbed page fetcher; the live case does not establish incomplete pagination, live page-fetch failure, or every malformed API payload. G3E-015 remains a report-state fixture, not a live pagination-limit integration test.
+4. **Error handling:** Local HTTP-adapter tests cover HTTP 403/429 responses, malformed JSON, redirects, oversized bodies, expected request headers, and successful parsing. The adapter rejects non-2xx responses and does not echo error response bodies. Still untested are connection failures, read/write/connect timeout behavior, GitHub rate-limit headers and reset/retry guidance, unexpected-but-valid JSON shapes, and end-to-end partial retrieval.
 5. **Broader operational behavior:** Long-running operation, concurrent reviews, full application memory, and private-repository/App-authenticated operation remain outside the evidence collected so far.
 
 Do not expand product scope to close these gaps. Prefer a small, bounded evaluation follow-up, and only collect additional real PR data with appropriate privacy and maintainer review.
 
 ## G3.3 checkpoint assessment
 
-**Status: IN PROGRESS — synthetic corpus and three-process resource repetition are verified; selected anonymous live integrations are recorded; evaluation closure criteria are not yet fully met.**
+**Status: IN PROGRESS — synthetic corpus and three-process resource repetition are verified; eight live CLI observations are recorded (including a positive public-API signal and one missing-patch/incomplete-input case); evaluation closure criteria are not yet fully met.**
 
 Completed evidence:
 - The 18-case synthetic corpus is version-controlled and reproducible.
 - Expected fixture outcomes have explicit rationales and the test exercises production review and schema-v2 report construction.
-- Three anonymous, read-only live CLI integrations completed for three distinct change profiles.
+- Eight live CLI observations are recorded: three initial anonymous integrations plus five additional public-PR reports covering documentation-only, public-API addition, source without an obvious test-path change, source/test-path changes, and missing-patch incomplete input. The additional five records' authentication environment is not independently established by their saved outputs.
 - Six synthetic resource profiles each completed in three independent processes (18 total) on the current Linux Mint 22.3 device; raw local outputs and process-level measurements are retained and summarized in the resource benchmark document.
 
 Not yet established:
 - Representative or independently labeled real-world quality data.
 - Meaningful production precision/recall or reviewer-impact metrics.
-- Live API-change, incomplete-input, and error-handling behavior.
+- Broader API-change quality/negative-case evaluation, live incomplete-listing/pagination and page-fetch-failure behavior, connection/timeout behavior, and GitHub rate-limit reset/retry handling remain unestablished.
 
 G3.3 should remain open until the maintainer and implementation review decide whether the remaining gaps require a narrowly scoped follow-up or are explicitly deferred with a reduced claim. Do not silently mark the evaluation gate complete.
 
