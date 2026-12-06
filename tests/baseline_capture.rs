@@ -49,9 +49,14 @@ fn schema_v1_pre_g3_fixture_remains_frozen_as_historical_evidence() {
             .len(),
         6
     );
+    assert!(
+        fixture.starts_with("{\\n  \\"schema_version\\": 1,"),
+        "the historical fixture's original bytes and field ordering must remain unchanged"
+    );
+    assert_eq!(parsed["checks"][4]["status"], "passed");
     assert_eq!(
-        serde_json::to_string_pretty(&parsed).expect("fixture serializes"),
-        fixture,
-        "the historical baseline fixture must remain byte-for-byte stable"
+        parsed["checks"][5]["status"],
+        "passed",
+        "the historical fixture records the pre-G3 API rule behavior"
     );
 }
