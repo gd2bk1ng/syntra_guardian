@@ -979,7 +979,7 @@ mod tests {
     #[test]
     fn production_schema_v2_preserves_positive_api_finding_with_missing_rust_patch() {
         let input = snapshot(vec![
-            changed_file("src/lib.rs", Some("@@ -1 +1,2 @@\\n-old\\n+pub fn new_api() {}")),
+            changed_file("src/lib.rs", Some("@@ -1 +1,2 @@\n-old\n+pub fn new_api() {}")),
             changed_file("src/runtime.rs", None),
         ]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
