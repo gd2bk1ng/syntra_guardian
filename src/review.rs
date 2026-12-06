@@ -80,6 +80,135 @@ pub struct ChangedFile {
     pub patch: Option<String>,
 }
 
+/// Return added workflow diff lines that match the bounded privilege heuristic.
+///
+/// Context lines are read only to determine whether added permission keys are
+/// inside a permissions mapping or an event key is inside the root `on:` map.
+/// This is deliberately not a YAML parser; unsupported layouts remain a blind spot.
+pub(crate) fn workflow_added_line_matches(patch: &str) -> Vec<String> {
+    let mut matches = Vec::new();
+    let mut permissions_indent: Option<usize> = None;
+    let mut on_indent: Option<usize> = None;
+
+    for line in patch.lines() {
+        if line.starts_with("@@") {
+            permissions_indent = None;
+            on_indent = None;
+            continue;
+        }
+
+        let (added, content) = if let Some(content) = line.strip_prefix('+') {
+            if line.starts_with("+++") {
+                continue;
+            }
+            (true, content)
+        } else if let Some(content) = line.strip_prefix(' ') {
+            (false, content)
+        } else {
+            continue;
+        };
+
+        let content = strip_yaml_comment(content);
+        let trimmed = content.trim_start();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let indent = content.len() - trimmed.len();
+
+        if permissions_indent.is_some_and(|parent| indent <= parent) {
+            permissions_indent = None;
+        }
+        if on_indent.is_some_and(|parent| indent <= parent) {
+            on_indent = None;
+        }
+
+        if let Some((key, value)) = trimmed.split_once(':') {
+            let key = normalize_yaml_key(key.trim());
+            if key == "on" && indent == 0 {
+                on_indent = Some(indent);
+                if added && contains_event_name(value, "pull_request_target") {
+                    matches.push(line.trim().to_owned());
+                }
+            } else if added
+                && on_indent.is_some_and(|parent| indent > parent)
+                && key == "pull_request_target"
+            {
+                matches.push(line.trim().to_owned());
+            }
+
+            if key == "permissions" {
+                permissions_indent = Some(indent);
+                if added && contains_write_permission(value) {
+                    matches.push(line.trim().to_owned());
+                }
+            } else if added
+                && permissions_indent.is_some_and(|parent| indent > parent)
+                && is_permission_key(key)
+                && is_write_scalar(value)
+            {
+                matches.push(line.trim().to_owned());
+            }
+        }
+    }
+
+    matches.sort();
+    matches.dedup();
+    matches
+}
+
+fn normalize_yaml_key(key: &str) -> &str {
+    key.trim_matches(['"', '\''])
+}
+
+fn contains_event_name(value: &str, event: &str) -> bool {
+    value
+        .split(|character: char| {
+            character.is_ascii_whitespace() || matches!(character, '[' | ']' | ',' | '"' | '\'')
+        })
+        .any(|token| token == event)
+}
+
+fn strip_yaml_comment(line: &str) -> &str {
+    line.find('#')
+        .filter(|index| {
+            *index == 0
+                || line[..*index]
+                    .chars()
+                    .next_back()
+                    .is_some_and(char::is_whitespace)
+        })
+        .map_or(line, |index| &line[..index])
+}
+
+fn contains_write_permission(value: &str) -> bool {
+    let value = value.trim();
+    if is_write_scalar(value) {
+        return true;
+    }
+    value
+        .split([',', '{', '}'])
+        .filter_map(|part| part.split_once(':').map(|(_, value)| value))
+        .any(is_write_scalar)
+}
+
+fn is_permission_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
+}
+
+fn is_write_scalar(value: &str) -> bool {
+    let value = value.trim().trim_matches(|character: char| {
+        character == ','
+            || character == '{'
+            || character == '}'
+            || character == '"'
+            || character == 39 as char
+    });
+    matches!(value, "write" | "write-all")
+}
+
 /// Machine-readable result of deterministic review.
 #[derive(Debug, Clone, Serialize)]
 pub struct ReviewReport {
@@ -224,38 +353,26 @@ pub fn review(snapshot: &PullRequestSnapshot) -> ReviewReport {
     let mut workflow_evidence = Vec::new();
     for file in &workflow_files {
         if let Some(patch) = &file.patch {
-            for line in patch
-                .lines()
-                .filter(|line| line.starts_with('+') && !line.starts_with("+++"))
-            {
-                let lower = line.to_ascii_lowercase();
-                if lower.contains("pull_request_target")
-                    || lower.contains("write-all")
-                    || (lower.contains("permissions:") && lower.contains("write"))
-                    || (lower.contains("contents:") && lower.contains("write"))
-                    || (lower.contains("pull-requests:") && lower.contains("write"))
-                {
-                    workflow_evidence.push(format!("{}: {}", file.filename, line.trim()));
-                }
-            }
+            workflow_evidence.extend(
+                workflow_added_line_matches(patch)
+                    .into_iter()
+                    .map(|line| format!("{}: {}", file.filename, line)),
+            );
         }
     }
     if !workflow_files.is_empty() {
         let suspicious = !workflow_evidence.is_empty();
         findings.push(ReviewFinding {
             rule_id: "GDN-WORKFLOW-001".to_owned(),
-            severity: if suspicious {
-                FindingSeverityJson::Error
-            } else {
-                FindingSeverityJson::Warning
-            },
+            // A lexical signal cannot establish effective permissions or exploitability.
+            severity: FindingSeverityJson::Warning,
             title: if suspicious {
-                "Potentially privileged workflow change".to_owned()
+                "Potentially privileged workflow pattern (heuristic)".to_owned()
             } else {
                 "Workflow changes require maintainer review".to_owned()
             },
             detail: if suspicious {
-                "Added workflow lines contain a privileged trigger or write-permission pattern. This lexical check is not a complete YAML or Actions security analysis.".to_owned()
+                "Added workflow lines match a privileged trigger or write-permission pattern. This bounded lexical heuristic is not a YAML parser and cannot establish effective permissions or exploitability.".to_owned()
             } else {
                 "A workflow file changed. Review triggers, permissions, action pinning, and untrusted-input handling.".to_owned()
             },
