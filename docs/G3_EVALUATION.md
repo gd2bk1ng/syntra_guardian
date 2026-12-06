@@ -10,20 +10,20 @@ The corpus is a regression and behavior-characterization tool. It is **not** a r
 
 Run the corpus test with the repository's locked dependencies:
 
-\`\`\`sh
+```sh
 CARGO_BUILD_JOBS=2 cargo test --test evaluation_corpus --locked
-\`\`\`
+```
 
-The test invokes the production \`review\` function and \`ReviewReportV2::from_snapshot\`. It checks fixture outcomes, validates selected structured evidence, and verifies stable schema-v2 serialization across repeated evaluations. It does not call GitHub, use model APIs, or execute fixture content.
+The test invokes the production `review` function and `ReviewReportV2::from_snapshot`. It checks fixture outcomes, validates selected structured evidence, and verifies stable schema-v2 serialization across repeated evaluations. It does not call GitHub, use model APIs, or execute fixture content.
 
 Run the full verification gates separately:
 
-\`\`\`sh
+```sh
 CARGO_BUILD_JOBS=2 cargo check --all-targets --locked
 CARGO_BUILD_JOBS=2 cargo test --all-targets --locked
 CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings
 git diff --check
-\`\`\`
+```
 
 ## Corpus coverage
 
@@ -47,7 +47,7 @@ Expected outcomes are labels for the current implementation's intended observabl
 The synthetic set is deliberately small and hand-authored. It is useful for deterministic regression checks and examples of known limitations, but it is not suitable for meaningful aggregate precision/recall estimates. In particular:
 
 - A workflow-file change currently produces a workflow finding even when the changed line is a harmless comment; G3E-007 records this known broad signal.
-- A changed test path cannot prove that tests cover the changed source; G3E-002 and G3E-003 deliberately share the same \`not_evaluated\` outcome.
+- A changed test path cannot prove that tests cover the changed source; G3E-002 and G3E-003 deliberately share the same `not_evaluated` outcome.
 - Public API detection is a bounded added-line lexical heuristic, not Rust parsing or semantic API compatibility analysis.
 - G3E-015 models the explicit patch-budget stop state. It does not allocate a patch at the 2 MiB boundary or independently test the collector's byte accounting.
 - The corpus does not currently include independently labeled real PRs, reviewer judgments, or a complete oracle for all possible findings.
