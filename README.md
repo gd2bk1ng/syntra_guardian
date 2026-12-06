@@ -1,12 +1,12 @@
 # Syntra Guardian
 
-**An open-source, model-agnostic AI development and governance agent for the Syntra ecosystem.**
+**An open-source, model-agnostic development review and governance tool for the Syntra ecosystem.**
 
 Syntra Guardian is being built to inspect, review, plan, implement, test, and explain software changes under explicit human-defined constraints. It supports SyntraLang, Syntra Kernel, Syntra OS, and external repositories without requiring those projects to depend on Guardian.
 
 ## Current implementation
 
-**G1 read-only review prototype with initial GitHub App authentication — implementation in progress; local maintainer verification required.**
+**Current state: bounded, read-only deterministic pull-request review, a tested schema-v2 report model, and initial GitHub App authentication code. The CLI still emits schema v1. G3.0–G3.2 implementation slices are merged; G3.3 evaluation and G3.4 release documentation remain in progress.**
 
 The guardian CLI retrieves GitHub pull-request metadata and changed-file patches, then runs bounded deterministic checks. It does not execute pull-request code, write to GitHub, approve reviews, or merge pull requests.
 
