@@ -52,7 +52,7 @@ struct InstallationTokenResponse {
 /// the legacy read-only token fallback or anonymous access.
 pub(crate) fn installation_token_for_repository(
     repository: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Zeroizing<String>>, String> {
     let Some(config) = load_config()? else {
         return Ok(None);
     };
@@ -257,7 +257,7 @@ fn request_installation_token(
     config: &AppConfig,
     repository: &str,
     jwt: &str,
-) -> Result<String, String> {
+) -> Result<Zeroizing<String>, String> {
     let url = format!(
         "https://api.github.com/app/installations/{}/access_tokens",
         config.installation_id
@@ -317,7 +317,7 @@ fn request_installation_token(
 
     validate_token_permissions(&token_response.permissions)?;
 
-    Ok(token.to_string())
+    Ok(token)
 }
 
 #[cfg(test)]

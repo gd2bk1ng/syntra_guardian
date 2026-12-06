@@ -73,14 +73,14 @@ fn run() -> Result<(), String> {
     }
 
     let app_token = github_app::installation_token_for_repository(repo)?;
-    let auth_token = app_token
-        .or_else(|| {
-            env::var("GITHUB_TOKEN")
-                .ok()
-                .map(|token| token.trim().to_owned())
-                .filter(|token| !token.is_empty())
-        })
-        .map(Zeroizing::new);
+    // Move the environment-owned String directly into Zeroizing. Reject
+    // surrounding whitespace instead of creating a trimmed credential copy.
+    let auth_token = app_token.or_else(|| {
+        env::var("GITHUB_TOKEN")
+            .ok()
+            .map(Zeroizing::new)
+            .filter(|token| !token.trim().is_empty() && token.trim() == token.as_str())
+    });
     let auth_token_ref = auth_token.as_ref().map(|token| token.as_str());
 
     let base_url = format!("https://api.github.com/repos/{repo}/pulls/{number}");
