@@ -68,7 +68,8 @@ fn synthetic_snapshot(config: &Config) -> PullRequestSnapshot {
                     0 => format!(".github/workflows/ci-{index}.yml"),
                     1 => format!("src/module_{index}.rs"),
                     2 => format!("tests/module_{index}.rs"),
-                    _ => format!("Cargo.extra-{index}.toml"),
+                    _ if index == 3 => "Cargo.toml".to_owned(),
+                    _ => format!("docs/fixture-{index}.md"),
                 }
             } else {
                 format!("docs/generated-{index}.md")
