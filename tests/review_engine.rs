@@ -113,7 +113,7 @@ fn positive_api_evidence_is_preserved_when_another_rust_patch_is_missing() {
     let mut unavailable = file("src/runtime.rs", "");
     unavailable.patch = None;
     let report = review(&snapshot(vec![
-        file("src/lib.rs", "@@ -1 +1,2 @@\\n-old\\n+pub fn new_api() {}"),
+        file("src/lib.rs", "@@ -1 +1,2 @@\n-old\n+pub fn new_api() {}"),
         unavailable,
     ]));
     assert!(report.findings.iter().any(|finding| {
@@ -131,7 +131,7 @@ fn positive_api_evidence_is_preserved_when_another_rust_patch_is_missing() {
 fn complete_rust_patch_coverage_can_pass_when_no_public_declaration_is_detected() {
     let report = review(&snapshot(vec![file(
         "src/lib.rs",
-        "@@ -1 +1 @@\\n-private implementation",
+        "@@ -1 +1 @@\n-private implementation",
     )]));
     assert!(report.checks.iter().any(|check| {
         check.rule_id == "GDN-API-001" && matches!(check.status, ReviewStatus::Passed)
