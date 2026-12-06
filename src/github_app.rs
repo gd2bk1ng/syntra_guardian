@@ -5,14 +5,20 @@
 
 use std::{
     env,
-    fs::{self, File},
+    fs::{File, OpenOptions},
     io::Read,
+    path::Path,
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(not(unix))]
+use std::fs;
+
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde::{Deserialize, Serialize};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+use zeroize::Zeroizing;
 
 const API_VERSION: &str = "2022-11-28";
 const MAX_PRIVATE_KEY_BYTES: u64 = 16 * 1024;
@@ -51,8 +57,9 @@ pub(crate) fn installation_token_for_repository(
         return Ok(None);
     };
 
+    // Zeroize the application-owned PEM buffer when it leaves scope.
     let private_key = read_private_key(&config.private_key_path)?;
-    let signing_key = EncodingKey::from_rsa_pem(&private_key)
+    let signing_key = EncodingKey::from_rsa_pem(private_key.as_slice())
         .map_err(|_| "GitHub App private key is not a valid RSA PEM key".to_owned())?;
 
     let now = SystemTime::now()
@@ -68,8 +75,13 @@ pub(crate) fn installation_token_for_repository(
     };
     let mut header = Header::new(Algorithm::RS256);
     header.typ = Some("JWT".to_owned());
-    let jwt = encode(&header, &claims, &signing_key)
-        .map_err(|_| "could not sign GitHub App authentication JWT".to_owned())?;
+
+    // The JWT is a short-lived credential; clear its application-owned
+    // buffer after the installation-token exchange completes.
+    let jwt = Zeroizing::new(
+        encode(&header, &claims, &signing_key)
+            .map_err(|_| "could not sign GitHub App authentication JWT".to_owned())?,
+    );
 
     request_installation_token(&config, repository, &jwt).map(Some)
 }
@@ -122,11 +134,50 @@ fn config_from_values(
     }))
 }
 
-fn read_private_key(path: &std::path::Path) -> Result<Vec<u8>, String> {
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|_| "could not inspect GitHub App private-key file".to_owned())?;
-    if !metadata.file_type().is_file() {
-        return Err("GitHub App private key must be a regular, non-symlink file".to_owned());
+/// Open and validate the key through the opened file handle.
+///
+/// On Unix, O_NOFOLLOW prevents the final path component from being replaced
+/// with a symlink between validation and opening. The metadata checks are
+/// performed on the opened descriptor, not on a prior path lookup.
+fn open_private_key_file(path: &Path) -> Result<File, String> {
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(path)
+            .map_err(|_| "could not safely open GitHub App private-key file".to_owned())?
+    };
+
+    // Non-Unix fallback: reject symlinks before opening and validate the
+    // opened handle afterward. This is not claimed to provide Unix O_NOFOLLOW
+    // race resistance on platforms without an equivalent safe std API.
+    #[cfg(not(unix))]
+    let file = {
+        let before = fs::symlink_metadata(path)
+            .map_err(|_| "could not inspect GitHub App private-key file".to_owned())?;
+        if !before.file_type().is_file() {
+            return Err("GitHub App private key must be a regular, non-symlink file".to_owned());
+        }
+        let opened = OpenOptions::new()
+            .read(true)
+            .open(path)
+            .map_err(|_| "could not open GitHub App private-key file".to_owned())?;
+        let after = opened
+            .metadata()
+            .map_err(|_| "could not inspect opened GitHub App private-key file".to_owned())?;
+        if !after.is_file() || before.len() != after.len() {
+            return Err("GitHub App private-key file changed while being opened".to_owned());
+        }
+        opened
+    };
+
+    let metadata = file
+        .metadata()
+        .map_err(|_| "could not inspect opened GitHub App private-key file".to_owned())?;
+    if !metadata.is_file() {
+        return Err("GitHub App private key must be a regular file".to_owned());
     }
 
     #[cfg(unix)]
@@ -144,9 +195,15 @@ fn read_private_key(path: &std::path::Path) -> Result<Vec<u8>, String> {
         return Err("GitHub App private-key file has an invalid size".to_owned());
     }
 
-    let file = File::open(path)
-        .map_err(|_| "could not open GitHub App private-key file".to_owned())?;
-    let mut contents = Vec::with_capacity(metadata.len() as usize);
+    Ok(file)
+}
+
+fn read_private_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, String> {
+    let file = open_private_key_file(path)?;
+    let metadata = file
+        .metadata()
+        .map_err(|_| "could not inspect opened GitHub App private-key file".to_owned())?;
+    let mut contents = Zeroizing::new(Vec::with_capacity(metadata.len() as usize));
     file.take(MAX_PRIVATE_KEY_BYTES + 1)
         .read_to_end(&mut contents)
         .map_err(|_| "could not read GitHub App private-key file".to_owned())?;
@@ -154,6 +211,15 @@ fn read_private_key(path: &std::path::Path) -> Result<Vec<u8>, String> {
         return Err("GitHub App private-key file has an invalid size".to_owned());
     }
     Ok(contents)
+}
+
+fn validate_token_expiry(expires_at: &str, now: OffsetDateTime) -> Result<(), String> {
+    let expiry = OffsetDateTime::parse(expires_at, &Rfc3339)
+        .map_err(|_| "GitHub returned an invalid installation-token expiry timestamp".to_owned())?;
+    if expiry <= now {
+        return Err("GitHub returned an expired installation token".to_owned());
+    }
+    Ok(())
 }
 
 fn request_installation_token(
@@ -196,7 +262,7 @@ fn request_installation_token(
             }
         })?;
 
-    let mut response_body = Vec::new();
+    let mut response_body = Zeroizing::new(Vec::new());
     response
         .into_reader()
         .take(MAX_RESPONSE_BYTES + 1)
@@ -210,10 +276,10 @@ fn request_installation_token(
         .map_err(|_| "GitHub returned an invalid installation-token response".to_owned())?;
     if token_response.token.trim().is_empty()
         || token_response.token.trim() != token_response.token
-        || token_response.expires_at.trim().is_empty()
     {
         return Err("GitHub returned an incomplete installation-token response".to_owned());
     }
+    validate_token_expiry(&token_response.expires_at, OffsetDateTime::now_utc())?;
 
     for (permission, access) in &token_response.permissions {
         if !matches!(permission.as_str(), "metadata" | "contents" | "pull_requests")
@@ -240,7 +306,44 @@ fn request_installation_token(
 
 #[cfg(test)]
 mod tests {
-    use super::config_from_values;
+    use super::{config_from_values, read_private_key, validate_token_expiry, MAX_PRIVATE_KEY_BYTES};
+    use std::{
+        fs::{self, OpenOptions},
+        io::Write,
+        path::PathBuf,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+    use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    fn temporary_path(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "syntra-guardian-{label}-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    fn write_private_key_fixture(path: &PathBuf, bytes: &[u8], mode: u32) {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .unwrap();
+        file.write_all(bytes).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(mode)).unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+    }
+
+    fn fixed_time(value: &str) -> OffsetDateTime {
+        OffsetDateTime::parse(value, &Rfc3339).unwrap()
+    }
 
     #[test]
     fn app_authentication_is_disabled_when_no_values_are_set() {
@@ -281,5 +384,74 @@ mod tests {
         assert_eq!(config.client_id, "client-id");
         assert_eq!(config.installation_id, 12345);
         assert_eq!(config.private_key_path.to_string_lossy(), "/secure/key.pem");
+    }
+
+    #[test]
+    fn private_key_reader_accepts_a_restricted_regular_file() {
+        let path = temporary_path("private-key");
+        write_private_key_fixture(&path, b"test-key-material", 0o600);
+        let contents = read_private_key(&path).unwrap();
+        assert_eq!(contents.as_slice(), b"test-key-material");
+        fs::remove_file(path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_key_reader_rejects_symlinks() {
+        use std::os::unix::fs::symlink;
+        let target = temporary_path("symlink-target");
+        let link = temporary_path("symlink");
+        write_private_key_fixture(&target, b"test-key-material", 0o600);
+        symlink(&target, &link).unwrap();
+        assert!(read_private_key(&link).is_err());
+        fs::remove_file(link).unwrap();
+        fs::remove_file(target).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_key_reader_rejects_broad_permissions() {
+        let path = temporary_path("broad-permissions");
+        write_private_key_fixture(&path, b"test-key-material", 0o644);
+        let error = read_private_key(&path).unwrap_err();
+        assert!(error.contains("permissions"));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn private_key_reader_rejects_empty_and_oversized_files() {
+        let empty = temporary_path("empty-key");
+        write_private_key_fixture(&empty, b"", 0o600);
+        assert!(read_private_key(&empty).is_err());
+        fs::remove_file(empty).unwrap();
+
+        let oversized = temporary_path("oversized-key");
+        write_private_key_fixture(
+            &oversized,
+            &vec![b'x'; MAX_PRIVATE_KEY_BYTES as usize + 1],
+            0o600,
+        );
+        assert!(read_private_key(&oversized).is_err());
+        fs::remove_file(oversized).unwrap();
+    }
+
+    #[test]
+    fn token_expiry_accepts_a_future_rfc3339_timestamp() {
+        let now = fixed_time("2030-01-01T00:00:00Z");
+        assert!(validate_token_expiry("2030-01-01T00:01:00Z", now).is_ok());
+    }
+
+    #[test]
+    fn token_expiry_rejects_an_expired_timestamp() {
+        let now = fixed_time("2030-01-01T00:00:00Z");
+        let error = validate_token_expiry("2029-12-31T23:59:59Z", now).unwrap_err();
+        assert!(error.contains("expired"));
+    }
+
+    #[test]
+    fn token_expiry_rejects_malformed_timestamps() {
+        let now = fixed_time("2030-01-01T00:00:00Z");
+        let error = validate_token_expiry("not-a-timestamp", now).unwrap_err();
+        assert!(error.contains("invalid"));
     }
 }
