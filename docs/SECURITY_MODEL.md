@@ -2,6 +2,8 @@
 
 ## Security objectives
 
+The current dependency baseline uses jsonwebtoken 10.4.0 with the AWS-LC backend and time 0.3.55. Guardian's minimum supported Rust version is 1.88 to accommodate these patched dependency releases.
+
 - Prevent untrusted pull-request content from controlling the rules used to evaluate itself.
 - Avoid executing pull-request code in privileged review workflows.
 - Minimize credentials, permissions, network access, and retained data.
@@ -13,9 +15,23 @@
 
 The G1 CLI retrieves pull-request metadata and changed-file patches using GitHub REST GET requests. It never runs build scripts, tests, binaries, or other code from the pull request. It does not write comments, submit reviews, approve, merge, push, or change repository settings.
 
-Public repositories can be inspected anonymously. If `GITHUB_TOKEN` is supplied, it must be a fine-grained, read-only token limited to the target repository and only the metadata/pull-request read permissions needed. Do not supply a write-capable token to this prototype. Token scope is the operator's responsibility; the CLI does not elevate or validate token permissions.
+Public repositories can be inspected anonymously. The legacy GITHUB_TOKEN fallback is operator-managed and must be a fine-grained, read-only token limited to the target repository and only the metadata/pull-request read permissions needed. Do not supply a write-capable token to this prototype.
 
-The HTTP client has connection/read/write timeouts and a response-size bound. Pagination, file count, and combined patch bytes are bounded. A missing patch, malformed commit identifier, or truncated listing results in an incomplete report rather than a claim of complete review.
+## GitHub App credential boundary
+
+When all GitHub App configuration variables are present, Guardian:
+
+1. Opens the PEM key as a regular file and enforces a 16 KiB size limit. On Unix, it uses O_NOFOLLOW, O_CLOEXEC, and O_NONBLOCK and validates metadata on the opened file descriptor, rejecting symlinks, blocking special-file opens, and group/other permissions. The non-Unix fallback rejects observed symlinks and rechecks the opened handle, but does not claim the same race resistance as Unix O_NOFOLLOW. It does not validate platform-specific file ACLs; protect the key with the operating system's user-only file and directory permissions.
+2. Holds the application-owned PEM buffer in a zeroizing container and scopes it to the signing operation. It creates an RS256 JWT using the App Client ID as issuer, with an issued-at clock-skew allowance and an expiration below ten minutes. The JWT and local authorization-header buffers are also zeroized after use.
+3. Exchanges the JWT for an installation access token. HTTP redirects are disabled for both the token exchange and PR API requests so bearer credentials are not forwarded to redirect destinations.
+4. Requests only pull_requests: read, scoped to the one repository being reviewed. GitHub's Get a pull request endpoint accepts Pull requests: read as an alternative to Contents: read, while the List pull request files endpoint requires Pull requests: read. Guardian therefore does not request repository contents access. Metadata remains the baseline read-only repository permission.
+5. Parses the returned RFC 3339 expiry and rejects malformed or already-expired tokens. It checks returned permissions against an allowlist containing only metadata: read and pull_requests: read, rejects Contents access even when read-only, and keeps the access token in process memory only. The deserialized token field is moved into a zeroizing owner, and that same zeroizing owner is returned to the CLI without converting the token back into an ordinary String. The legacy GITHUB_TOKEN environment String is moved directly into a zeroizing owner; surrounding whitespace is rejected rather than trimmed into a second credential copy. The CLI retains either credential in a zeroizing owner for its full application-owned lifetime. Local authorization-header buffers are also zeroized when their scopes end. HTTP-library internal copies, allocator behavior, environment/runtime internals, and process-level memory erasure are outside this guarantee.
+
+Partial App configuration fails closed. The private key is never accepted from an environment variable or command-line argument, and its contents are never logged. The PEM input buffer is zeroized. The selected jsonwebtoken release partially zeroizes EncodingKey on drop, but its PEM parsing intermediate is not guaranteed to be erased; Guardian limits key objects to the signing scope and does not claim complete process-memory erasure. The App private key must remain outside the repository and be protected by the local operating system. Token refresh/persistence and webhook processing are not implemented.
+
+The CI workflow runs tests against pull-request code with a read-only repository token and no configured application private key or other repository secrets. Checkout uses persist-credentials: false so the token is not left in the worktree's Git configuration after checkout. This is defense in depth; the workflow must continue to avoid privileged events and untrusted-code access to secrets.
+
+The GitHub App installation itself must be restricted to explicitly selected repositories. Guardian cannot independently prove the installation's repository-selection setting from its local configuration; GitHub enforces the installation boundary.
 
 ## Untrusted input and rule limits
 
@@ -23,13 +39,9 @@ PR titles, metadata, filenames, and patch contents are untrusted data. They are 
 
 The current deterministic rules are compiled into the Guardian program. The PR cannot modify the running review rules by changing its own files. A separately versioned policy configuration with independently verified provenance is still future G1 work.
 
-## Future GitHub App identity
-
-A dedicated Guardian GitHub App should be installed only on explicitly selected repositories with minimal permissions. Read-only inspection must be kept separate from any future comment/write permission. The current CLI does not create or impersonate a bot identity.
-
 ## Workflow integration
 
-Do not execute pull-request code with privileged credentials. Do not use `pull_request_target` for the initial inspector. No secrets should be made available to untrusted pull-request content. Any future write permission requires a separate threat model and explicit maintainer authorization.
+Do not execute pull-request code with privileged credentials. Do not use pull_request_target for the initial inspector. No secrets should be made available to untrusted pull-request content. Any future write permission requires a separate threat model and explicit maintainer authorization.
 
 ## Findings and AI
 
