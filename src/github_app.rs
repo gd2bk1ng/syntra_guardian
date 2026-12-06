@@ -298,7 +298,18 @@ fn request_installation_token(
         return Err("GitHub installation-token response exceeded its size limit".to_owned());
     }
 
-    let mut token_response: InstallationTokenResponse = serde_json::from_slice(&response_body)
+    parse_installation_token_response(&response_body, OffsetDateTime::now_utc())
+}
+
+/// Parse GitHub's response without interpreting the installation token's
+/// representation. GitHub may change token formats and lengths; the token is
+/// an opaque credential whose expiry and granted permissions are validated
+/// independently.
+fn parse_installation_token_response(
+    response_body: &[u8],
+    now: OffsetDateTime,
+) -> Result<Zeroizing<String>, String> {
+    let mut token_response: InstallationTokenResponse = serde_json::from_slice(response_body)
         .map_err(|_| "GitHub returned an invalid installation-token response".to_owned())?;
     // Move the credential out of the deserialized response so its only owned
     // application-level copy is protected by Zeroizing.
@@ -306,18 +317,16 @@ fn request_installation_token(
     if token.trim().is_empty() || token.trim() != token.as_str() {
         return Err("GitHub returned an incomplete installation-token response".to_owned());
     }
-    validate_token_expiry(&token_response.expires_at, OffsetDateTime::now_utc())?;
-
+    validate_token_expiry(&token_response.expires_at, now)?;
     validate_token_permissions(&token_response.permissions)?;
-
     Ok(token)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_PRIVATE_KEY_BYTES, config_from_values, read_private_key, validate_token_expiry,
-        validate_token_permissions,
+        MAX_PRIVATE_KEY_BYTES, config_from_values, parse_installation_token_response,
+        read_private_key, validate_token_expiry, validate_token_permissions,
     };
     use std::{
         fs::{self, OpenOptions},
@@ -443,6 +452,50 @@ mod tests {
         write_private_key_fixture(&oversized, &oversized_contents, 0o600);
         assert!(read_private_key(&oversized).is_err());
         fs::remove_file(oversized).unwrap();
+    }
+
+    fn installation_token_response(token: &str) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "token": token,
+            "expires_at": "2030-01-01T00:01:00Z",
+            "permissions": {
+                "metadata": "read",
+                "pull_requests": "read"
+            }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn installation_token_response_accepts_classic_opaque_token() {
+        let expected = "ghs_classic_short_fixture";
+        let body = installation_token_response(expected);
+        let token = parse_installation_token_response(
+            &body,
+            fixed_time("2030-01-01T00:00:00Z"),
+        )
+        .unwrap();
+        assert_eq!(token.as_str(), expected);
+    }
+
+    #[test]
+    fn installation_token_response_accepts_long_stateless_opaque_token() {
+        // Synthetic JWT-shaped fixture: 520 characters, including the ghs_
+        // prefix and two separators. No signature or claims are interpreted.
+        let expected = format!(
+            "ghs_{}.{}.{}",
+            "A".repeat(171),
+            "B".repeat(171),
+            "C".repeat(172)
+        );
+        assert_eq!(expected.len(), 520);
+        let body = installation_token_response(&expected);
+        let token = parse_installation_token_response(
+            &body,
+            fixed_time("2030-01-01T00:00:00Z"),
+        )
+        .unwrap();
+        assert_eq!(token.as_str(), expected);
     }
 
     #[test]
