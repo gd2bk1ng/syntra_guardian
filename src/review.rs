@@ -176,7 +176,11 @@ fn is_permission_key(key: &str) -> bool {
 
 fn is_write_scalar(value: &str) -> bool {
     let value = value.trim().trim_matches(|character: char| {
-        character == ',' || character == '{' || character == '}' || character == '"' || character == 39 as char
+        character == ','
+            || character == '{'
+            || character == '}'
+            || character == '"'
+            || character == 39 as char
     });
     matches!(value, "write" | "write-all")
 }
