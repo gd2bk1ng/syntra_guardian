@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use crate::review::{
     ChangedFile, FindingSeverityJson, InputCollectionStopReason, MAX_FILES, MAX_PATCH_BYTES,
-    PullRequestSnapshot, ReviewStatus,
+    PullRequestSnapshot, ReviewStatus, workflow_added_line_matches,
 };
 
 /// Current serialized report schema version.
@@ -600,7 +600,7 @@ fn finding_contract(
         "GDN-WORKFLOW-001" => Ok((
             "workflow-review",
             FindingClassification::LexicalHeuristic,
-            FindingConfidence::Moderate,
+            FindingConfidence::Low,
         )),
         "GDN-DEPENDENCY-001" => Ok((
             "dependency-manifest-change",
@@ -641,7 +641,6 @@ fn build_finding_evidence(
         }
 
         let location = bounded_location(&file.filename, None);
-        let mut workflow_match_found = false;
         let Some(patch) = file.patch.as_deref() else {
             push_bounded_evidence(
                 &mut evidence,
@@ -659,17 +658,20 @@ fn build_finding_evidence(
 
         match rule_id {
             "GDN-WORKFLOW-001" | "GDN-API-001" => {
+                let workflow_matches = if rule_id == "GDN-WORKFLOW-001" {
+                    workflow_added_line_matches(patch)
+                } else {
+                    Vec::new()
+                };
+                let mut workflow_match_found = false;
                 for line in patch
                     .lines()
                     .filter(|line| line.starts_with('+') && !line.starts_with("+++"))
                 {
                     let matched = if rule_id == "GDN-WORKFLOW-001" {
-                        let lower = line.to_ascii_lowercase();
-                        lower.contains("pull_request_target")
-                            || lower.contains("write-all")
-                            || (lower.contains("permissions:") && lower.contains("write"))
-                            || (lower.contains("contents:") && lower.contains("write"))
-                            || (lower.contains("pull-requests:") && lower.contains("write"))
+                        workflow_matches
+                            .iter()
+                            .any(|candidate| candidate == line.trim())
                     } else {
                         line.starts_with("+pub ") || line.starts_with("+    pub ")
                     };
@@ -865,7 +867,10 @@ mod tests {
                 .into_iter()
                 .map(|rule_id| RuleVersion {
                     rule_id: rule_id.to_owned(),
-                    version: if matches!(rule_id, "GDN-TEST-001" | "GDN-API-001") {
+                    version: if matches!(
+                        rule_id,
+                        "GDN-WORKFLOW-001" | "GDN-TEST-001" | "GDN-API-001"
+                    ) {
                         2
                     } else {
                         1
@@ -916,6 +921,31 @@ mod tests {
                 && item.input_hash.is_some()
         }));
         assert!(report.report_complete);
+    }
+
+    #[test]
+    fn production_schema_v2_detects_multiline_workflow_permissions_as_warning() {
+        let input = snapshot(vec![changed_file(
+            ".github/workflows/ci.yml",
+            Some(
+                "@@ -1,2 +1,4 @@\n permissions:\n+  contents: write\n+  pull-requests: write\n name: CI",
+            ),
+        )]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
+            .unwrap();
+        assert_eq!(finding.rule_version, 2);
+        assert_eq!(finding.severity, FindingSeverityV2::Warning);
+        assert_eq!(finding.confidence, FindingConfidence::Low);
+        assert!(finding.evidence.iter().any(|item| {
+            item.kind == EvidenceKind::AddedLineMatch
+                && item.excerpt.as_deref() == Some("+  contents: write")
+        }));
     }
 
     #[test]
@@ -1011,9 +1041,12 @@ mod tests {
 
     #[test]
     fn production_schema_v2_evidence_record_limit_is_visible() {
-        let patch = (0..=MAX_EVIDENCE_PER_FINDING)
-            .map(|index| format!("+permissions: write-{index}\n"))
-            .collect::<String>();
+        let patch = format!(
+            " permissions:\n{}",
+            (0..=MAX_EVIDENCE_PER_FINDING)
+                .map(|index| format!("+  contents-{index}: write\n"))
+                .collect::<String>()
+        );
         let input = snapshot(vec![changed_file(".github/workflows/ci.yml", Some(&patch))]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
         let report =
