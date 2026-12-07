@@ -250,11 +250,11 @@ impl HostAuthority {
     }
 
     pub(crate) fn issue(&self, authorization: AuthorizationRecord) -> Result<GrantHandle, Denial> {
-        validate_authorization(&authorization, self.clock.now())?;
         let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
         if ledger.poisoned {
             return Err(Denial::LedgerUnavailable);
         }
+        validate_authorization(&authorization, self.clock.now())?;
         let id = ledger.next_grant_id;
         let generation = 1;
         let event = EvidenceEvent {
@@ -331,11 +331,11 @@ impl HostAuthority {
         handle: &GrantHandle,
         request: OperationRequest,
     ) -> Result<OperationPermit, Denial> {
-        let now = self.clock.now();
         let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
         if ledger.poisoned {
             return Err(Denial::LedgerUnavailable);
         }
+        let now = self.clock.now();
         let grant = ledger.grants.get(&handle.id).ok_or(Denial::UnknownGrant)?;
         if grant.generation != handle.generation {
             return Err(Denial::UnknownGrant);
