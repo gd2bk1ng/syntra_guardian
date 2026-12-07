@@ -525,4 +525,152 @@ mod http_tests {
         let request = server.join().unwrap();
         assert!(request.starts_with("GET /test HTTP/1.1"));
     }
+
+    fn mock_response_sequence(
+        responses: Vec<(&'static str, Vec<u8>)>,
+    ) -> (String, JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+
+        let server = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (status, body) in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+
+                let mut request = Vec::new();
+                let mut chunk = [0_u8; 1024];
+                loop {
+                    let count = stream.read(&mut chunk).unwrap();
+                    if count == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&chunk[..count]);
+                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+
+                requests.push(String::from_utf8_lossy(&request).into_owned());
+                let response_headers = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(response_headers.as_bytes()).unwrap();
+                stream.write_all(&body).unwrap();
+            }
+            requests
+        });
+
+        (format!("http://{address}"), server)
+    }
+
+    fn api_file(index: usize, patch: Option<String>) -> serde_json::Value {
+        serde_json::json!({
+            "filename": format!("src/file_{index}.rs"),
+            "status": "modified",
+            "additions": 1,
+            "deletions": 0,
+            "patch": patch
+        })
+    }
+
+    fn json_page(files: Vec<serde_json::Value>) -> Vec<u8> {
+        serde_json::to_vec(&files).unwrap()
+    }
+
+    #[test]
+    fn http_collection_fetches_a_full_page_and_then_the_final_page() {
+        let first_page = (0..100)
+            .map(|index| api_file(index, Some("+first-page".to_owned())))
+            .collect();
+        let second_page = (100..102)
+            .map(|index| api_file(index, Some("+second-page".to_owned())))
+            .collect();
+        let (origin, server) = mock_response_sequence(vec![
+            ("200 OK", json_page(first_page)),
+            ("200 OK", json_page(second_page)),
+        ]);
+
+        let collection = collect_files(|page| {
+            let url =
+                format!("{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}");
+            get_json(&url, None)
+        })
+        .unwrap();
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(
+            requests[0].starts_with(
+                "GET /repos/example/project/pulls/1/files?per_page=100&page=1 HTTP/1.1"
+            )
+        );
+        assert!(
+            requests[1].starts_with(
+                "GET /repos/example/project/pulls/1/files?per_page=100&page=2 HTTP/1.1"
+            )
+        );
+        assert_eq!(collection.files.len(), 102);
+        assert!(collection.files_complete);
+        assert_eq!(collection.stop_reason, None);
+    }
+
+    #[test]
+    fn http_collection_enforces_patch_budget_and_keeps_only_accepted_files() {
+        let exact_limit_patch = "x".repeat(syntra_guardian::review::MAX_PATCH_BYTES);
+        let body = json_page(vec![
+            api_file(0, Some(exact_limit_patch)),
+            api_file(1, Some("one-byte-over".to_owned())),
+        ]);
+        let (origin, server) = mock_response_sequence(vec![("200 OK", body)]);
+
+        let collection = collect_files(|page| {
+            let url =
+                format!("{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}");
+            get_json(&url, None)
+        })
+        .unwrap();
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(collection.files.len(), 1);
+        assert_eq!(
+            collection.files[0].patch.as_ref().unwrap().len(),
+            syntra_guardian::review::MAX_PATCH_BYTES
+        );
+        assert!(!collection.files_complete);
+        assert_eq!(
+            collection.stop_reason,
+            Some(InputCollectionStopReason::PatchByteLimitReached)
+        );
+    }
+
+    #[test]
+    fn http_collection_does_not_return_partial_success_after_later_page_error() {
+        let first_page = (0..100)
+            .map(|index| api_file(index, Some("+available".to_owned())))
+            .collect();
+        let (origin, server) = mock_response_sequence(vec![
+            ("200 OK", json_page(first_page)),
+            (
+                "500 Internal Server Error",
+                br#"{"message":"private upstream diagnostic"}"#.to_vec(),
+            ),
+        ]);
+
+        let result = collect_files(|page| {
+            let url =
+                format!("{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}");
+            get_json(&url, None)
+        });
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        let error = result.unwrap_err();
+        assert!(error.contains("HTTP 500"), "{error}");
+        assert!(!error.contains("private upstream diagnostic"));
+    }
 }
