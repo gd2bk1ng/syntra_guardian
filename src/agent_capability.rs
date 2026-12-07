@@ -212,7 +212,9 @@ struct ProcessClock {
 
 impl ProcessClock {
     fn new() -> Self {
-        Self { start: Instant::now() }
+        Self {
+            start: Instant::now(),
+        }
     }
 }
 
@@ -267,17 +269,26 @@ impl HostAuthority {
         if ledger.evidence.append(event).is_err() {
             return Err(Denial::EvidenceUnavailable);
         }
-        ledger.next_sequence = ledger.next_sequence.checked_add(1).ok_or(Denial::LedgerUnavailable)?;
-        ledger.next_grant_id = ledger.next_grant_id.checked_add(1).ok_or(Denial::LedgerUnavailable)?;
-        ledger.grants.insert(id, GrantState {
-            generation,
-            authorization,
-            revoked: false,
-            spent: Usage::ZERO,
-            reserved: Usage::ZERO,
-            spent_per_operation: BTreeMap::new(),
-            reserved_per_operation: BTreeMap::new(),
-        });
+        ledger.next_sequence = ledger
+            .next_sequence
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        ledger.next_grant_id = ledger
+            .next_grant_id
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        ledger.grants.insert(
+            id,
+            GrantState {
+                generation,
+                authorization,
+                revoked: false,
+                spent: Usage::ZERO,
+                reserved: Usage::ZERO,
+                spent_per_operation: BTreeMap::new(),
+                reserved_per_operation: BTreeMap::new(),
+            },
+        );
         Ok(GrantHandle { id, generation })
     }
 
@@ -304,8 +315,15 @@ impl HostAuthority {
         if ledger.evidence.append(event).is_err() {
             return Err(Denial::EvidenceUnavailable);
         }
-        ledger.next_sequence = ledger.next_sequence.checked_add(1).ok_or(Denial::LedgerUnavailable)?;
-        ledger.grants.get_mut(&handle.id).ok_or(Denial::UnknownGrant)?.revoked = true;
+        ledger.next_sequence = ledger
+            .next_sequence
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        ledger
+            .grants
+            .get_mut(&handle.id)
+            .ok_or(Denial::UnknownGrant)?
+            .revoked = true;
         Ok(())
     }
 
@@ -330,11 +348,20 @@ impl HostAuthority {
             return Err(Denial::Expired);
         }
         validate_request(&grant.authorization.scope, &request)?;
-        if !grant.authorization.scope.operations.contains(&request.operation) {
+        if !grant
+            .authorization
+            .scope
+            .operations
+            .contains(&request.operation)
+        {
             return Err(Denial::OperationDenied);
         }
-        if ledger.operation_ids.contains(&(handle.id, request.operation_id.clone()))
-            || ledger.idempotency_keys.contains(&(handle.id, request.idempotency_key.clone()))
+        if ledger
+            .operation_ids
+            .contains(&(handle.id, request.operation_id.clone()))
+            || ledger
+                .idempotency_keys
+                .contains(&(handle.id, request.idempotency_key.clone()))
         {
             return Err(Denial::Replay);
         }
@@ -358,20 +385,39 @@ impl HostAuthority {
         if ledger.evidence.append(event).is_err() {
             return Err(Denial::EvidenceUnavailable);
         }
-        ledger.next_sequence = ledger.next_sequence.checked_add(1).ok_or(Denial::LedgerUnavailable)?;
-        ledger.next_reservation_id = ledger.next_reservation_id.checked_add(1).ok_or(Denial::LedgerUnavailable)?;
-        ledger.operation_ids.insert((handle.id, request.operation_id.clone()));
-        ledger.idempotency_keys.insert((handle.id, request.idempotency_key.clone()));
-        let grant = ledger.grants.get_mut(&handle.id).ok_or(Denial::UnknownGrant)?;
+        ledger.next_sequence = ledger
+            .next_sequence
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        ledger.next_reservation_id = ledger
+            .next_reservation_id
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        ledger
+            .operation_ids
+            .insert((handle.id, request.operation_id.clone()));
+        ledger
+            .idempotency_keys
+            .insert((handle.id, request.idempotency_key.clone()));
+        let grant = ledger
+            .grants
+            .get_mut(&handle.id)
+            .ok_or(Denial::UnknownGrant)?;
         add_usage(&mut grant.reserved, usage)?;
-        *grant.reserved_per_operation.entry(request.operation).or_default() += 1;
-        ledger.reservations.insert(reservation_id, Reservation {
-            grant_id: handle.id,
-            operation_id: request.operation_id,
-            operation: request.operation,
-            usage,
-            state: ReservationState::Reserved,
-        });
+        *grant
+            .reserved_per_operation
+            .entry(request.operation)
+            .or_default() += 1;
+        ledger.reservations.insert(
+            reservation_id,
+            Reservation {
+                grant_id: handle.id,
+                operation_id: request.operation_id,
+                operation: request.operation,
+                usage,
+                state: ReservationState::Reserved,
+            },
+        );
         Ok(OperationPermit {
             ledger: Arc::downgrade(&self.ledger),
             reservation_id,
@@ -388,7 +434,12 @@ impl HostAuthority {
 
     #[cfg(test)]
     fn evidence(&self) -> Vec<EvidenceEvent> {
-        self.ledger.lock().expect("test ledger lock").evidence.events.clone()
+        self.ledger
+            .lock()
+            .expect("test ledger lock")
+            .evidence
+            .events
+            .clone()
     }
 }
 
@@ -417,7 +468,11 @@ impl Drop for OperationPermit {
         }
         if let Some(ledger) = self.ledger.upgrade() {
             // A dropped permit may have started; consume conservatively.
-            let _ = settle_reservation(&ledger, self.reservation_id, Settlement::ConsumedOutcomeUnknown);
+            let _ = settle_reservation(
+                &ledger,
+                self.reservation_id,
+                Settlement::ConsumedOutcomeUnknown,
+            );
         }
     }
 }
@@ -431,7 +486,10 @@ fn settle_reservation(
     if ledger.poisoned {
         return Err(Denial::LedgerUnavailable);
     }
-    let reservation = ledger.reservations.get(&reservation_id).ok_or(Denial::PermitMismatch)?;
+    let reservation = ledger
+        .reservations
+        .get(&reservation_id)
+        .ok_or(Denial::PermitMismatch)?;
     if reservation.state != ReservationState::Reserved {
         return Err(Denial::AlreadySettled);
     }
@@ -446,11 +504,21 @@ fn settle_reservation(
     if ledger.evidence.append(event).is_err() {
         // The outcome cannot safely be refunded or retried when evidence fails.
         let (grant_id, operation, usage) = {
-            let reservation = ledger.reservations.get_mut(&reservation_id).ok_or(Denial::PermitMismatch)?;
+            let reservation = ledger
+                .reservations
+                .get_mut(&reservation_id)
+                .ok_or(Denial::PermitMismatch)?;
             reservation.state = ReservationState::ConsumedOutcomeUnknown;
-            (reservation.grant_id, reservation.operation, reservation.usage)
+            (
+                reservation.grant_id,
+                reservation.operation,
+                reservation.usage,
+            )
         };
-        let grant = ledger.grants.get_mut(&grant_id).ok_or(Denial::UnknownGrant)?;
+        let grant = ledger
+            .grants
+            .get_mut(&grant_id)
+            .ok_or(Denial::UnknownGrant)?;
         subtract_usage(&mut grant.reserved, usage);
         add_usage(&mut grant.spent, usage)?;
         decrement(&mut grant.reserved_per_operation, operation);
@@ -458,17 +526,30 @@ fn settle_reservation(
         ledger.poisoned = true;
         return Err(Denial::EvidenceUnavailable);
     }
-    ledger.next_sequence = ledger.next_sequence.checked_add(1).ok_or(Denial::LedgerUnavailable)?;
+    ledger.next_sequence = ledger
+        .next_sequence
+        .checked_add(1)
+        .ok_or(Denial::LedgerUnavailable)?;
     let (grant_id, operation, usage) = {
-        let reservation = ledger.reservations.get_mut(&reservation_id).ok_or(Denial::PermitMismatch)?;
+        let reservation = ledger
+            .reservations
+            .get_mut(&reservation_id)
+            .ok_or(Denial::PermitMismatch)?;
         reservation.state = match outcome {
             Settlement::ReleasedNotStarted => ReservationState::ReleasedNotStarted,
             Settlement::ConsumedCompleted => ReservationState::ConsumedCompleted,
             Settlement::ConsumedOutcomeUnknown => ReservationState::ConsumedOutcomeUnknown,
         };
-        (reservation.grant_id, reservation.operation, reservation.usage)
+        (
+            reservation.grant_id,
+            reservation.operation,
+            reservation.usage,
+        )
     };
-    let grant = ledger.grants.get_mut(&grant_id).ok_or(Denial::UnknownGrant)?;
+    let grant = ledger
+        .grants
+        .get_mut(&grant_id)
+        .ok_or(Denial::UnknownGrant)?;
     subtract_usage(&mut grant.reserved, usage);
     decrement(&mut grant.reserved_per_operation, operation);
     if outcome != Settlement::ReleasedNotStarted {
@@ -485,10 +566,22 @@ fn decrement(map: &mut BTreeMap<OperationKind, u64>, operation: OperationKind) {
 }
 
 fn add_usage(target: &mut Usage, amount: Usage) -> Result<(), Denial> {
-    target.operations = target.operations.checked_add(amount.operations).ok_or(Denial::BudgetExhausted)?;
-    target.input_bytes = target.input_bytes.checked_add(amount.input_bytes).ok_or(Denial::BudgetExhausted)?;
-    target.output_bytes = target.output_bytes.checked_add(amount.output_bytes).ok_or(Denial::BudgetExhausted)?;
-    target.execution_units = target.execution_units.checked_add(amount.execution_units).ok_or(Denial::BudgetExhausted)?;
+    target.operations = target
+        .operations
+        .checked_add(amount.operations)
+        .ok_or(Denial::BudgetExhausted)?;
+    target.input_bytes = target
+        .input_bytes
+        .checked_add(amount.input_bytes)
+        .ok_or(Denial::BudgetExhausted)?;
+    target.output_bytes = target
+        .output_bytes
+        .checked_add(amount.output_bytes)
+        .ok_or(Denial::BudgetExhausted)?;
+    target.execution_units = target
+        .execution_units
+        .checked_add(amount.execution_units)
+        .ok_or(Denial::BudgetExhausted)?;
     Ok(())
 }
 
@@ -496,24 +589,57 @@ fn subtract_usage(target: &mut Usage, amount: Usage) {
     target.operations = target.operations.saturating_sub(amount.operations);
     target.input_bytes = target.input_bytes.saturating_sub(amount.input_bytes);
     target.output_bytes = target.output_bytes.saturating_sub(amount.output_bytes);
-    target.execution_units = target.execution_units.saturating_sub(amount.execution_units);
+    target.execution_units = target
+        .execution_units
+        .saturating_sub(amount.execution_units);
 }
 
-fn ensure_budget(grant: &GrantState, operation: OperationKind, amount: Usage) -> Result<(), Denial> {
+fn ensure_budget(
+    grant: &GrantState,
+    operation: OperationKind,
+    amount: Usage,
+) -> Result<(), Denial> {
     let limits = &grant.authorization.limits;
     let within = |spent: u64, reserved: u64, requested: u64, limit: u64| {
-        spent.checked_add(reserved).and_then(|v| v.checked_add(requested)).is_some_and(|v| v <= limit)
+        spent
+            .checked_add(reserved)
+            .and_then(|v| v.checked_add(requested))
+            .is_some_and(|v| v <= limit)
     };
-    if !within(grant.spent.operations, grant.reserved.operations, amount.operations, limits.total_operations)
-        || !within(grant.spent.input_bytes, grant.reserved.input_bytes, amount.input_bytes, limits.input_bytes)
-        || !within(grant.spent.output_bytes, grant.reserved.output_bytes, amount.output_bytes, limits.output_bytes)
-        || !within(grant.spent.execution_units, grant.reserved.execution_units, amount.execution_units, limits.execution_units)
-    {
+    if !within(
+        grant.spent.operations,
+        grant.reserved.operations,
+        amount.operations,
+        limits.total_operations,
+    ) || !within(
+        grant.spent.input_bytes,
+        grant.reserved.input_bytes,
+        amount.input_bytes,
+        limits.input_bytes,
+    ) || !within(
+        grant.spent.output_bytes,
+        grant.reserved.output_bytes,
+        amount.output_bytes,
+        limits.output_bytes,
+    ) || !within(
+        grant.spent.execution_units,
+        grant.reserved.execution_units,
+        amount.execution_units,
+        limits.execution_units,
+    ) {
         return Err(Denial::BudgetExhausted);
     }
     let op_limit = limits.per_operation.get(&operation).copied().unwrap_or(0);
-    let op_spent = grant.spent_per_operation.get(&operation).copied().unwrap_or(0);
-    let op_reserved = grant.reserved_per_operation.get(&operation).copied().unwrap_or(0);
+    let op_spent = grant
+        .spent_per_operation
+        .get(&operation)
+        .copied()
+        .unwrap_or(0);
+    let op_reserved = grant
+        .reserved_per_operation
+        .get(&operation)
+        .copied()
+        .unwrap_or(0);
     if !within(op_spent, op_reserved, 1, op_limit) {
         return Err(Denial::BudgetExhausted);
     }
@@ -539,10 +665,18 @@ fn validate_authorization(record: &AuthorizationRecord, now: u64) -> Result<(), 
     {
         return Err(Denial::InvalidAuthorization);
     }
-    if scope.allowed_paths.iter().any(|path| !valid_relative_path(path)) {
+    if scope
+        .allowed_paths
+        .iter()
+        .any(|path| !valid_relative_path(path))
+    {
         return Err(Denial::InvalidAuthorization);
     }
-    if scope.operations.iter().any(|operation| !record.limits.per_operation.contains_key(operation)) {
+    if scope
+        .operations
+        .iter()
+        .any(|operation| !record.limits.per_operation.contains_key(operation))
+    {
         return Err(Denial::InvalidAuthorization);
     }
     Ok(())
@@ -558,7 +692,9 @@ fn valid_relative_path(path: &str) -> bool {
         && !path.contains('\\')
         && !path.contains(':')
         && !path.contains('\0')
-        && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 fn validate_request(scope: &GrantScope, request: &OperationRequest) -> Result<(), Denial> {
@@ -594,12 +730,18 @@ mod tests {
     struct TestClock(AtomicU64);
 
     impl TestClock {
-        fn new(now: u64) -> Self { Self(AtomicU64::new(now)) }
-        fn set(&self, now: u64) { self.0.store(now, Ordering::SeqCst); }
+        fn new(now: u64) -> Self {
+            Self(AtomicU64::new(now))
+        }
+        fn set(&self, now: u64) {
+            self.0.store(now, Ordering::SeqCst);
+        }
     }
 
     impl MonotonicClock for TestClock {
-        fn now(&self) -> u64 { self.0.load(Ordering::SeqCst) }
+        fn now(&self) -> u64 {
+            self.0.load(Ordering::SeqCst)
+        }
     }
 
     fn fixture() -> (HostAuthority, Arc<TestClock>, GrantHandle) {
@@ -626,18 +768,22 @@ mod tests {
             per_operation: [
                 (OperationKind::InspectSnapshot, 3),
                 (OperationKind::RunVerificationSimulation, 1),
-            ].into_iter().collect(),
+            ]
+            .into_iter()
+            .collect(),
             input_bytes: 100,
             output_bytes: 100,
             execution_units: 100,
         };
-        let handle = host.issue(AuthorizationRecord {
-            event_id: "auth-1".into(),
-            event_digest: "auth-digest".into(),
-            scope,
-            limits,
-            expires_at_monotonic: 100,
-        }).expect("issue grant");
+        let handle = host
+            .issue(AuthorizationRecord {
+                event_id: "auth-1".into(),
+                event_digest: "auth-digest".into(),
+                scope,
+                limits,
+                expires_at_monotonic: 100,
+            })
+            .expect("issue grant");
         (host, clock, handle)
     }
 
@@ -664,11 +810,15 @@ mod tests {
     #[test]
     fn valid_request_reserves_and_consumes_budget() {
         let (host, _, handle) = fixture();
-        host.reserve(&handle, request("op-1")).expect("reserve")
-            .settle(Settlement::ConsumedCompleted).expect("settle");
+        host.reserve(&handle, request("op-1"))
+            .expect("reserve")
+            .settle(Settlement::ConsumedCompleted)
+            .expect("settle");
         let events = host.evidence();
-        assert_eq!(events.iter().map(|event| event.kind).collect::<Vec<_>>(),
-            ["grant_issued", "operation_reserved", "operation_settled"]);
+        assert_eq!(
+            events.iter().map(|event| event.kind).collect::<Vec<_>>(),
+            ["grant_issued", "operation_reserved", "operation_settled"]
+        );
     }
 
     #[test]
@@ -679,33 +829,51 @@ mod tests {
             let mut next = request(&format!("op-{}", index + 2));
             next.operation = OperationKind::RunVerificationSimulation;
             if index == 0 {
-                host.reserve(&handle, next).expect("remaining op slot")
-                    .settle(Settlement::ConsumedCompleted).expect("settle");
+                host.reserve(&handle, next)
+                    .expect("remaining op slot")
+                    .settle(Settlement::ConsumedCompleted)
+                    .expect("settle");
             } else {
                 // The per-operation limit for verification is one.
-                assert_eq!(host.reserve(&handle, next).err(), Some(Denial::BudgetExhausted));
+                assert_eq!(
+                    host.reserve(&handle, next).err(),
+                    Some(Denial::BudgetExhausted)
+                );
             }
         }
-        assert_eq!(host.evidence().last().map(|event| event.kind), Some("operation_settled"));
+        assert_eq!(
+            host.evidence().last().map(|event| event.kind),
+            Some("operation_settled")
+        );
     }
 
     #[test]
     fn released_not_started_refunds_all_dimensions() {
         let (host, _, handle) = fixture();
-        host.reserve(&handle, request("op-1")).expect("reserve")
-            .settle(Settlement::ReleasedNotStarted).expect("release");
-        host.reserve(&handle, request("op-2")).expect("same budget remains")
-            .settle(Settlement::ConsumedCompleted).expect("settle");
+        host.reserve(&handle, request("op-1"))
+            .expect("reserve")
+            .settle(Settlement::ReleasedNotStarted)
+            .expect("release");
+        host.reserve(&handle, request("op-2"))
+            .expect("same budget remains")
+            .settle(Settlement::ConsumedCompleted)
+            .expect("settle");
     }
 
     #[test]
     fn expiry_and_revocation_are_checked_before_reservation() {
         let (host, clock, handle) = fixture();
         clock.set(100);
-        assert_eq!(host.reserve(&handle, request("expired")).err(), Some(Denial::Expired));
+        assert_eq!(
+            host.reserve(&handle, request("expired")).err(),
+            Some(Denial::Expired)
+        );
         let (host, _, handle) = fixture();
         host.revoke(&handle).expect("revoke");
-        assert_eq!(host.reserve(&handle, request("revoked")).err(), Some(Denial::Revoked));
+        assert_eq!(
+            host.reserve(&handle, request("revoked")).err(),
+            Some(Denial::Revoked)
+        );
     }
 
     #[test]
@@ -713,13 +881,22 @@ mod tests {
         let (host, _, handle) = fixture();
         let mut wrong_repo = request("repo");
         wrong_repo.repository_id = 99;
-        assert_eq!(host.reserve(&handle, wrong_repo).err(), Some(Denial::ScopeMismatch));
+        assert_eq!(
+            host.reserve(&handle, wrong_repo).err(),
+            Some(Denial::ScopeMismatch)
+        );
         let mut traversal = request("path");
         traversal.path = Some("src/../secret".into());
-        assert_eq!(host.reserve(&handle, traversal).err(), Some(Denial::InvalidPath));
+        assert_eq!(
+            host.reserve(&handle, traversal).err(),
+            Some(Denial::InvalidPath)
+        );
         let mut unlisted = request("unlisted");
         unlisted.path = Some("Cargo.toml".into());
-        assert_eq!(host.reserve(&handle, unlisted).err(), Some(Denial::InvalidPath));
+        assert_eq!(
+            host.reserve(&handle, unlisted).err(),
+            Some(Denial::InvalidPath)
+        );
     }
 
     #[test]
@@ -732,23 +909,37 @@ mod tests {
         assert_eq!(host.reserve(&handle, duplicate).err(), Some(Denial::Replay));
         let mut duplicate_key = request("other");
         duplicate_key.idempotency_key = "idem-same".into();
-        assert_eq!(host.reserve(&handle, duplicate_key).err(), Some(Denial::Replay));
+        assert_eq!(
+            host.reserve(&handle, duplicate_key).err(),
+            Some(Denial::Replay)
+        );
     }
 
     #[test]
     fn evidence_failure_prevents_grant_or_permit_issuance() {
         let (host, _, handle) = fixture();
         host.fail_next_evidence_append();
-        assert_eq!(host.reserve(&handle, request("no-evidence")).err(), Some(Denial::EvidenceUnavailable));
+        assert_eq!(
+            host.reserve(&handle, request("no-evidence")).err(),
+            Some(Denial::EvidenceUnavailable)
+        );
     }
 
     #[test]
     fn settlement_evidence_failure_consumes_unknown_and_poison_fails_closed() {
         let (host, _, handle) = fixture();
-        let permit = host.reserve(&handle, request("settlement-failure")).expect("reserve");
+        let permit = host
+            .reserve(&handle, request("settlement-failure"))
+            .expect("reserve");
         host.fail_next_evidence_append();
-        assert_eq!(permit.settle(Settlement::ConsumedCompleted), Err(Denial::EvidenceUnavailable));
-        assert_eq!(host.reserve(&handle, request("after-poison")).err(), Some(Denial::LedgerUnavailable));
+        assert_eq!(
+            permit.settle(Settlement::ConsumedCompleted),
+            Err(Denial::EvidenceUnavailable)
+        );
+        assert_eq!(
+            host.reserve(&handle, request("after-poison")).err(),
+            Some(Denial::LedgerUnavailable)
+        );
     }
 
     #[test]
