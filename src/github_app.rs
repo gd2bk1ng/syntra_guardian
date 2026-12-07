@@ -232,8 +232,10 @@ fn validate_token_permissions(
     permissions: &std::collections::BTreeMap<String, String>,
 ) -> Result<(), String> {
     for (permission, access) in permissions {
-        if !matches!(permission.as_str(), "metadata" | "contents" | "pull_requests")
-            || access != "read"
+        if !matches!(
+            permission.as_str(),
+            "metadata" | "contents" | "pull_requests"
+        ) || access != "read"
         {
             return Err(
                 "GitHub installation token contains permissions outside the required read-only allowlist"
