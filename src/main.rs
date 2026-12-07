@@ -880,6 +880,30 @@ mod http_tests {
         assert!(request.contains("authorization: bearer local-test-token"));
     }
 
+    #[derive(Debug, Deserialize)]
+    struct HashAlgorithmPayload {
+        hash_algorithm: String,
+    }
+
+    #[test]
+    fn hash_algorithm_lookup_uses_the_documented_api_version() {
+        let (url, server) = mock_response(
+            "200 OK",
+            &[("Content-Type", "application/json")],
+            br#"{"hash_algorithm":"sha256"}"#,
+        );
+        let payload: HashAlgorithmPayload = get_json_with_limit_and_version(
+            &url,
+            None,
+            MAX_HASH_ALGORITHM_RESPONSE_BYTES,
+            HASH_ALGORITHM_API_VERSION,
+        )
+        .unwrap();
+        assert_eq!(payload.hash_algorithm, "sha256");
+        let request = server.join().unwrap().to_ascii_lowercase();
+        assert!(request.contains("x-github-api-version: 2026-03-10"));
+    }
+
     #[test]
     fn get_json_reports_http_status_without_echoing_response_body() {
         for (status, expected) in [
