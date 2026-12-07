@@ -9,8 +9,6 @@ use std::{collections::BTreeSet, io::Read, path::Path};
 #[cfg(unix)]
 use std::{fs::File, os::unix::fs::MetadataExt, path::Component};
 
-
-
 use serde::Deserialize;
 
 pub const MAX_TRUST_CONFIG_BYTES: usize = 64 * 1024;
@@ -212,7 +210,7 @@ pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
 #[cfg(unix)]
 fn open_trust_config_file(path: &Path) -> Result<File, String> {
     use nix::{
-        fcntl::{openat, OFlag},
+        fcntl::{OFlag, openat},
         sys::stat::Mode,
     };
 
@@ -221,8 +219,8 @@ fn open_trust_config_file(path: &Path) -> Result<File, String> {
     }
 
     let effective_uid = nix::unistd::Uid::effective().as_raw();
-    let mut current = File::open("/")
-        .map_err(|_| "could not safely open trust configuration root".to_owned())?;
+    let mut current =
+        File::open("/").map_err(|_| "could not safely open trust configuration root".to_owned())?;
     validate_trust_parent_metadata(
         &current
             .metadata()
