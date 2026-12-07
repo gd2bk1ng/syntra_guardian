@@ -3,10 +3,7 @@
 //! Policy values are data only. This module cannot change Guardian invariants,
 //! transport behavior, capabilities, or execution permissions.
 
-use crate::{
-    policy::TargetPolicy,
-    review::PullRequestSnapshot,
-};
+use crate::{policy::TargetPolicy, review::PullRequestSnapshot};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolicyEvaluationStatus {
@@ -32,7 +29,12 @@ pub fn evaluate_target_policy(
     let mut matched_paths = policy
         .review_required_paths()
         .iter()
-        .filter(|required| snapshot.files.iter().any(|file| file.filename.as_str() == required.as_str()))
+        .filter(|required| {
+            snapshot
+                .files
+                .iter()
+                .any(|file| file.filename.as_str() == required.as_str())
+        })
         .cloned()
         .collect::<Vec<_>>();
     matched_paths.sort();
@@ -108,17 +110,19 @@ mod tests {
     fn policy(paths: &[&str]) -> TargetPolicy {
         let source = format!(
             "version = 1\nreview_required_paths = [{}]",
-            paths.iter().map(|path| format!("{path:?}")).collect::<Vec<_>>().join(", ")
+            paths
+                .iter()
+                .map(|path| format!("{path:?}"))
+                .collect::<Vec<_>>()
+                .join(", ")
         );
         TargetPolicy::parse(&source, 64 * 1024).unwrap()
     }
 
     #[test]
     fn exact_path_match_requests_human_review() {
-        let result = evaluate_target_policy(
-            &policy(&["src/auth.rs"]),
-            &snapshot(&["src/auth.rs"], true),
-        );
+        let result =
+            evaluate_target_policy(&policy(&["src/auth.rs"]), &snapshot(&["src/auth.rs"], true));
         assert_eq!(result.status, PolicyEvaluationStatus::Findings);
         assert_eq!(result.matched_paths, vec!["src/auth.rs"]);
     }
@@ -135,10 +139,8 @@ mod tests {
 
     #[test]
     fn incomplete_listing_without_observed_match_is_not_evaluated() {
-        let result = evaluate_target_policy(
-            &policy(&["src/auth.rs"]),
-            &snapshot(&["README.md"], false),
-        );
+        let result =
+            evaluate_target_policy(&policy(&["src/auth.rs"]), &snapshot(&["README.md"], false));
         assert_eq!(result.status, PolicyEvaluationStatus::NotEvaluated);
         assert!(result.reason.is_some());
     }
