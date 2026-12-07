@@ -1052,9 +1052,7 @@ mod http_tests {
             let mut request = [0_u8; 1024];
             let _ = stream.read(&mut request);
             stream
-                .write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n",
-                )
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n")
                 .unwrap();
             let _ = stream.write_all(b"a");
             thread::sleep(Duration::from_millis(100));
