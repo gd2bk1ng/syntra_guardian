@@ -723,9 +723,12 @@ impl ReviewReportV2 {
                 finding_key: evaluation.matched_paths.join("\0"),
             };
             let identifier = finding_id(&identity)?;
+            let evidence_truncated =
+                evaluation.matched_paths.len() > MAX_EVIDENCE_PER_FINDING;
             let evidence = evaluation
                 .matched_paths
                 .iter()
+                .take(MAX_EVIDENCE_PER_FINDING)
                 .map(|path| EvidenceV2 {
                     kind: EvidenceKind::FileChange,
                     location: Some(EvidenceLocation {
@@ -751,6 +754,13 @@ impl ReviewReportV2 {
                 evidence,
             };
             self.findings.push(finding);
+            if evidence_truncated {
+                self.report_complete = false;
+                self.limitations.push(
+                    "Target-policy finding evidence was bounded to the per-finding evidence limit."
+                        .to_owned(),
+                );
+            }
         }
 
         if matches!(status, CheckStatusV2::NotEvaluated | CheckStatusV2::Error) {
