@@ -1911,6 +1911,7 @@ mod tests {
                     base_ref: "refs/heads/main".to_owned(),
                     base_commit_sha: input.base_sha.clone(),
                     policy_path: ".guardian/policy.toml".to_owned(),
+                    git_object_format: "sha1".to_owned(),
                     git_blob_sha: "c".repeat(40),
                     content_sha256: "d".repeat(64),
                     policy_schema_version: 1,
