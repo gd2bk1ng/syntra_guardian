@@ -46,6 +46,8 @@ struct GitRef {
     #[serde(rename = "ref")]
     reference: String,
     sha: String,
+    #[serde(default, rename = "repo")]
+    repository: Option<RepositoryResponse>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,21 +227,31 @@ fn run() -> Result<(), String> {
     // Bind policy trust to the canonical repository identity and exact base
     // branch/commit returned by authenticated GitHub PR metadata.
     let loaded_policy = if let Some(trust_config) = trust_config.as_ref() {
-        if !pr.repository.full_name.eq_ignore_ascii_case(repo) {
+        let base_repository = pr.base.repository.as_ref().ok_or_else(|| {
+            "GDN-POLICY-IDENTITY-001: pull request base repository metadata is missing".to_owned()
+        })?;
+        if !pr.repository.full_name.eq_ignore_ascii_case(repo)
+            || !base_repository.full_name.eq_ignore_ascii_case(repo)
+            || pr.repository.id != base_repository.id
+            || !pr
+                .repository
+                .full_name
+                .eq_ignore_ascii_case(&base_repository.full_name)
+        {
             return Err(
-                "GDN-POLICY-IDENTITY-001: pull request repository does not match the requested repository"
+                "GDN-POLICY-IDENTITY-001: pull request base repository does not match the requested repository"
                     .to_owned(),
             );
         }
         let base_ref = format!("refs/heads/{}", pr.base.reference);
         let trusted_repository = trust_config
-            .trusted_repository(pr.repository.id, &base_ref)
+            .trusted_repository(base_repository.id, &base_ref)
             .map_err(|_| {
                 "GDN-POLICY-TRUST-002: repository ID or exact base ref is not trusted".to_owned()
             })?;
         let identity = VerifiedRepositoryIdentity::from_pull_request_metadata(
-            pr.repository.id,
-            &pr.repository.full_name,
+            base_repository.id,
+            &base_repository.full_name,
             trusted_repository,
         )
         .map_err(|_| {
@@ -1142,7 +1154,11 @@ mod cli_tests {
             },
             "base": {
                 "ref": "main",
-                "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "repo": {
+                    "id": 123,
+                    "full_name": "example/project"
+                }
             },
             "head": {
                 "ref": "feature",
@@ -1153,6 +1169,9 @@ mod cli_tests {
         assert_eq!(metadata.repository.id, 123);
         assert_eq!(metadata.repository.full_name, "example/project");
         assert_eq!(metadata.base.reference, "main");
+        let base_repository = metadata.base.repository.as_ref().unwrap();
+        assert_eq!(base_repository.id, 123);
+        assert_eq!(base_repository.full_name, "example/project");
         assert_eq!(
             metadata.base.sha,
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
