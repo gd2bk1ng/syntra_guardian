@@ -4,7 +4,7 @@ use serde::Deserialize;
 use syntra_guardian::{
     policy::{TargetPolicy, load_trust_config},
     policy_evaluation::evaluate_target_policy,
-    policy_loader::{VerifiedPolicySource, VerifiedRepositoryIdentity, load_from_github_base},
+    policy_loader::{GitObjectFormat, VerifiedPolicySource, VerifiedRepositoryIdentity, load_from_github_base},
     report_v2::{
         PolicyMetadata, PolicySourceKind, PullRequestMetadata, ReviewReportV2, RuleSetMetadata,
         RuleVersion, TargetPolicySourceMetadata, ToolMetadata,
@@ -23,6 +23,9 @@ const MAX_POLICY_COMMIT_RESPONSE_BYTES: u64 = 64 * 1024;
 const MAX_POLICY_TREE_RESPONSE_BYTES: u64 = 1024 * 1024;
 const MAX_POLICY_BLOB_RESPONSE_BYTES: u64 = 256 * 1024;
 const GITHUB_REQUEST_DEADLINE: Duration = Duration::from_secs(30);
+const DEFAULT_GITHUB_API_VERSION: &str = "2022-11-28";
+const HASH_ALGORITHM_API_VERSION: &str = "2026-03-10";
+const MAX_HASH_ALGORITHM_RESPONSE_BYTES: u64 = 16 * 1024;
 const USER_AGENT: &str = "syntra-guardian/0.2 (read-only PR reviewer)";
 
 #[derive(Deserialize)]
@@ -39,6 +42,11 @@ struct PullRequestResponse {
 struct RepositoryResponse {
     id: u64,
     full_name: String,
+}
+
+#[derive(Deserialize)]
+struct RepositoryHashAlgorithmResponse {
+    hash_algorithm: String,
 }
 
 #[derive(Deserialize)]
@@ -251,10 +259,14 @@ fn run() -> Result<(), String> {
             "GDN-POLICY-IDENTITY-002: authenticated repository identity failed trust binding"
                 .to_owned()
         })?;
+        let object_format = get_repository_object_format(&identity, auth_token_ref).map_err(|_| {
+            "GDN-POLICY-FORMAT-001: repository hash algorithm could not be verified".to_owned()
+        })?;
         let source = load_from_github_base(
             &identity,
             trusted_repository,
             &base_ref,
+            object_format,
             &pr.base.sha,
             |url| {
                 let limit = policy_response_limit(url)?;
@@ -352,6 +364,7 @@ fn run() -> Result<(), String> {
                             base_ref: loaded.source.base_ref().to_owned(),
                             base_commit_sha: loaded.source.commit_sha().to_owned(),
                             policy_path: loaded.source.policy_path().to_owned(),
+                            git_object_format: loaded.source.git_object_format().as_str().to_owned(),
                             git_blob_sha: loaded.source.blob_sha().to_owned(),
                             content_sha256: loaded.source.content_sha256().to_owned(),
                             policy_schema_version: loaded.policy.schema_version(),
@@ -428,6 +441,23 @@ fn build_schema_v2_report(
     .map_err(|_| "schema-v2 report construction failed".to_owned())
 }
 
+fn get_repository_object_format(
+    identity: &VerifiedRepositoryIdentity,
+    auth_token: Option<&str>,
+) -> Result<GitObjectFormat, String> {
+    let url = format!(
+        "https://api.github.com/repos/{}/hash-algorithm",
+        identity.full_name()
+    );
+    let response: RepositoryHashAlgorithmResponse = get_github_json_with_version_and_limit(
+        &url,
+        auth_token,
+        MAX_HASH_ALGORITHM_RESPONSE_BYTES,
+        HASH_ALGORITHM_API_VERSION,
+    )?;
+    GitObjectFormat::parse(&response.hash_algorithm)
+}
+
 fn policy_response_limit(url: &str) -> Result<u64, String> {
     if url.contains("/git/commits/") {
         Ok(MAX_POLICY_COMMIT_RESPONSE_BYTES)
@@ -499,6 +529,20 @@ fn get_github_json_with_limit<T: for<'de> Deserialize<'de>>(
     auth_token: Option<&str>,
     max_response_bytes: u64,
 ) -> Result<T, String> {
+    get_github_json_with_version_and_limit(
+        url,
+        auth_token,
+        max_response_bytes,
+        DEFAULT_GITHUB_API_VERSION,
+    )
+}
+
+fn get_github_json_with_version_and_limit<T: for<'de> Deserialize<'de>>(
+    url: &str,
+    auth_token: Option<&str>,
+    max_response_bytes: u64,
+    api_version: &str,
+) -> Result<T, String> {
     let path = url
         .strip_prefix("https://api.github.com/")
         .ok_or_else(|| "GitHub API request must use the exact HTTPS API origin".to_owned())?;
@@ -512,7 +556,7 @@ fn get_github_json_with_limit<T: for<'de> Deserialize<'de>>(
     {
         return Err("GitHub API request URL is malformed".to_owned());
     }
-    get_json_with_limit(url, auth_token, max_response_bytes)
+    get_json_with_limit_and_version(url, auth_token, max_response_bytes, api_version)
 }
 
 fn get_json_with_limit<T: for<'de> Deserialize<'de>>(
@@ -520,10 +564,25 @@ fn get_json_with_limit<T: for<'de> Deserialize<'de>>(
     auth_token: Option<&str>,
     max_response_bytes: u64,
 ) -> Result<T, String> {
+    get_json_with_limit_and_version(
+        url,
+        auth_token,
+        max_response_bytes,
+        DEFAULT_GITHUB_API_VERSION,
+    )
+}
+
+fn get_json_with_limit_and_version<T: for<'de> Deserialize<'de>>(
+    url: &str,
+    auth_token: Option<&str>,
+    max_response_bytes: u64,
+    api_version: &str,
+) -> Result<T, String> {
     get_json_with_timeouts(
         url,
         auth_token,
         max_response_bytes,
+        api_version,
         Duration::from_secs(10),
         GITHUB_REQUEST_DEADLINE,
     )
@@ -533,6 +592,7 @@ fn get_json_with_timeouts<T: for<'de> Deserialize<'de>>(
     url: &str,
     auth_token: Option<&str>,
     max_response_bytes: u64,
+    api_version: &str,
     connect_timeout: Duration,
     total_timeout: Duration,
 ) -> Result<T, String> {
@@ -551,7 +611,7 @@ fn get_json_with_timeouts<T: for<'de> Deserialize<'de>>(
         .get(url)
         .set("User-Agent", USER_AGENT)
         .set("Accept", "application/vnd.github+json")
-        .set("X-GitHub-Api-Version", "2022-11-28");
+        .set("X-GitHub-Api-Version", api_version);
     if let Some(token) = auth_token {
         // Keep the application-owned authorization-header buffer short-lived.
         let authorization = Zeroizing::new(format!("Bearer {token}"));
@@ -1066,6 +1126,7 @@ mod http_tests {
             &url,
             None,
             1024,
+            DEFAULT_GITHUB_API_VERSION,
             Duration::from_secs(1),
             Duration::from_millis(150),
         );
