@@ -280,6 +280,13 @@ fn run() -> Result<(), String> {
         None
     };
 
+    let canonical_repository = pr
+        .base
+        .repository
+        .as_ref()
+        .map(|repository| repository.full_name.clone())
+        .unwrap_or_else(|| repo.to_owned());
+
     let collection_result = collect_files(|page| {
         let url = format!("{base_url}/files?per_page=100&page={page}");
         get_json(&url, auth_token_ref)
@@ -331,11 +338,7 @@ fn run() -> Result<(), String> {
         ReportFormat::V2 => {
             let mut report = build_schema_v2_report(
                 &snapshot,
-                pr.base
-                    .repository
-                    .as_ref()
-                    .map(|repository| repository.full_name.clone())
-                    .unwrap_or_else(|| repo.to_owned()),
+                canonical_repository,
                 options.pull_request_number,
             )?;
             if let Some(loaded) = loaded_policy {
