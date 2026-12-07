@@ -146,7 +146,7 @@ struct EvidenceEvent {
     sequence: u64,
     kind: &'static str,
     grant_id: u64,
-    operation_id: Option<String>,
+    reservation_id: Option<u64>,
     operation: Option<OperationKind>,
     reason: Option<Denial>,
 }
@@ -255,7 +255,7 @@ impl HostAuthority {
             sequence: ledger.next_sequence,
             kind: "grant_issued",
             grant_id: id,
-            operation_id: None,
+            reservation_id: None,
             operation: None,
             reason: None,
         };
@@ -346,7 +346,7 @@ impl HostAuthority {
             sequence: ledger.next_sequence,
             kind: "operation_reserved",
             grant_id: handle.id,
-            operation_id: Some(request.operation_id.clone()),
+            reservation_id: Some(reservation_id),
             operation: Some(request.operation),
             reason: None,
         };
@@ -434,7 +434,7 @@ fn settle_reservation(
         sequence: ledger.next_sequence,
         kind: "operation_settled",
         grant_id: reservation.grant_id,
-        operation_id: Some(reservation.operation_id.clone()),
+        reservation_id: Some(reservation_id),
         operation: Some(reservation.operation),
         reason: None,
     };
