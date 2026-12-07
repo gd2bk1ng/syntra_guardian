@@ -1,6 +1,6 @@
 # Report schema v2 contract
 
-**Status:** G3.1a schema contract, G3.1b input provenance/coverage, G3.1c stable finding identity/structured evidence, G3.1d opaque GitHub App token compatibility, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. G3.3 evaluation is in progress. CLI output remains schema v1; its JSON shape is unchanged while deterministic rule outcomes are corrected. Schema-v2 construction is exercised by the synthetic evaluation corpus and offline resource benchmark.
+**Status:** G3.1a schema contract, G3.1b input provenance/coverage, G3.1c stable finding identity/structured evidence, G3.1d opaque GitHub App token compatibility, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. G3.3 is CLOSED as bounded evaluation characterization with explicit deferred/unverified gaps. CLI output remains schema v1; its JSON shape is unchanged while deterministic rule outcomes are corrected. Schema-v2 construction is exercised by the synthetic evaluation corpus and offline resource benchmark.
 
 ## Compatibility
 

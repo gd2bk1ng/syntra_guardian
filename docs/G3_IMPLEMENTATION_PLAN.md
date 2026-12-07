@@ -1,9 +1,9 @@
 # G3 — Deterministic Review Intelligence: Implementation Plan
 
-**Status:** Approved implementation plan — G3.0, G3.1, and G3.2 correctness slices merged; G3.3 evaluation remains in progress, with the three-process resource repetition criterion verified and additional live API-change/incomplete-input observations recorded; G3.4 release gate remains.
+**Status:** Approved implementation plan — G3.0–G3.2 implementation slices merged; G3.3 CLOSED as bounded evaluation characterization with explicit deferred/unverified gaps; G3.4 documentation, review, and release gate IN PROGRESS.
 **Baseline:** `main` at the time this branch was created
 **Scope:** G3.0–G3.4 only
-**Implementation state:** G3.0, G3.1a–G3.1d, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. The G3.3 synthetic corpus and initial resource measurements are merged. Three initial anonymous read-only live CLI integration observations have been recorded, followed by five additional live public-PR reports covering a positive public-API lexical signal and a missing-patch/incomplete-input outcome as well as other source/test/documentation profiles. All six resource profiles have since been repeated across three independent processes (18 successful processes); the remaining G3.3 evaluation closure criteria are still outstanding. G3.4 release work remains.
+**Implementation state:** G3.0, G3.1a–G3.1d, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. G3.3 is CLOSED as bounded evaluation characterization: the evidence includes an 18-case synthetic corpus, eight live public-PR observations with documented authentication limitations, collector/HTTP integration tests, and six synthetic resource profiles repeated across three independent processes. Independently labeled real-world quality data, semantic Rust/API analysis, additional live GitHub/transport/recovery cases, broader operational behavior, private-repository/App-authenticated operation, and Debian 13/other platform validation remain DEFERRED / UNVERIFIED. This is not a production-quality evaluation sign-off. G3.4 documentation, review, and release work remains IN PROGRESS; see `docs/G3_EVALUATION.md` for the bounded evidence and non-claims.
 
 ## 1. Purpose
 
