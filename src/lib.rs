@@ -4,6 +4,8 @@
 //! controls. GitHub data is treated as untrusted input and review results are
 //! advisory evidence for a human maintainer.
 
+pub mod policy;
+pub mod policy_loader;
 pub mod report_v2;
 pub mod review;
 
