@@ -27,6 +27,7 @@ zeroize = "1.9.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+nix = { version = "=0.29.0", features = ["user"] }
 
 [lints.rust]
 unsafe_code = "forbid"
