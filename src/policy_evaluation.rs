@@ -32,7 +32,7 @@ pub fn evaluate_target_policy(
     let mut matched_paths = policy
         .review_required_paths()
         .iter()
-        .filter(|required| snapshot.files.iter().any(|file| file.filename == ***required))
+        .filter(|required| snapshot.files.iter().any(|file| file.filename.as_str() == required.as_str()))
         .cloned()
         .collect::<Vec<_>>();
     matched_paths.sort();
