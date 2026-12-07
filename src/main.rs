@@ -36,6 +36,13 @@ struct FileResponse {
     patch: Option<String>,
 }
 
+#[derive(Debug)]
+struct FileCollection {
+    files: Vec<ChangedFile>,
+    files_complete: bool,
+    stop_reason: Option<InputCollectionStopReason>,
+}
+
 fn main() {
     if let Err(error) = run() {
         eprintln!("guardian: {error}");
@@ -90,18 +97,63 @@ fn run() -> Result<(), String> {
         eprintln!("notice: pull request state is {}", pr.state);
     }
 
+    let collection = collect_files(|page| {
+        let url = format!("{base_url}/files?per_page=100&page={page}");
+        get_json(&url, auth_token_ref)
+    })?;
+
+    if matches!(
+        collection.stop_reason.as_ref(),
+        Some(InputCollectionStopReason::PatchByteLimitReached)
+    ) {
+        eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
+    }
+
+    let snapshot = PullRequestSnapshot {
+        title: pr.title,
+        html_url: pr.html_url,
+        state: pr.state,
+        draft: pr.draft,
+        base_sha: pr.base.sha,
+        head_sha: pr.head.sha,
+        files: collection.files,
+        files_complete: collection.files_complete,
+        collection_stop_reason: collection.stop_reason,
+    };
+    let report = review(&snapshot);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+    );
+    if !report.input_complete {
+        return Err(
+            "review input is incomplete; inspect the JSON limitations before relying on findings"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// Collect changed files through a bounded page-fetching adapter.
+///
+/// The callback keeps pagination and budget behavior testable without network
+/// access. A fetch error is propagated; no partial collection is returned as
+/// a successful result.
+fn collect_files<F>(mut fetch_page: F) -> Result<FileCollection, String>
+where
+    F: FnMut(u32) -> Result<Vec<FileResponse>, String>,
+{
     let mut files = Vec::new();
     let mut files_complete = false;
     let mut patch_budget = PatchByteBudget::default();
-    let mut collection_stop_reason = None;
+    let mut stop_reason = None;
+
     'pages: for page in 1..=MAX_PAGES {
-        let url = format!("{base_url}/files?per_page=100&page={page}");
-        let batch: Vec<FileResponse> = get_json(&url, auth_token_ref)?;
+        let batch = fetch_page(page)?;
         let count = batch.len();
         for file in batch {
             if !patch_budget.try_include(file.patch.as_deref()) {
-                eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
-                collection_stop_reason = patch_budget.stop_reason();
+                stop_reason = patch_budget.stop_reason();
                 break 'pages;
             }
             files.push(ChangedFile {
@@ -118,33 +170,15 @@ fn run() -> Result<(), String> {
         }
     }
 
-    if !files_complete && collection_stop_reason.is_none() {
-        collection_stop_reason = Some(InputCollectionStopReason::PageLimitReached);
+    if !files_complete && stop_reason.is_none() {
+        stop_reason = Some(InputCollectionStopReason::PageLimitReached);
     }
 
-    let snapshot = PullRequestSnapshot {
-        title: pr.title,
-        html_url: pr.html_url,
-        state: pr.state,
-        draft: pr.draft,
-        base_sha: pr.base.sha,
-        head_sha: pr.head.sha,
+    Ok(FileCollection {
         files,
         files_complete,
-        collection_stop_reason,
-    };
-    let report = review(&snapshot);
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
-    );
-    if !report.input_complete {
-        return Err(
-            "review input is incomplete; inspect the JSON limitations before relying on findings"
-                .to_owned(),
-        );
-    }
-    Ok(())
+        stop_reason,
+    })
 }
 
 fn get_json<T: for<'de> Deserialize<'de>>(
@@ -171,6 +205,12 @@ fn get_json<T: for<'de> Deserialize<'de>>(
         ureq::Error::Status(code, _) => format!("GitHub API returned HTTP {code} for {url}"),
         ureq::Error::Transport(error) => format!("GitHub API transport error: {error}"),
     })?;
+    if !(200..300).contains(&response.status()) {
+        return Err(format!(
+            "GitHub API returned HTTP {} for {url}",
+            response.status()
+        ));
+    }
     let mut body = String::new();
     response
         .into_reader()
@@ -182,4 +222,455 @@ fn get_json<T: for<'de> Deserialize<'de>>(
     }
     serde_json::from_str(&body)
         .map_err(|error| format!("could not parse GitHub response from {url}: {error}"))
+}
+
+#[cfg(test)]
+mod collection_tests {
+    use super::*;
+
+    fn file(index: usize, patch: Option<String>) -> FileResponse {
+        FileResponse {
+            filename: format!("src/file_{index}.rs"),
+            status: "modified".to_owned(),
+            additions: 1,
+            deletions: 0,
+            patch,
+        }
+    }
+
+    fn files(count: usize) -> Vec<FileResponse> {
+        (0..count)
+            .map(|index| file(index, Some("+change".to_owned())))
+            .collect()
+    }
+
+    #[test]
+    fn short_page_marks_collection_complete() {
+        let collection = collect_files(|page| {
+            assert_eq!(page, 1);
+            Ok(files(3))
+        })
+        .unwrap();
+
+        assert_eq!(collection.files.len(), 3);
+        assert!(collection.files_complete);
+        assert_eq!(collection.stop_reason, None);
+    }
+
+    #[test]
+    fn full_page_fetches_next_page_before_marking_complete() {
+        let mut requested_pages = Vec::new();
+        let collection = collect_files(|page| {
+            requested_pages.push(page);
+            Ok(if page == 1 { files(100) } else { files(2) })
+        })
+        .unwrap();
+
+        assert_eq!(requested_pages, vec![1, 2]);
+        assert_eq!(collection.files.len(), 102);
+        assert!(collection.files_complete);
+        assert_eq!(collection.stop_reason, None);
+    }
+
+    #[test]
+    fn ten_full_pages_stop_with_explicit_page_limit() {
+        let mut requested_pages = Vec::new();
+        let collection = collect_files(|page| {
+            requested_pages.push(page);
+            Ok(files(100))
+        })
+        .unwrap();
+
+        assert_eq!(requested_pages, (1..=MAX_PAGES).collect::<Vec<_>>());
+        assert_eq!(collection.files.len(), 1_000);
+        assert!(!collection.files_complete);
+        assert_eq!(
+            collection.stop_reason,
+            Some(InputCollectionStopReason::PageLimitReached)
+        );
+    }
+
+    #[test]
+    fn missing_patch_is_retained_but_cannot_make_review_complete() {
+        let collection = collect_files(|_| Ok(vec![file(0, None)])).unwrap();
+
+        assert_eq!(collection.files.len(), 1);
+        assert!(collection.files[0].patch.is_none());
+        assert!(collection.files_complete);
+        let snapshot = PullRequestSnapshot {
+            title: "test".to_owned(),
+            html_url: "https://example.invalid/pull/1".to_owned(),
+            state: "open".to_owned(),
+            draft: false,
+            base_sha: "a".repeat(40),
+            head_sha: "b".repeat(40),
+            files: collection.files,
+            files_complete: collection.files_complete,
+            collection_stop_reason: collection.stop_reason,
+        };
+        assert!(!review(&snapshot).input_complete);
+    }
+
+    #[test]
+    fn exact_patch_budget_is_accepted() {
+        let collection = collect_files(|_| {
+            Ok(vec![file(
+                0,
+                Some("x".repeat(syntra_guardian::review::MAX_PATCH_BYTES)),
+            )])
+        })
+        .unwrap();
+
+        assert_eq!(collection.files.len(), 1);
+        assert!(collection.files_complete);
+        assert_eq!(collection.stop_reason, None);
+    }
+
+    #[test]
+    fn first_patch_over_budget_is_not_retained() {
+        let collection = collect_files(|_| {
+            Ok(vec![file(
+                0,
+                Some("x".repeat(syntra_guardian::review::MAX_PATCH_BYTES + 1)),
+            )])
+        })
+        .unwrap();
+
+        assert!(collection.files.is_empty());
+        assert!(!collection.files_complete);
+        assert_eq!(
+            collection.stop_reason,
+            Some(InputCollectionStopReason::PatchByteLimitReached)
+        );
+    }
+
+    #[test]
+    fn patch_over_budget_after_accepted_file_preserves_only_accepted_file() {
+        let collection = collect_files(|_| {
+            Ok(vec![
+                file(
+                    0,
+                    Some("x".repeat(syntra_guardian::review::MAX_PATCH_BYTES)),
+                ),
+                file(1, Some("y".to_owned())),
+            ])
+        })
+        .unwrap();
+
+        assert_eq!(collection.files.len(), 1);
+        assert_eq!(collection.files[0].filename, "src/file_0.rs");
+        assert!(!collection.files_complete);
+        assert_eq!(
+            collection.stop_reason,
+            Some(InputCollectionStopReason::PatchByteLimitReached)
+        );
+    }
+
+    #[test]
+    fn page_fetch_error_is_propagated_without_partial_success() {
+        let mut requested_pages = Vec::new();
+        let result = collect_files(|page| {
+            requested_pages.push(page);
+            if page == 1 {
+                Ok(files(100))
+            } else {
+                Err("simulated API page failure".to_owned())
+            }
+        });
+
+        assert_eq!(requested_pages, vec![1, 2]);
+        assert_eq!(result.unwrap_err(), "simulated API page failure".to_owned());
+    }
+}
+
+#[cfg(test)]
+mod http_tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread::{self, JoinHandle},
+    };
+
+    fn mock_response(
+        status: &str,
+        extra_headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> (String, JoinHandle<String>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let body = body.to_vec();
+        let status = status.to_owned();
+        let headers = extra_headers
+            .iter()
+            .map(|(name, value)| format!("{name}: {value}\r\n"))
+            .collect::<String>();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            loop {
+                let count = stream.read(&mut chunk).unwrap();
+                if count == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..count]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+
+            let request = String::from_utf8_lossy(&request).into_owned();
+            let response_headers = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n",
+                body.len()
+            );
+            stream.write_all(response_headers.as_bytes()).unwrap();
+            stream.write_all(&body).unwrap();
+            request
+        });
+
+        (format!("http://{address}/test"), server)
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct TestPayload {
+        value: u8,
+    }
+
+    #[test]
+    fn get_json_parses_response_and_sends_expected_github_headers() {
+        let (url, server) = mock_response(
+            "200 OK",
+            &[("Content-Type", "application/json")],
+            br#"{"value":7}"#,
+        );
+
+        let payload: TestPayload = get_json(&url, Some("local-test-token")).unwrap();
+        assert_eq!(payload.value, 7);
+
+        let request = server.join().unwrap().to_ascii_lowercase();
+        assert!(request.contains("user-agent: syntra-guardian/0.2 (read-only pr reviewer)"));
+        assert!(request.contains("accept: application/vnd.github+json"));
+        assert!(request.contains("x-github-api-version: 2022-11-28"));
+        assert!(request.contains("authorization: bearer local-test-token"));
+    }
+
+    #[test]
+    fn get_json_reports_http_status_without_echoing_response_body() {
+        for (status, expected) in [
+            ("403 Forbidden", "HTTP 403"),
+            ("429 Too Many Requests", "HTTP 429"),
+        ] {
+            let (url, server) = mock_response(
+                status,
+                &[("Content-Type", "application/json")],
+                br#"{"message":"private diagnostic body"}"#,
+            );
+
+            let result: Result<TestPayload, String> = get_json(&url, None);
+            let error = result.unwrap_err();
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("private diagnostic body"));
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn get_json_rejects_malformed_json() {
+        let (url, server) = mock_response(
+            "200 OK",
+            &[("Content-Type", "application/json")],
+            b"{not-json",
+        );
+
+        let result: Result<TestPayload, String> = get_json(&url, None);
+        assert!(
+            result
+                .unwrap_err()
+                .contains("could not parse GitHub response")
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn get_json_rejects_response_larger_than_configured_bound() {
+        let oversized_body = vec![b'x'; MAX_RESPONSE_BYTES as usize + 1];
+        let (url, server) = mock_response("200 OK", &[], &oversized_body);
+
+        let result: Result<TestPayload, String> = get_json(&url, None);
+        assert!(
+            result
+                .unwrap_err()
+                .contains("GitHub response exceeded the 4 MiB limit")
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn get_json_does_not_follow_redirects() {
+        let (url, server) = mock_response(
+            "302 Found",
+            &[("Location", "http://127.0.0.1:1/redirect-target")],
+            br#"{"value":7}"#,
+        );
+
+        let result: Result<TestPayload, String> = get_json(&url, None);
+        assert!(result.unwrap_err().contains("HTTP 302"));
+        let request = server.join().unwrap();
+        assert!(request.starts_with("GET /test HTTP/1.1"));
+    }
+
+    fn mock_response_sequence(
+        responses: Vec<(&'static str, Vec<u8>)>,
+    ) -> (String, JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+
+        let server = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (status, body) in responses {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+
+                let mut request = Vec::new();
+                let mut chunk = [0_u8; 1024];
+                loop {
+                    let count = stream.read(&mut chunk).unwrap();
+                    if count == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&chunk[..count]);
+                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+
+                requests.push(String::from_utf8_lossy(&request).into_owned());
+                let response_headers = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(response_headers.as_bytes()).unwrap();
+                stream.write_all(&body).unwrap();
+            }
+            requests
+        });
+
+        (format!("http://{address}"), server)
+    }
+
+    fn api_file(index: usize, patch: Option<String>) -> serde_json::Value {
+        serde_json::json!({
+            "filename": format!("src/file_{index}.rs"),
+            "status": "modified",
+            "additions": 1,
+            "deletions": 0,
+            "patch": patch
+        })
+    }
+
+    fn json_page(files: Vec<serde_json::Value>) -> Vec<u8> {
+        serde_json::to_vec(&files).unwrap()
+    }
+
+    #[test]
+    fn http_collection_fetches_a_full_page_and_then_the_final_page() {
+        let first_page = (0..100)
+            .map(|index| api_file(index, Some("+first-page".to_owned())))
+            .collect();
+        let second_page = (100..102)
+            .map(|index| api_file(index, Some("+second-page".to_owned())))
+            .collect();
+        let (origin, server) = mock_response_sequence(vec![
+            ("200 OK", json_page(first_page)),
+            ("200 OK", json_page(second_page)),
+        ]);
+
+        let collection = collect_files(|page| {
+            let url =
+                format!("{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}");
+            get_json(&url, None)
+        })
+        .unwrap();
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(
+            requests[0].starts_with(
+                "GET /repos/example/project/pulls/1/files?per_page=100&page=1 HTTP/1.1"
+            )
+        );
+        assert!(
+            requests[1].starts_with(
+                "GET /repos/example/project/pulls/1/files?per_page=100&page=2 HTTP/1.1"
+            )
+        );
+        assert_eq!(collection.files.len(), 102);
+        assert!(collection.files_complete);
+        assert_eq!(collection.stop_reason, None);
+    }
+
+    #[test]
+    fn http_collection_enforces_patch_budget_and_keeps_only_accepted_files() {
+        let exact_limit_patch = "x".repeat(syntra_guardian::review::MAX_PATCH_BYTES);
+        let body = json_page(vec![
+            api_file(0, Some(exact_limit_patch)),
+            api_file(1, Some("one-byte-over".to_owned())),
+        ]);
+        let (origin, server) = mock_response_sequence(vec![("200 OK", body)]);
+
+        let collection = collect_files(|page| {
+            let url =
+                format!("{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}");
+            get_json(&url, None)
+        })
+        .unwrap();
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(collection.files.len(), 1);
+        assert_eq!(
+            collection.files[0].patch.as_ref().unwrap().len(),
+            syntra_guardian::review::MAX_PATCH_BYTES
+        );
+        assert!(!collection.files_complete);
+        assert_eq!(
+            collection.stop_reason,
+            Some(InputCollectionStopReason::PatchByteLimitReached)
+        );
+    }
+
+    #[test]
+    fn http_collection_does_not_return_partial_success_after_later_page_error() {
+        let first_page = (0..100)
+            .map(|index| api_file(index, Some("+available".to_owned())))
+            .collect();
+        let (origin, server) = mock_response_sequence(vec![
+            ("200 OK", json_page(first_page)),
+            (
+                "500 Internal Server Error",
+                br#"{"message":"private upstream diagnostic"}"#.to_vec(),
+            ),
+        ]);
+
+        let result = collect_files(|page| {
+            let url =
+                format!("{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}");
+            get_json(&url, None)
+        });
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        let error = result.unwrap_err();
+        assert!(error.contains("HTTP 500"), "{error}");
+        assert!(!error.contains("private upstream diagnostic"));
+    }
 }

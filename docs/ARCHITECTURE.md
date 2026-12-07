@@ -29,7 +29,7 @@ The deterministic review path checks metadata shape, diff completeness, workflow
 - The CLI performs no GitHub comments, reviews, approvals, merges, pushes, or repository-setting changes, and does not execute PR-controlled code.
 - The current policy source is compiled-in deterministic rules. No separately versioned trusted-base policy loader is implemented; provenance metadata does not prove policy trust.
 
-G3.3 evaluation is still in progress: the synthetic corpus and repeated offline resource measurements are recorded, and three anonymous read-only live integrations have been observed. Independent real-world labels, live API-change/incomplete-input/error-path coverage, and broader operational evaluation remain outstanding.
+G3.3 evaluation remains in progress. The versioned synthetic corpus and repeated offline resource measurements are recorded. Eight live CLI observations are documented: three initial anonymous read-only integrations and five additional saved public-PR reports whose authentication environment is not independently established. The observations include a potential public Rust API addition, source/test-path cases, and a missing-patch/incomplete-input case. They do not establish independent labels, detector precision/recall, semantic API analysis, live pagination or page-fetch failure, malformed-payload coverage, transport/timeout behavior, rate-limit recovery, or broad operational readiness.
 
 ## Trust flow
 
