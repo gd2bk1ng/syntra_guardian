@@ -4,7 +4,9 @@ use serde::Deserialize;
 use syntra_guardian::{
     policy::{TargetPolicy, load_trust_config},
     policy_evaluation::evaluate_target_policy,
-    policy_loader::{GitObjectFormat, VerifiedPolicySource, VerifiedRepositoryIdentity, load_from_github_base},
+    policy_loader::{
+        GitObjectFormat, VerifiedPolicySource, VerifiedRepositoryIdentity, load_from_github_base,
+    },
     report_v2::{
         PolicyMetadata, PolicySourceKind, PullRequestMetadata, ReviewReportV2, RuleSetMetadata,
         RuleVersion, TargetPolicySourceMetadata, ToolMetadata,
@@ -259,9 +261,10 @@ fn run() -> Result<(), String> {
             "GDN-POLICY-IDENTITY-002: authenticated repository identity failed trust binding"
                 .to_owned()
         })?;
-        let object_format = get_repository_object_format(&identity, auth_token_ref).map_err(|_| {
-            "GDN-POLICY-FORMAT-001: repository hash algorithm could not be verified".to_owned()
-        })?;
+        let object_format =
+            get_repository_object_format(&identity, auth_token_ref).map_err(|_| {
+                "GDN-POLICY-FORMAT-001: repository hash algorithm could not be verified".to_owned()
+            })?;
         let source = load_from_github_base(
             &identity,
             trusted_repository,
@@ -364,7 +367,11 @@ fn run() -> Result<(), String> {
                             base_ref: loaded.source.base_ref().to_owned(),
                             base_commit_sha: loaded.source.commit_sha().to_owned(),
                             policy_path: loaded.source.policy_path().to_owned(),
-                            git_object_format: loaded.source.git_object_format().as_str().to_owned(),
+                            git_object_format: loaded
+                                .source
+                                .git_object_format()
+                                .as_str()
+                                .to_owned(),
                             git_blob_sha: loaded.source.blob_sha().to_owned(),
                             content_sha256: loaded.source.content_sha256().to_owned(),
                             policy_schema_version: loaded.policy.schema_version(),
