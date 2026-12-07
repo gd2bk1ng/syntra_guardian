@@ -563,8 +563,7 @@ impl ReviewReportV2 {
                 rule_version,
                 finding_key: finding_key.to_owned(),
             };
-            let identifier =
-                finding_id(&identity).map_err(TargetPolicyReportError::FindingIdentity)?;
+            let identifier = finding_id(&identity)?;
             let evidence = build_finding_evidence(
                 snapshot,
                 &legacy_finding.rule_id,
@@ -761,7 +760,8 @@ impl ReviewReportV2 {
                 rule_version: 1,
                 finding_key,
             };
-            let identifier = finding_id(&identity)?;
+            let identifier =
+                finding_id(&identity).map_err(TargetPolicyReportError::FindingIdentity)?;
             let evidence_truncated = evaluation.matched_paths.len() > MAX_EVIDENCE_PER_FINDING;
             let evidence = evaluation
                 .matched_paths
