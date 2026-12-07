@@ -5,7 +5,7 @@
 //! target policy or pull-request head.
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use ring::digest::{SHA256, digest};
+use ring::digest::{Context, SHA1_FOR_LEGACY_USE_ONLY, SHA256, digest};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -177,6 +177,9 @@ where
         return Err("decoded GitHub policy blob size does not match its trusted tree entry"
             .to_owned());
     }
+    if !git_blob_object_id_matches(&bytes, &blob_sha) {
+        return Err("decoded GitHub policy content does not match its Git blob object ID".to_owned());
+    }
 
     let hash = digest(&SHA256, &bytes);
     let content_sha256 = hash
@@ -194,6 +197,25 @@ where
         content_sha256,
         bytes,
     })
+}
+
+fn git_blob_object_id_matches(bytes: &[u8], expected_sha: &str) -> bool {
+    let algorithm = match expected_sha.len() {
+        40 => &SHA1_FOR_LEGACY_USE_ONLY,
+        64 => &SHA256,
+        _ => return false,
+    };
+    let header = format!("blob {}\\0", bytes.len());
+    let mut context = Context::new(algorithm);
+    context.update(header.as_bytes());
+    context.update(bytes);
+    let actual = context.finish();
+    let mut actual_hex = String::with_capacity(actual.as_ref().len() * 2);
+    for byte in actual.as_ref() {
+        use std::fmt::Write as _;
+        let _ = write!(&mut actual_hex, "{byte:02x}");
+    }
+    actual_hex == expected_sha
 }
 
 fn decode_response<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, String> {
@@ -235,8 +257,16 @@ mod tests {
     const BASE_SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const ROOT_TREE_SHA: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const POLICY_TREE_SHA: &str = "cccccccccccccccccccccccccccccccccccccccc";
-    const BLOB_SHA: &str = "dddddddddddddddddddddddddddddddddddddddd";
     const POLICY: &[u8] = b"version = 1\nreview_required_paths = []";
+
+    fn git_blob_object_id_for_test(bytes: &[u8], sha256: bool) -> String {
+        let algorithm = if sha256 { &SHA256 } else { &SHA1_FOR_LEGACY_USE_ONLY };
+        let header = format!("blob {}\\0", bytes.len());
+        let mut context = Context::new(algorithm);
+        context.update(header.as_bytes());
+        context.update(bytes);
+        context.finish().as_ref().iter().map(|byte| format!("{byte:02x}")).collect()
+    }
 
     fn trusted_repository() -> TrustedRepository {
         let config = TrustConfig::parse(
@@ -257,6 +287,7 @@ max_policy_bytes = 65536
     }
 
     fn valid_responses() -> VecDeque<(String, Value)> {
+        let blob_sha = git_blob_object_id_for_test(POLICY, false);
         VecDeque::from([
             (
                 format!("https://api.github.com/repos/example/project/git/commits/{BASE_SHA}"),
@@ -284,15 +315,15 @@ max_policy_bytes = 65536
                         "path": "policy.toml",
                         "mode": "100644",
                         "type": "blob",
-                        "sha": BLOB_SHA,
+                        "sha": blob_sha,
                         "size": POLICY.len()
                     }]
                 }),
             ),
             (
-                format!("https://api.github.com/repos/example/project/git/blobs/{BLOB_SHA}"),
+                format!("https://api.github.com/repos/example/project/git/blobs/{blob_sha}"),
                 json!({
-                    "sha": BLOB_SHA,
+                    "sha": blob_sha,
                     "size": POLICY.len(),
                     "encoding": "base64",
                     "content": STANDARD.encode(POLICY)
@@ -327,7 +358,7 @@ max_policy_bytes = 65536
         assert_eq!(source.base_ref(), "refs/heads/main");
         assert_eq!(source.commit_sha(), BASE_SHA);
         assert_eq!(source.policy_path(), ".guardian/policy.toml");
-        assert_eq!(source.blob_sha(), BLOB_SHA);
+        assert_eq!(source.blob_sha(), git_blob_object_id_for_test(POLICY, false));
         assert_eq!(source.bytes(), POLICY);
         assert_eq!(source.content_sha256(), "bc98e04090eb70c47499164c3fa7cb897b329c430eb7b1b04a0dfd0e84bcbc2c");
     }
@@ -375,6 +406,22 @@ max_policy_bytes = 65536
             responses[2].1["tree"][0]["type"] = json!(object_type);
             assert!(load_with(responses).is_err(), "{mode} {object_type}");
         }
+    }
+
+    #[test]
+    fn rejects_content_that_does_not_match_the_git_blob_object_id() {
+        let mut responses = valid_responses();
+        let tampered = b"version = 1\nreview_required_paths = [\"x\"]";
+        responses[3].1["content"] = json!(STANDARD.encode(tampered));
+        assert!(load_with(responses).is_err());
+    }
+
+    #[test]
+    fn verifies_sha256_git_blob_object_ids() {
+        let bytes = b"version = 1\nreview_required_paths = []";
+        let expected = git_blob_object_id_for_test(bytes, true);
+        assert!(git_blob_object_id_matches(bytes, &expected));
+        assert!(!git_blob_object_id_matches(bytes, &"a".repeat(40)));
     }
 
     #[test]
