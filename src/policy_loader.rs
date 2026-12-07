@@ -90,8 +90,8 @@ where
     if !valid_object_id(base_sha) {
         return Err("pull request base commit identifier is malformed".to_owned());
     }
-    if !base_ref.starts_with("refs/heads/") {
-        return Err("base ref is not a fully qualified branch ref".to_owned());
+    if !trusted_repository.allows_base_ref(base_ref) {
+        return Err("base ref is not allowed by the selected trusted repository entry".to_owned());
     }
     let max_bytes = trusted_repository.max_policy_bytes();
     if max_bytes == 0 || max_bytes > MAX_POLICY_BYTES {
