@@ -69,7 +69,7 @@ The App integration must not be described as installed or operational until the 
 
 ## G3 — Deterministic review intelligence
 
-**Implementation slices merged — evaluation and release gates open**
+**Implementation slices merged — G3.3 bounded characterization closed; G3.4 release gate in progress**
 
 G3.0, G3.1a–d, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. The implementation includes a versioned schema-v2 report model, stable finding identity and structured evidence, conservative rule outcomes, an 18-case synthetic evaluation corpus, and a bounded offline resource benchmark. The CLI still emits schema v1; schema-v2 CLI migration is not yet complete.
 
@@ -82,7 +82,7 @@ G3.0, G3.1a–d, and the G3.2 test/API, workflow, and incomplete-listing correct
 - [ ] Collect a broader, privacy-conscious set of real PR examples with independent maintainer labels before considering quality metrics.
 - [x] Add local HTTP/collector integration tests for full-page pagination followed by a final page, exact patch-budget enforcement, and later-page HTTP failure without partial success or response-body disclosure (three local TCP mock-server tests; local and hosted CI verified).
 - [ ] Extend live/API integration coverage for the remaining unobserved cases: live GitHub pagination/page-fetch failure, malformed payloads from GitHub, transport/timeouts, and rate-limit reset/retry behavior. Existing evidence also includes a lexical public-API signal, a live missing-patch/incomplete-input case, and local HTTP-adapter tests for success, 403/429 rejection, malformed JSON, redirects, and response-size bounds.
-- [ ] Decide and document the bounded G3.3 evaluation closure claim; do not imply production precision/recall or broad operational readiness.
+- [x] Record the maintainer-approved bounded G3.3 evaluation closure claim with explicit deferred/unverified gaps; do not imply production precision/recall or broad operational readiness.
 - [ ] Complete G3.4 release documentation, full diff review, local verification, and exact PR-head CI.
 
 The 18 synthetic fixtures characterize intended behavior and known limitations; they do not establish production accuracy. Eight live CLI observations provide bounded examples, not independent labels or statistically representative quality evidence; only the initial three establish the anonymous public-repository path. The five additional saved reports do not independently establish their authentication environment. Three local HTTP/collector integration tests verify selected pagination, patch-budget, and later-page failure paths against a localhost mock server, not live GitHub transport, rate-limit recovery, or every API failure mode. The repeated resource benchmark is synthetic, offline, and device-specific. It does not establish full-application memory use, concurrency, long-running behavior, authenticated private-repository operation, or universal 8 GiB compatibility.
