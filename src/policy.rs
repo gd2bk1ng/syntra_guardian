@@ -70,8 +70,9 @@ impl TrustConfig {
         let mut trusted_repositories = Vec::with_capacity(raw.trusted_repositories.len());
         for entry in raw.trusted_repositories {
             if entry.repository_id == 0 || !repository_ids.insert(entry.repository_id) {
-                return Err("trust configuration contains an invalid or duplicate repository ID"
-                    .to_owned());
+                return Err(
+                    "trust configuration contains an invalid or duplicate repository ID".to_owned(),
+                );
             }
             if entry.allowed_base_refs.is_empty()
                 || entry.allowed_base_refs.len() > MAX_ALLOWED_BASE_REFS
@@ -81,14 +82,16 @@ impl TrustConfig {
             let mut refs = BTreeSet::new();
             for base_ref in &entry.allowed_base_refs {
                 if !valid_base_ref(base_ref) || !refs.insert(base_ref.as_str()) {
-                    return Err("trusted repository contains an invalid or duplicate base ref"
-                        .to_owned());
+                    return Err(
+                        "trusted repository contains an invalid or duplicate base ref".to_owned(),
+                    );
                 }
             }
             validate_repository_path(&entry.policy_path)?;
             if entry.max_policy_bytes == 0 || entry.max_policy_bytes > MAX_POLICY_BYTES {
-                return Err("trusted repository policy byte limit is outside the allowed range"
-                    .to_owned());
+                return Err(
+                    "trusted repository policy byte limit is outside the allowed range".to_owned(),
+                );
             }
             trusted_repositories.push(TrustedRepository {
                 repository_id: entry.repository_id,
@@ -114,7 +117,11 @@ impl TrustConfig {
             .iter()
             .find(|entry| entry.repository_id == repository_id)
             .ok_or_else(|| "repository ID is not present in the trust allowlist".to_owned())?;
-        if !entry.allowed_base_refs.iter().any(|allowed| allowed == base_ref) {
+        if !entry
+            .allowed_base_refs
+            .iter()
+            .any(|allowed| allowed == base_ref)
+        {
             return Err("base ref is not present in the repository trust allowlist".to_owned());
         }
         Ok(entry)
@@ -135,7 +142,9 @@ impl TrustedRepository {
     }
 
     pub fn allows_base_ref(&self, base_ref: &str) -> bool {
-        self.allowed_base_refs.iter().any(|allowed| allowed == base_ref)
+        self.allowed_base_refs
+            .iter()
+            .any(|allowed| allowed == base_ref)
     }
 }
 
@@ -183,9 +192,7 @@ impl TargetPolicy {
 /// ownership, ACL, no-follow, and parent-directory guarantees are implemented.
 #[cfg(unix)]
 pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
-    use std::os::unix::{
-        fs::{MetadataExt, OpenOptionsExt},
-    };
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
     if !path.is_absolute() || path.file_name().is_none() {
         return Err("trust configuration path must be an absolute file path".to_owned());
@@ -202,8 +209,9 @@ pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
         .map_err(|_| "could not inspect opened trust configuration file".to_owned())?;
     let effective_uid = nix::unistd::Uid::effective().as_raw();
     if !metadata.is_file() || metadata.uid() != effective_uid {
-        return Err("trust configuration must be a regular file owned by the effective user"
-            .to_owned());
+        return Err(
+            "trust configuration must be a regular file owned by the effective user".to_owned(),
+        );
     }
     if metadata.mode() & 0o022 != 0 {
         return Err("trust configuration must not be group- or world-writable".to_owned());
@@ -245,16 +253,18 @@ fn validate_parent_directories(path: &Path) -> Result<(), String> {
         let metadata = fs::symlink_metadata(&current)
             .map_err(|_| "could not inspect a trust configuration parent directory".to_owned())?;
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
-            return Err("trust configuration parent components must be real directories"
-                .to_owned());
+            return Err(
+                "trust configuration parent components must be real directories".to_owned(),
+            );
         }
         if metadata.uid() != 0 && metadata.uid() != effective_uid {
             return Err("trust configuration parent directory has an untrusted owner".to_owned());
         }
         let mode = metadata.mode();
         if mode & 0o022 != 0 && !(metadata.uid() == 0 && mode & 0o1000 != 0) {
-            return Err("trust configuration parent directory is writable by other users"
-                .to_owned());
+            return Err(
+                "trust configuration parent directory is writable by other users".to_owned(),
+            );
         }
     }
     Ok(())
@@ -286,11 +296,7 @@ fn valid_base_ref(value: &str) -> bool {
             && !component.starts_with('.')
             && !component.ends_with(".lock")
             && component.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric()
-                    || matches!(
-                        byte,
-                        b'-' | b'_' | b'.' | b'/'
-                    )
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/')
             })
     })
 }
@@ -303,10 +309,14 @@ fn validate_repository_path(value: &str) -> Result<(), String> {
         || value.ends_with('/')
         || value.contains('\\')
         || value.chars().any(char::is_control)
-        || value.chars().any(|character| matches!(character, '*' | '?' | '[' | ']' | '{' | '}'))
+        || value
+            .chars()
+            .any(|character| matches!(character, '*' | '?' | '[' | ']' | '{' | '}'))
     {
-        return Err("repository path is empty, oversized, absolute, or contains forbidden characters"
-            .to_owned());
+        return Err(
+            "repository path is empty, oversized, absolute, or contains forbidden characters"
+                .to_owned(),
+        );
     }
     if value
         .split('/')
@@ -361,12 +371,16 @@ max_policy_bytes = 65536
     #[test]
     fn trust_config_rejects_unlisted_repository_and_ref() {
         let config = TrustConfig::parse(TRUST_CONFIG).unwrap();
-        assert!(config
-            .trusted_repository(987654321, "refs/heads/main")
-            .is_err());
-        assert!(config
-            .trusted_repository(123456789, "refs/heads/release")
-            .is_err());
+        assert!(
+            config
+                .trusted_repository(987654321, "refs/heads/main")
+                .is_err()
+        );
+        assert!(
+            config
+                .trusted_repository(123456789, "refs/heads/release")
+                .is_err()
+        );
     }
 
     #[test]
@@ -377,15 +391,9 @@ max_policy_bytes = 65536
 
     #[test]
     fn trust_config_rejects_unknown_and_duplicate_toml_keys() {
-        let unknown = TRUST_CONFIG.replace(
-            "version = 1",
-            "version = 1\nunexpected = true",
-        );
+        let unknown = TRUST_CONFIG.replace("version = 1", "version = 1\nunexpected = true");
         assert!(TrustConfig::parse(&unknown).is_err());
-        let duplicate = TRUST_CONFIG.replace(
-            "version = 1",
-            "version = 1\nversion = 1",
-        );
+        let duplicate = TRUST_CONFIG.replace("version = 1", "version = 1\nversion = 1");
         assert!(TrustConfig::parse(&duplicate).is_err());
     }
 
@@ -434,40 +442,43 @@ max_policy_bytes = 65536
 
     #[test]
     fn target_policy_rejects_unknown_fields_duplicates_and_invalid_paths() {
-        assert!(TargetPolicy::parse(
-            "version = 1\nreview_required_paths = []\nallow = true",
-            MAX_POLICY_BYTES
-        )
-        .is_err());
-        assert!(TargetPolicy::parse(
-            "version = 1\nversion = 1\nreview_required_paths = []",
-            MAX_POLICY_BYTES
-        )
-        .is_err());
-        assert!(TargetPolicy::parse(
-            "version = 1\nreview_required_paths = [\"src/../secret\"]",
-            MAX_POLICY_BYTES
-        )
-        .is_err());
-        assert!(TargetPolicy::parse(
-            "version = 2\nreview_required_paths = []",
-            MAX_POLICY_BYTES
-        )
-        .is_err());
+        assert!(
+            TargetPolicy::parse(
+                "version = 1\nreview_required_paths = []\nallow = true",
+                MAX_POLICY_BYTES
+            )
+            .is_err()
+        );
+        assert!(
+            TargetPolicy::parse(
+                "version = 1\nversion = 1\nreview_required_paths = []",
+                MAX_POLICY_BYTES
+            )
+            .is_err()
+        );
+        assert!(
+            TargetPolicy::parse(
+                "version = 1\nreview_required_paths = [\"src/../secret\"]",
+                MAX_POLICY_BYTES
+            )
+            .is_err()
+        );
+        assert!(
+            TargetPolicy::parse("version = 2\nreview_required_paths = []", MAX_POLICY_BYTES)
+                .is_err()
+        );
     }
 
     #[test]
     fn target_policy_rejects_duplicate_paths_and_oversized_input() {
-        assert!(TargetPolicy::parse(
-            "version = 1\nreview_required_paths = [\"src/a.rs\", \"src/a.rs\"]",
-            MAX_POLICY_BYTES
-        )
-        .is_err());
-        assert!(TargetPolicy::parse(
-            "version = 1\nreview_required_paths = []",
-            1
-        )
-        .is_err());
+        assert!(
+            TargetPolicy::parse(
+                "version = 1\nreview_required_paths = [\"src/a.rs\", \"src/a.rs\"]",
+                MAX_POLICY_BYTES
+            )
+            .is_err()
+        );
+        assert!(TargetPolicy::parse("version = 1\nreview_required_paths = []", 1).is_err());
     }
 
     #[cfg(unix)]
@@ -485,9 +496,11 @@ max_policy_bytes = 65536
             .unwrap();
         drop(file);
         let config = load_trust_config(&path).unwrap();
-        assert!(config
-            .trusted_repository(123456789, "refs/heads/main")
-            .is_ok());
+        assert!(
+            config
+                .trusted_repository(123456789, "refs/heads/main")
+                .is_ok()
+        );
         fs::remove_file(path).unwrap();
     }
 
