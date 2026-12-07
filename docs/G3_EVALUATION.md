@@ -131,7 +131,7 @@ Do not expand product scope to close these gaps. Prefer a small, bounded evaluat
 
 ## G3.3 checkpoint assessment
 
-**Status: IN PROGRESS — synthetic corpus, three-process resource repetition, and three local HTTP/collector integration tests are verified; eight live CLI observations are recorded (including a positive public-API signal and one missing-patch/incomplete-input case); evaluation closure criteria are not yet fully met.**
+**Historical checkpoint before maintainer closure: IN PROGRESS.** The evidence recorded at that checkpoint is summarized below. The subsequent maintainer closure decision and explicit deferrals are authoritative; see “Maintainer closure decision” at the end of this document.
 
 Completed evidence:
 - The 18-case synthetic corpus is version-controlled and reproducible.
@@ -145,7 +145,7 @@ Not yet established:
 - Meaningful production precision/recall or reviewer-impact metrics.
 - Broader API-change quality/negative-case evaluation, live GitHub pagination and page-fetch-failure behavior, connection/timeout behavior, and GitHub rate-limit reset/retry handling remain unestablished.
 
-G3.3 should remain open until the maintainer and implementation review decide whether the remaining gaps require a narrowly scoped follow-up or are explicitly deferred with a reduced claim. Do not silently mark the evaluation gate complete.
+Historical status at the time of this checkpoint: G3.3 remained open pending a maintainer decision. The maintainer has since explicitly deferred the remaining gaps with reduced claims and closed the bounded characterization milestone; see the closure decision below.
 
 
 
