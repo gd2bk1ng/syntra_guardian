@@ -34,7 +34,9 @@ impl VerifiedRepositoryIdentity {
         if metadata_repository_id == 0
             || metadata_repository_id != trusted_repository.repository_id()
         {
-            return Err("pull request repository ID does not match the trusted repository".to_owned());
+            return Err(
+                "pull request repository ID does not match the trusted repository".to_owned(),
+            );
         }
         Ok(Self {
             repository_id: metadata_repository_id,
@@ -139,7 +141,9 @@ where
     F: FnMut(&str) -> Result<Value, String>,
 {
     if repository_identity.repository_id != trusted_repository.repository_id() {
-        return Err("verified repository identity does not match the trusted repository".to_owned());
+        return Err(
+            "verified repository identity does not match the trusted repository".to_owned(),
+        );
     }
     validate_repository_full_name(repository_identity.full_name())?;
     if !valid_object_id_for_length(base_sha, base_sha.len()) {
@@ -534,28 +538,66 @@ max_policy_bytes = 65536
     #[test]
     fn repository_identity_requires_matching_numeric_id_and_canonical_name() {
         let trusted = trusted_repository();
-        assert!(VerifiedRepositoryIdentity::from_pull_request_metadata(
-            987654321,
-            "example/project",
-            &trusted,
-        ).is_err());
-        assert!(VerifiedRepositoryIdentity::from_pull_request_metadata(
-            123456789,
-            "example/../project",
-            &trusted,
-        ).is_err());
+        assert!(
+            VerifiedRepositoryIdentity::from_pull_request_metadata(
+                987654321,
+                "example/project",
+                &trusted,
+            )
+            .is_err()
+        );
+        assert!(
+            VerifiedRepositoryIdentity::from_pull_request_metadata(
+                123456789,
+                "example/../project",
+                &trusted,
+            )
+            .is_err()
+        );
 
-        let identity = VerifiedRepositoryIdentity::from_pull_request_metadata(
-            123456789,
-            "example/project",
-            &trusted,
-        ).unwrap();
+        let identity =
+            VerifiedRepositoryIdentity::from_pull_request_metadata(
+                123456789,
+                "example/project",
+                &trusted,
+            )
+            .unwrap();
         assert_eq!(identity.repository_id(), 123456789);
         assert_eq!(identity.full_name(), "example/project");
     }
 
     #[test]
-    fn rejects_unqualified_refs_and_invalid_repository_names() {
+    fn loader_rejects_identity_bound_to_a_different_trusted_entry() {
+        let trusted = trusted_repository();
+        let other = TrustConfig::parse(
+            r#"
+version = 1
+[[trusted_repositories]]
+repository_id = 987654321
+allowed_base_refs = ["refs/heads/main"]
+policy_path = ".guardian/policy.toml"
+max_policy_bytes = 65536
+"#,
+        )
+        .unwrap()
+        .trusted_repository(987654321, "refs/heads/main")
+        .unwrap()
+        .clone();
+        assert!(
+            load_from_github_base(
+                &repository_identity(),
+                &other,
+                "refs/heads/main",
+                BASE_SHA,
+                |_| Err("transport must not be called".to_owned()),
+            )
+            .is_err()
+        );
+        assert_eq!(trusted.repository_id(), 123456789);
+    }
+
+    #[test]
+    fn rejects_unqualified_refs() {
         assert!(
             load_from_github_base(
                 &repository_identity(),
