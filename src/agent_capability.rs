@@ -307,7 +307,7 @@ impl HostAuthority {
             sequence: ledger.next_sequence,
             kind: "grant_revoked",
             grant_id: handle.id,
-            operation_id: None,
+            reservation_id: None,
             operation: None,
             reason: None,
         };
