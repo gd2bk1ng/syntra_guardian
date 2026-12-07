@@ -494,7 +494,7 @@ max_policy_bytes = 65536
         assert_eq!(source.policy_path(), ".guardian/policy.toml");
         assert_eq!(
             source.blob_sha(),
-            git_blob_object_id_for_test(POLICY, false)
+            git_blob_object_id_for_test(POLICY, GitObjectFormat::Sha1)
         );
         assert_eq!(source.bytes(), POLICY);
         assert_eq!(
