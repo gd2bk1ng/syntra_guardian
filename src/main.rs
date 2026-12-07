@@ -519,14 +519,32 @@ fn get_json_with_limit<T: for<'de> Deserialize<'de>>(
     auth_token: Option<&str>,
     max_response_bytes: u64,
 ) -> Result<T, String> {
+    get_json_with_timeouts(
+        url,
+        auth_token,
+        max_response_bytes,
+        Duration::from_secs(10),
+        Duration::from_secs(20),
+        Duration::from_secs(10),
+    )
+}
+
+fn get_json_with_timeouts<T: for<'de> Deserialize<'de>>(
+    url: &str,
+    auth_token: Option<&str>,
+    max_response_bytes: u64,
+    connect_timeout: Duration,
+    read_timeout: Duration,
+    write_timeout: Duration,
+) -> Result<T, String> {
     if max_response_bytes == 0 {
         return Err("GitHub response limit must be nonzero".to_owned());
     }
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(20))
-        .timeout_write(Duration::from_secs(10))
+        .timeout_connect(connect_timeout)
+        .timeout_read(read_timeout)
+        .timeout_write(write_timeout)
         .build();
     let mut request = agent
         .get(url)
@@ -804,8 +822,11 @@ mod http_tests {
     #[test]
     fn get_json_reports_http_status_without_echoing_response_body() {
         for (status, expected) in [
+            ("401 Unauthorized", "HTTP 401"),
             ("403 Forbidden", "HTTP 403"),
+            ("404 Not Found", "HTTP 404"),
             ("429 Too Many Requests", "HTTP 429"),
+            ("500 Internal Server Error", "HTTP 500"),
         ] {
             let (url, server) = mock_response(
                 status,
@@ -1021,6 +1042,36 @@ mod http_tests {
         assert!(result.unwrap_err().contains("resource-specific byte limit"));
         server.join().unwrap();
     }
+    #[test]
+    fn get_json_enforces_read_timeout() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 1024];
+            let _ = stream.read(&mut request);
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\n",
+                )
+                .unwrap();
+            thread::sleep(Duration::from_millis(150));
+            let _ = stream.write_all(b"{}");
+        });
+
+        let url = format!("http://{address}/timeout");
+        let result: Result<serde_json::Value, String> = get_json_with_timeouts(
+            &url,
+            None,
+            1024,
+            Duration::from_secs(1),
+            Duration::from_millis(20),
+            Duration::from_secs(1),
+        );
+        assert!(result.unwrap_err().contains("could not read GitHub response"));
+        server.join().unwrap();
+    }
+
 }
 
 #[cfg(test)]
