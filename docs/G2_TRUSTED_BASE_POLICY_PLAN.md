@@ -211,9 +211,37 @@ Tests must use local deterministic fixtures/mock HTTP responses. Do not execute 
 - Review the GitHub exact-object retrieval strategy and threat model.
 - No production code changes in this slice.
 
+**G2-P1 implementation decisions (approved for this slice)**
+
+Host trust-file handling:
+- The initial supported secure trust-config file implementation is Unix-only. On non-Unix platforms, policy-backed mode must fail closed with a clear unsupported-platform error until equivalent ACL, no-follow, and directory-handle guarantees are designed and tested. The existing compiled-in-only review mode remains available.
+- Require an absolute `--trust-config` path. Reject a symlinked final component and inspect every parent component with `symlink_metadata`; each must be a real directory, not a symlink, and owned by root or the effective user.
+- Parent directories must not be group/world writable. Exception: a root-owned sticky directory (such as a correctly configured system temporary directory) may be accepted because the sticky bit restricts other users' ability to replace entries. Reject any other writable parent directory.
+- Open the final file with no-follow, close-on-exec, and nonblocking flags; then validate the opened descriptor: regular file, effective-user ownership, no group/world write bits, nonzero size, and at most 64 KiB. Read through the opened descriptor with a hard limit. These checks are fail-closed; do not downgrade on metadata errors.
+- Parent-component checks are a conservative path-hardening policy, not a claim of protection against a privileged root attacker or a compromised process running as the same effective user.
+
+Parsing and dependencies:
+- Use a maintained TOML parser with Serde `deny_unknown_fields` structures; rely on parser duplicate-key rejection and add explicit duplicate semantic-entry checks. Do not hand-roll TOML parsing.
+- Use the existing vetted `ring` dependency for SHA-256. Use a maintained base64 decoder for GitHub blob content, with encoded and decoded size bounds checked before policy parsing.
+- Keep host trust configuration, target-policy parsing/evaluation, and GitHub transport/object traversal in separate modules/boundaries. The policy parser must not perform network or filesystem access.
+
+GitHub object traversal:
+- Verify the PR metadata's canonical repository identity and numeric repository ID, plus exact base ref and base SHA.
+- Fetch the commit by the exact base SHA and require the returned commit SHA to match. Walk the tree one component at a time with non-recursive tree requests; reject truncated trees, duplicate exact-name entries, unexpected modes/types, missing entries, and malformed object IDs.
+- Accept only intermediate tree entries with tree mode/type and a final regular blob with mode `100644` or `100755`. Reject symlink, submodule, directory-at-final-path, and unknown object modes.
+- Fetch the blob by the exact tree-entry blob SHA; require response SHA and declared size to match, enforce response and decoded-byte bounds, and compute SHA-256 over the exact decoded bytes passed to the TOML parser.
+- Use the existing bounded HTTP client behavior (no redirects, finite connect/read/write timeouts, bounded response body, no response-body disclosure). No recursive trees, alternate ref/path fallback, or cache.
+
+Compatibility and operation:
+- `--trust-config PATH` enables required target-policy mode. If the flag is omitted, preserve the existing compiled-in-only CLI behavior and clearly identify that no target-repository policy was loaded. If the flag is present but malformed, unreadable, untrusted, or incomplete, fail the invocation; do not silently fall back.
+- If a trust config is supplied, the repository ID and exact base-ref pair must match. An unlisted repository or ref is a hard error, not a no-policy result.
+- A matching allowlist entry makes the target policy required. Missing policy or any retrieval/validation uncertainty is a hard error.
+- G2-P1 returns verified source bytes plus typed provenance from a loader boundary; policy evaluation integration and any versioned report representation remain G2-P2. Do not claim that the CLI has applied a target policy until G2-P2 is implemented and verified.
+
 **G2-P1 — Bounded exact-revision loader**
 - Implement the smallest read-only Git object retrieval path.
 - Verify repository, base ref, commit, tree entry, blob, file type, size, and digest.
+- Verify Unix trust-config parent-component and opened-file checks; non-Unix policy mode remains explicitly unsupported until separately reviewed.
 - Add deterministic unit and mock-HTTP adversarial tests.
 - Keep the loader independent from rule evaluation.
 
