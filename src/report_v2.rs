@@ -751,7 +751,6 @@ impl ReviewReportV2 {
                 evidence,
             };
             self.findings.push(finding);
-            self.report_complete = false;
         }
 
         if matches!(status, CheckStatusV2::NotEvaluated | CheckStatusV2::Error) {
