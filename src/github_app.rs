@@ -514,7 +514,7 @@ mod tests {
         let permissions =
             std::collections::BTreeMap::from([("pull_requests".to_owned(), "write".to_owned())]);
         let error = validate_token_permissions(&permissions).unwrap_err();
-        assert!(error.contains("pull-request-only read allowlist"));
+        assert!(error.contains("required read-only allowlist"));
     }
 
     #[test]
@@ -530,8 +530,10 @@ mod tests {
 
     #[test]
     fn token_permissions_require_pull_requests_read() {
-        let permissions =
-            std::collections::BTreeMap::from([("metadata".to_owned(), "read".to_owned())]);
+        let permissions = std::collections::BTreeMap::from([
+            ("metadata".to_owned(), "read".to_owned()),
+            ("contents".to_owned(), "read".to_owned()),
+        ]);
         let error = validate_token_permissions(&permissions).unwrap_err();
         assert!(error.contains("pull_requests: read"));
     }
