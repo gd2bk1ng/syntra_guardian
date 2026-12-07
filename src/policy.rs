@@ -228,7 +228,7 @@ pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
 fn validate_parent_directories(path: &Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
 
-    let effective_uid = libc::geteuid();
+    let effective_uid = nix::unistd::Uid::effective().as_raw();
     let mut current = PathBuf::from("/");
     for component in path
         .parent()
