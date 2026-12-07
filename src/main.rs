@@ -30,7 +30,6 @@ struct PullRequestResponse {
     html_url: String,
     state: String,
     draft: bool,
-    repository: RepositoryResponse,
     base: GitRef,
     head: GitRef,
 }
@@ -230,14 +229,7 @@ fn run() -> Result<(), String> {
         let base_repository = pr.base.repository.as_ref().ok_or_else(|| {
             "GDN-POLICY-IDENTITY-001: pull request base repository metadata is missing".to_owned()
         })?;
-        if !pr.repository.full_name.eq_ignore_ascii_case(repo)
-            || !base_repository.full_name.eq_ignore_ascii_case(repo)
-            || pr.repository.id != base_repository.id
-            || !pr
-                .repository
-                .full_name
-                .eq_ignore_ascii_case(&base_repository.full_name)
-        {
+        if !base_repository.full_name.eq_ignore_ascii_case(repo) {
             return Err(
                 "GDN-POLICY-IDENTITY-001: pull request base repository does not match the requested repository"
                     .to_owned(),
@@ -339,7 +331,11 @@ fn run() -> Result<(), String> {
         ReportFormat::V2 => {
             let mut report = build_schema_v2_report(
                 &snapshot,
-                pr.repository.full_name,
+                pr.base
+                    .repository
+                    .as_ref()
+                    .map(|repository| repository.full_name.clone())
+                    .unwrap_or_else(|| repo.to_owned()),
                 options.pull_request_number,
             )?;
             if let Some(loaded) = loaded_policy {
@@ -1148,10 +1144,6 @@ mod cli_tests {
             "html_url": "https://github.com/example/project/pull/7",
             "state": "open",
             "draft": false,
-            "repository": {
-                "id": 123,
-                "full_name": "example/project"
-            },
             "base": {
                 "ref": "main",
                 "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1166,8 +1158,6 @@ mod cli_tests {
             }
         });
         let metadata: PullRequestResponse = serde_json::from_value(payload).unwrap();
-        assert_eq!(metadata.repository.id, 123);
-        assert_eq!(metadata.repository.full_name, "example/project");
         assert_eq!(metadata.base.reference, "main");
         let base_repository = metadata.base.repository.as_ref().unwrap();
         assert_eq!(base_repository.id, 123);
