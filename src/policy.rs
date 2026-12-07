@@ -7,10 +7,9 @@
 use std::{collections::BTreeSet, io::Read, path::Path};
 
 #[cfg(unix)]
-use std::{
-    fs::{self, OpenOptions},
-    path::{Component, PathBuf},
-};
+use std::{fs::File, os::unix::fs::MetadataExt, path::Component};
+
+
 
 use serde::Deserialize;
 
@@ -190,41 +189,15 @@ impl TargetPolicy {
     }
 }
 
-/// Load the host trust file with conservative Unix path and descriptor checks.
+/// Load the host trust file through a descriptor-relative, no-follow path walk.
 ///
-/// Non-Unix policy mode is intentionally unavailable until equivalent
-/// ownership, ACL, no-follow, and parent-directory guarantees are implemented.
+/// Each parent directory is opened relative to the already-open parent descriptor.
+/// Renaming or replacing a pathname after a component is opened cannot redirect
+/// subsequent traversal to a different directory.
 #[cfg(unix)]
 pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-
-    if !path.is_absolute() || path.file_name().is_none() {
-        return Err("trust configuration path must be an absolute file path".to_owned());
-    }
-    validate_parent_directories(path)?;
-
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|_| "could not safely open trust configuration file".to_owned())?;
-    let metadata = file
-        .metadata()
-        .map_err(|_| "could not inspect opened trust configuration file".to_owned())?;
-    let effective_uid = nix::unistd::Uid::effective().as_raw();
-    if !metadata.is_file() || metadata.uid() != effective_uid {
-        return Err(
-            "trust configuration must be a regular file owned by the effective user".to_owned(),
-        );
-    }
-    if metadata.mode() & 0o022 != 0 {
-        return Err("trust configuration must not be group- or world-writable".to_owned());
-    }
-    if metadata.len() == 0 || metadata.len() > MAX_TRUST_CONFIG_BYTES as u64 {
-        return Err("trust configuration has an invalid file size".to_owned());
-    }
-
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    let mut file = open_trust_config_file(path)?;
+    let mut bytes = Vec::with_capacity(MAX_TRUST_CONFIG_BYTES);
     file.take(MAX_TRUST_CONFIG_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| "could not read trust configuration file".to_owned())?;
@@ -237,39 +210,93 @@ pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
 }
 
 #[cfg(unix)]
-fn validate_parent_directories(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::MetadataExt;
+fn open_trust_config_file(path: &Path) -> Result<File, String> {
+    use nix::{
+        fcntl::{openat, OFlag},
+        sys::stat::Mode,
+    };
+
+    if !path.is_absolute() || path.file_name().is_none() {
+        return Err("trust configuration path must be an absolute file path".to_owned());
+    }
 
     let effective_uid = nix::unistd::Uid::effective().as_raw();
-    let mut current = PathBuf::from("/");
-    for component in path
+    let mut current = File::open("/")
+        .map_err(|_| "could not safely open trust configuration root".to_owned())?;
+    validate_trust_parent_metadata(
+        &current
+            .metadata()
+            .map_err(|_| "could not inspect trust configuration root".to_owned())?,
+        effective_uid,
+    )?;
+
+    let parent = path
         .parent()
-        .ok_or_else(|| "trust configuration path has no parent directory".to_owned())?
-        .components()
-    {
+        .ok_or_else(|| "trust configuration path has no parent directory".to_owned())?;
+    for component in parent.components() {
         let Component::Normal(name) = component else {
             if matches!(component, Component::RootDir) {
                 continue;
             }
             return Err("trust configuration path contains an invalid component".to_owned());
         };
-        current.push(name);
-        let metadata = fs::symlink_metadata(&current)
-            .map_err(|_| "could not inspect a trust configuration parent directory".to_owned())?;
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
-            return Err(
-                "trust configuration parent components must be real directories".to_owned(),
-            );
-        }
-        if metadata.uid() != 0 && metadata.uid() != effective_uid {
-            return Err("trust configuration parent directory has an untrusted owner".to_owned());
-        }
-        let mode = metadata.mode();
-        if mode & 0o022 != 0 && !(metadata.uid() == 0 && mode & 0o1000 != 0) {
-            return Err(
-                "trust configuration parent directory is writable by other users".to_owned(),
-            );
-        }
+        let descriptor = openat(
+            &current,
+            name,
+            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| "could not safely open a trust configuration parent directory".to_owned())?;
+        let next = File::from(descriptor);
+        let metadata = next
+            .metadata()
+            .map_err(|_| "could not inspect an opened trust configuration parent".to_owned())?;
+        validate_trust_parent_metadata(&metadata, effective_uid)?;
+        current = next;
+    }
+
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| "trust configuration path has no file name".to_owned())?;
+    let descriptor = openat(
+        &current,
+        file_name,
+        OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC | OFlag::O_NONBLOCK,
+        Mode::empty(),
+    )
+    .map_err(|_| "could not safely open trust configuration file".to_owned())?;
+    let file = File::from(descriptor);
+    let metadata = file
+        .metadata()
+        .map_err(|_| "could not inspect opened trust configuration file".to_owned())?;
+    if !metadata.is_file() || metadata.uid() != effective_uid {
+        return Err(
+            "trust configuration must be a regular file owned by the effective user".to_owned(),
+        );
+    }
+    if metadata.mode() & 0o022 != 0 {
+        return Err("trust configuration must not be group- or world-writable".to_owned());
+    }
+    if metadata.len() == 0 || metadata.len() > MAX_TRUST_CONFIG_BYTES as u64 {
+        return Err("trust configuration has an invalid file size".to_owned());
+    }
+    Ok(file)
+}
+
+#[cfg(unix)]
+fn validate_trust_parent_metadata(
+    metadata: &std::fs::Metadata,
+    effective_uid: u32,
+) -> Result<(), String> {
+    if !metadata.is_dir() {
+        return Err("trust configuration parent components must be real directories".to_owned());
+    }
+    if metadata.uid() != 0 && metadata.uid() != effective_uid {
+        return Err("trust configuration parent directory has an untrusted owner".to_owned());
+    }
+    let mode = metadata.mode();
+    if mode & 0o022 != 0 && !(metadata.uid() == 0 && mode & 0o1000 != 0) {
+        return Err("trust configuration parent directory is writable by other users".to_owned());
     }
     Ok(())
 }
