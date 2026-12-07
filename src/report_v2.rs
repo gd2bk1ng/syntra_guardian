@@ -1806,7 +1806,7 @@ mod tests {
     fn target_policy_unmatched_incomplete_input_is_not_evaluated_in_schema_v2() {
         use crate::{
             policy::TargetPolicy,
-            policy_evaluation::{evaluate_target_policy, PolicyEvaluationStatus},
+            policy_evaluation::{PolicyEvaluationStatus, evaluate_target_policy},
         };
 
         let mut input = snapshot(vec![changed_file("README.md", Some("+changed"))]);
