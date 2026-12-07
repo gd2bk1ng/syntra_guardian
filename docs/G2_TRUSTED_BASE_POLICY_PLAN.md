@@ -390,3 +390,14 @@ The P2.1 review identified two integration gaps that are corrected by this follo
 - Do not store private keys or installation tokens in the repository, trust config, command history, CI logs, or review output. Use a restricted local private-key file and short-lived installation token flow.
 - The live test must verify the API reports `sha256`, authenticated PR base metadata matches the allowlist, the exact base commit/tree/blob are fetched and verified, and schema-v2 reports `git_object_format: "sha256"` with a 64-character base and blob object ID.
 - Until that live test is recorded, SHA-256 integration remains **UNVERIFIED** despite deterministic local fixture coverage.
+
+### 13.8 GitHub App private-key path hardening
+
+The private-key loader now uses the same descriptor-relative, no-follow parent traversal model as the host trust file:
+
+- The configured private-key path must be absolute.
+- Every parent directory is opened relative to the already-open parent descriptor with no-follow directory flags and checked for real-directory type, trusted ownership (root or effective user), and safe write permissions. Root-owned sticky directories are permitted.
+- The final key file is opened relative to the pinned parent descriptor with no-follow and nonblocking flags, then checked on the opened descriptor for regular-file type, effective-user ownership, owner-only permissions, and the 16 KiB size bound.
+- Symlinked parent directories and parent-path replacement after opening are covered by adversarial tests.
+- This protects against path redirection and untrusted parent-directory replacement; it does not protect against root compromise or a malicious process running as the same effective user that can modify the key file.
+- GitHub App authentication now fails closed on non-Unix platforms rather than using a pathname-based fallback that cannot provide equivalent handle-relative guarantees. Non-Unix App authentication can be reconsidered only after a platform-specific ACL/reparse-point and handle-relative design is implemented and tested.
