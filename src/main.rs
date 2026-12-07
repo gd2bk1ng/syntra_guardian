@@ -1,8 +1,15 @@
-use std::{env, io::Read, process, time::Duration};
+use std::{env, io::Read, path::PathBuf, process, time::Duration};
 
 use serde::Deserialize;
-use syntra_guardian::review::{
-    ChangedFile, InputCollectionStopReason, PatchByteBudget, PullRequestSnapshot, review,
+use syntra_guardian::{
+    policy::{TargetPolicy, load_trust_config},
+    policy_evaluation::evaluate_target_policy,
+    policy_loader::{VerifiedPolicySource, VerifiedRepositoryIdentity, load_from_github_base},
+    report_v2::{
+        CommitMetadata, PolicyMetadata, PolicySourceKind, PullRequestMetadata, ReviewReportV2,
+        RuleSetMetadata, RuleVersion, TargetPolicySourceMetadata, ToolMetadata,
+    },
+    review::{ChangedFile, InputCollectionStopReason, PatchByteBudget, PullRequestSnapshot, review},
 };
 use zeroize::Zeroizing;
 
@@ -10,6 +17,9 @@ mod github_app;
 
 const MAX_PAGES: u32 = 10;
 const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_POLICY_COMMIT_RESPONSE_BYTES: u64 = 64 * 1024;
+const MAX_POLICY_TREE_RESPONSE_BYTES: u64 = 1024 * 1024;
+const MAX_POLICY_BLOB_RESPONSE_BYTES: u64 = 256 * 1024;
 const USER_AGENT: &str = "syntra-guardian/0.2 (read-only PR reviewer)";
 
 #[derive(Deserialize)]
@@ -18,13 +28,41 @@ struct PullRequestResponse {
     html_url: String,
     state: String,
     draft: bool,
+    repository: RepositoryResponse,
     base: GitRef,
     head: GitRef,
 }
 
 #[derive(Deserialize)]
+struct RepositoryResponse {
+    id: u64,
+    full_name: String,
+}
+
+#[derive(Deserialize)]
 struct GitRef {
+    #[serde(rename = "ref")]
+    reference: String,
     sha: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReportFormat {
+    V1,
+    V2,
+}
+
+struct CliOptions {
+    repository: String,
+    pull_request_number: u64,
+    trust_config_path: Option<PathBuf>,
+    report_format: ReportFormat,
+}
+
+struct LoadedTargetPolicy {
+    source: VerifiedPolicySource,
+    policy: TargetPolicy,
+    repository_full_name: String,
 }
 
 #[derive(Deserialize)]
@@ -50,15 +88,64 @@ fn main() {
     }
 }
 
-fn run() -> Result<(), String> {
-    let args: Vec<String> = env::args().collect();
-    if args.len() != 4 || args[1] != "review" {
+fn parse_cli_args(args: &[String]) -> Result<CliOptions, String> {
+    if args.len() < 4 || args[1] != "review" {
         return Err(format!(
-            "usage: {} review OWNER/REPOSITORY PULL_REQUEST_NUMBER",
+            "usage: {} review OWNER/REPOSITORY PULL_REQUEST_NUMBER [--trust-config PATH --report-format v2]",
             args.first().map(String::as_str).unwrap_or("guardian")
         ));
     }
-    let repo = &args[2];
+
+    let repository = args[2].clone();
+    let number: u64 = args[3]
+        .parse()
+        .map_err(|_| "pull request number must be a positive integer")?;
+    if number == 0 {
+        return Err("pull request number must be positive".to_owned());
+    }
+
+    let mut trust_config_path = None;
+    let mut report_format = ReportFormat::V1;
+    let mut index = 4;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--trust-config" => {
+                if trust_config_path.is_some() || index + 1 >= args.len() {
+                    return Err("--trust-config must appear once with a path".to_owned());
+                }
+                trust_config_path = Some(PathBuf::from(&args[index + 1]));
+                index += 2;
+            }
+            "--report-format" => {
+                if report_format != ReportFormat::V1 || index + 1 >= args.len() {
+                    return Err("--report-format must appear once with a supported value".to_owned());
+                }
+                if args[index + 1] != "v2" {
+                    return Err("only --report-format v2 is supported".to_owned());
+                }
+                report_format = ReportFormat::V2;
+                index += 2;
+            }
+            unknown => return Err(format!("unknown command-line option: {unknown}")),
+        }
+    }
+
+    if trust_config_path.is_some() && report_format != ReportFormat::V2 {
+        return Err("--trust-config requires explicit --report-format v2".to_owned());
+    }
+
+    Ok(CliOptions {
+        repository,
+        pull_request_number: number,
+        trust_config_path,
+        report_format,
+    })
+}
+
+fn run() -> Result<(), String> {
+    let args: Vec<String> = env::args().collect();
+    let options = parse_cli_args(&args)?;
+    let repo = &options.repository;
     let Some((owner, name)) = repo.split_once('/') else {
         return Err("repository must be in OWNER/REPOSITORY form".to_owned());
     };
@@ -73,12 +160,19 @@ fn run() -> Result<(), String> {
     if !valid_component(owner) || !valid_component(name) || name.contains('/') {
         return Err("repository must contain valid OWNER and REPOSITORY names".to_owned());
     }
-    let number: u64 = args[3]
-        .parse()
-        .map_err(|_| "pull request number must be a positive integer")?;
-    if number == 0 {
-        return Err("pull request number must be positive".to_owned());
-    }
+
+    // Read and validate operator-owned trust configuration before any network
+    // access. A supplied but invalid file is never treated as no-policy mode.
+    let trust_config = options
+        .trust_config_path
+        .as_deref()
+        .map(|path| {
+            load_trust_config(path).map_err(|_| {
+                "GDN-POLICY-TRUST-001: trust configuration could not be safely loaded or validated"
+                    .to_owned()
+            })
+        })
+        .transpose()?;
 
     let app_token = github_app::installation_token_for_repository(repo)?;
     // Move the environment-owned String directly into Zeroizing. Reject
@@ -91,14 +185,70 @@ fn run() -> Result<(), String> {
     });
     let auth_token_ref = auth_token.as_ref().map(|token| token.as_str());
 
-    let base_url = format!("https://api.github.com/repos/{repo}/pulls/{number}");
+    let base_url = format!("https://api.github.com/repos/{repo}/pulls/{}", options.pull_request_number);
     let pr: PullRequestResponse = get_json(&base_url, auth_token_ref)?;
     if pr.state != "open" {
         eprintln!("notice: pull request state is {}", pr.state);
     }
 
+    // Bind policy trust to the canonical repository identity and exact base
+    // branch/commit returned by authenticated GitHub PR metadata.
+    let loaded_policy = if let Some(trust_config) = trust_config.as_ref() {
+        if !pr.repository.full_name.eq_ignore_ascii_case(repo) {
+            return Err(
+                "GDN-POLICY-IDENTITY-001: pull request repository does not match the requested repository"
+                    .to_owned(),
+            );
+        }
+        let base_ref = format!("refs/heads/{}", pr.base.reference);
+        let trusted_repository = trust_config
+            .trusted_repository(pr.repository.id, &base_ref)
+            .map_err(|_| {
+                "GDN-POLICY-TRUST-002: repository ID or exact base ref is not trusted".to_owned()
+            })?;
+        let identity = VerifiedRepositoryIdentity::from_pull_request_metadata(
+            pr.repository.id,
+            &pr.repository.full_name,
+            trusted_repository,
+        )
+        .map_err(|_| {
+            "GDN-POLICY-IDENTITY-002: authenticated repository identity failed trust binding"
+                .to_owned()
+        })?;
+        let source = load_from_github_base(
+            &identity,
+            trusted_repository,
+            &base_ref,
+            &pr.base.sha,
+            |url| {
+                let limit = policy_response_limit(url)?;
+                get_github_json_with_limit(url, auth_token_ref, limit)
+            },
+        )
+        .map_err(|_| {
+            "GDN-POLICY-SOURCE-001: exact base policy source could not be verified".to_owned()
+        })?;
+        let policy_text = std::str::from_utf8(source.bytes()).map_err(|_| {
+            "GDN-POLICY-PARSE-001: verified target policy is not valid UTF-8".to_owned()
+        })?;
+        let policy = TargetPolicy::parse(policy_text, trusted_repository.max_policy_bytes())
+            .map_err(|_| {
+                "GDN-POLICY-PARSE-002: verified target policy failed strict schema validation"
+                    .to_owned()
+            })?;
+        Some(LoadedTargetPolicy {
+            source,
+            policy,
+            repository_full_name: identity.full_name().to_owned(),
+        })
+    } else {
+        None
+    };
+
     let collection = collect_files(|page| {
-        let url = format!("{base_url}/files?per_page=100&page={page}");
+        let url = format!(
+            "{base_url}/files?per_page=100&page={page}"
+        );
         get_json(&url, auth_token_ref)
     })?;
 
@@ -120,18 +270,124 @@ fn run() -> Result<(), String> {
         files_complete: collection.files_complete,
         collection_stop_reason: collection.stop_reason,
     };
-    let report = review(&snapshot);
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
-    );
-    if !report.input_complete {
-        return Err(
-            "review input is incomplete; inspect the JSON limitations before relying on findings"
-                .to_owned(),
-        );
+
+    match options.report_format {
+        ReportFormat::V1 => {
+            let report = review(&snapshot);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+            );
+            if !report.input_complete {
+                return Err(
+                    "review input is incomplete; inspect the JSON limitations before relying on findings"
+                        .to_owned(),
+                );
+            }
+        }
+        ReportFormat::V2 => {
+            let mut report = build_schema_v2_report(
+                &snapshot,
+                pr.repository.full_name,
+                options.pull_request_number,
+            )?;
+            if let Some(loaded) = loaded_policy {
+                let evaluation = evaluate_target_policy(&loaded.policy, &snapshot);
+                report
+                    .apply_verified_target_policy(
+                        TargetPolicySourceMetadata {
+                            repository_id: loaded.source.repository_id(),
+                            repository_full_name: loaded.repository_full_name,
+                            base_ref: loaded.source.base_ref().to_owned(),
+                            base_commit_sha: loaded.source.commit_sha().to_owned(),
+                            policy_path: loaded.source.policy_path().to_owned(),
+                            git_blob_sha: loaded.source.blob_sha().to_owned(),
+                            content_sha256: loaded.source.content_sha256().to_owned(),
+                            policy_schema_version: loaded.policy.schema_version(),
+                        },
+                        evaluation,
+                    )
+                    .map_err(|_| {
+                        "GDN-POLICY-REPORT-001: target policy report construction failed"
+                            .to_owned()
+                    })?;
+            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+            );
+            if !report.report_complete {
+                return Err(
+                    "review report is incomplete; inspect the v2 checks and limitations before relying on findings"
+                        .to_owned(),
+                );
+            }
+        }
     }
     Ok(())
+}
+
+fn build_schema_v2_report(
+    snapshot: &PullRequestSnapshot,
+    repository: String,
+    pull_request_number: u64,
+) -> Result<ReviewReportV2, String> {
+    let rules = [
+        ("GDN-META-001", 1),
+        ("GDN-DIFF-001", 1),
+        ("GDN-WORKFLOW-001", 3),
+        ("GDN-DEPENDENCY-001", 2),
+        ("GDN-TEST-001", 3),
+        ("GDN-API-001", 3),
+        ("GDN-POLICY-001", 1),
+    ]
+    .into_iter()
+    .map(|(rule_id, version)| RuleVersion {
+        rule_id: rule_id.to_owned(),
+        version,
+    })
+    .collect();
+
+    ReviewReportV2::from_snapshot(
+        snapshot,
+        ToolMetadata {
+            name: "syntra-guardian".to_owned(),
+            package_version: env!("CARGO_PKG_VERSION").to_owned(),
+            build_revision: option_env!("GITHUB_SHA").map(str::to_owned),
+        },
+        RuleSetMetadata {
+            id: "guardian-default".to_owned(),
+            version: 1,
+            rules,
+        },
+        PullRequestMetadata {
+            repository,
+            number: pull_request_number,
+            url: snapshot.html_url.clone(),
+            title: snapshot.title.clone(),
+            state: snapshot.state.clone(),
+            draft: snapshot.draft,
+        },
+        PolicyMetadata {
+            source: PolicySourceKind::CompiledIn,
+            revision: None,
+            content_hash: None,
+            verified: false,
+        },
+    )
+    .map_err(|_| "schema-v2 report construction failed".to_owned())
+}
+
+fn policy_response_limit(url: &str) -> Result<u64, String> {
+    if url.contains("/git/commits/") {
+        Ok(MAX_POLICY_COMMIT_RESPONSE_BYTES)
+    } else if url.contains("/git/trees/") {
+        Ok(MAX_POLICY_TREE_RESPONSE_BYTES)
+    } else if url.contains("/git/blobs/") {
+        Ok(MAX_POLICY_BLOB_RESPONSE_BYTES)
+    } else {
+        Err("policy loader requested an unsupported GitHub API resource".to_owned())
+    }
 }
 
 /// Collect changed files through a bounded page-fetching adapter.
@@ -185,6 +441,37 @@ fn get_json<T: for<'de> Deserialize<'de>>(
     url: &str,
     auth_token: Option<&str>,
 ) -> Result<T, String> {
+    get_json_with_limit(url, auth_token, MAX_RESPONSE_BYTES)
+}
+
+fn get_github_json_with_limit<T: for<'de> Deserialize<'de>>(
+    url: &str,
+    auth_token: Option<&str>,
+    max_response_bytes: u64,
+) -> Result<T, String> {
+    let path = url
+        .strip_prefix("https://api.github.com/")
+        .ok_or_else(|| "GitHub API request must use the exact HTTPS API origin".to_owned())?;
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.contains('#')
+        || path.contains('@')
+        || path.contains('\\')
+        || path.bytes().any(|byte| byte.is_ascii_control())
+    {
+        return Err("GitHub API request URL is malformed".to_owned());
+    }
+    get_json_with_limit(url, auth_token, max_response_bytes)
+}
+
+fn get_json_with_limit<T: for<'de> Deserialize<'de>>(
+    url: &str,
+    auth_token: Option<&str>,
+    max_response_bytes: u64,
+) -> Result<T, String> {
+    if max_response_bytes == 0 {
+        return Err("GitHub response limit must be nonzero".to_owned());
+    }
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(Duration::from_secs(10))
@@ -214,11 +501,14 @@ fn get_json<T: for<'de> Deserialize<'de>>(
     let mut body = String::new();
     response
         .into_reader()
-        .take(MAX_RESPONSE_BYTES + 1)
+        .take(max_response_bytes + 1)
         .read_to_string(&mut body)
         .map_err(|error| format!("could not read GitHub response: {error}"))?;
-    if body.len() as u64 > MAX_RESPONSE_BYTES {
-        return Err(format!("GitHub response exceeded the 4 MiB limit: {url}"));
+    if body.len() as u64 > max_response_bytes {
+        if max_response_bytes == MAX_RESPONSE_BYTES {
+            return Err(format!("GitHub response exceeded the 4 MiB limit: {url}"));
+        }
+        return Err("GitHub response exceeded its resource-specific byte limit".to_owned());
     }
     serde_json::from_str(&body)
         .map_err(|error| format!("could not parse GitHub response from {url}: {error}"))
