@@ -9,7 +9,9 @@ use syntra_guardian::{
         CommitMetadata, PolicyMetadata, PolicySourceKind, PullRequestMetadata, ReviewReportV2,
         RuleSetMetadata, RuleVersion, TargetPolicySourceMetadata, ToolMetadata,
     },
-    review::{ChangedFile, InputCollectionStopReason, PatchByteBudget, PullRequestSnapshot, review},
+    review::{
+        ChangedFile, InputCollectionStopReason, PatchByteBudget, PullRequestSnapshot, review,
+    },
 };
 use zeroize::Zeroizing;
 
@@ -119,7 +121,9 @@ fn parse_cli_args(args: &[String]) -> Result<CliOptions, String> {
             }
             "--report-format" => {
                 if report_format != ReportFormat::V1 || index + 1 >= args.len() {
-                    return Err("--report-format must appear once with a supported value".to_owned());
+                    return Err(
+                        "--report-format must appear once with a supported value".to_owned()
+                    );
                 }
                 if args[index + 1] != "v2" {
                     return Err("only --report-format v2 is supported".to_owned());
@@ -200,7 +204,10 @@ fn run() -> Result<(), String> {
         );
     }
 
-    let base_url = format!("https://api.github.com/repos/{repo}/pulls/{}", options.pull_request_number);
+    let base_url = format!(
+        "https://api.github.com/repos/{repo}/pulls/{}",
+        options.pull_request_number
+    );
     let pr: PullRequestResponse = match get_json(&base_url, auth_token_ref) {
         Ok(pr) => pr,
         Err(_) if trust_config.is_some() => {
@@ -340,8 +347,7 @@ fn run() -> Result<(), String> {
                         evaluation,
                     )
                     .map_err(|_| {
-                        "GDN-POLICY-REPORT-001: target policy report construction failed"
-                            .to_owned()
+                        "GDN-POLICY-REPORT-001: target policy report construction failed".to_owned()
                     })?;
             }
             println!(
@@ -1001,14 +1007,9 @@ mod http_tests {
         let oversized_body = vec![b'x'; 1025];
         let (url, server) = mock_response("200 OK", &[], &oversized_body);
         let result: Result<TestPayload, String> = get_json_with_limit(&url, None, 1024);
-        assert!(
-            result
-                .unwrap_err()
-                .contains("resource-specific byte limit")
-        );
+        assert!(result.unwrap_err().contains("resource-specific byte limit"));
         server.join().unwrap();
     }
-
 }
 
 #[cfg(test)]
@@ -1157,5 +1158,4 @@ mod cli_tests {
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         );
     }
-
 }
