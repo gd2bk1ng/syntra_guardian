@@ -151,6 +151,11 @@ struct EvidenceEvent {
     reason: Option<Denial>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EvidenceAppendError {
+    Unavailable,
+}
+
 #[derive(Debug, Default)]
 struct EvidenceLog {
     events: Vec<EvidenceEvent>,
@@ -158,10 +163,10 @@ struct EvidenceLog {
 }
 
 impl EvidenceLog {
-    fn append(&mut self, event: EvidenceEvent) -> Result<(), ()> {
+    fn append(&mut self, event: EvidenceEvent) -> Result<(), EvidenceAppendError> {
         if self.fail_next_append {
             self.fail_next_append = false;
-            return Err(());
+            return Err(EvidenceAppendError::Unavailable);
         }
         self.events.push(event);
         Ok(())
