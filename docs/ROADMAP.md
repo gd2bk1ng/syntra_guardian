@@ -178,6 +178,15 @@ These are engineering targets, not current claims:
 
 ## Delivery strategy
 
-Prioritize one useful, testable vertical slice at a time. G2 source hardening is merged and CI-verified; App installation/live authentication and trusted-base policy loading remain explicit follow-up gates. G3 implementation slices are merged; complete the remaining bounded evaluation and release gates before starting later milestones. Do not treat built-in rules as trusted-base policy until the loader is implemented and verified. Introduce AI only after deterministic findings are useful and measurable; build the context packer around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
+Prioritize one useful, testable vertical slice at a time. G2 source hardening is merged and CI-verified; App installation/live authentication and trusted-base policy loading remain explicit follow-up gates. G3 implementation slices are merged; G3.3 bounded evaluation characterization is closed with explicit deferred gaps; complete the separate G3.4 documentation, review, and release gate before starting later milestones. Do not treat built-in rules as trusted-base policy until the loader is implemented and verified. Introduce AI only after deterministic findings are useful and measurable; build the context packer around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
 
 At every handoff, record the exact branch and commit, working-tree status, verification results, unresolved risks, and the next smallest safe action.
+
+
+## G3.3 closure decision — 2026-12-06
+
+**G3.3 is CLOSED as a bounded evaluation-characterization milestone.** The maintainer accepted the documented evidence and explicitly deferred the remaining gaps rather than treating them as passed. The evidence supports only the synthetic corpus, eight recorded public-PR observations with stated authentication limitations, deterministic collector and localhost HTTP integration tests, and repeated synthetic resource profiles on one Linux Mint 22.3 device.
+
+Deferred and unverified: independently labeled real-world quality data and production metrics; semantic Rust/API analysis; live GitHub pagination and page-fetch-failure behavior; connection/timeouts and rate-limit recovery; concurrent/long-running/full-application operation; private-repository/App-authenticated operation; and Debian 13/other platform validation. Do not claim these are implemented, tested, or solved. Do not claim production precision/recall, security effectiveness, or universal 8 GiB compatibility.
+
+This closes only the bounded G3.3 characterization gate. It does not close G3.4. G3.4 documentation consistency, review, and release readiness remain in progress. Future work on deferred gaps requires separate scope and approval.
