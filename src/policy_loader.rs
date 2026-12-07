@@ -567,8 +567,14 @@ max_policy_bytes = 65536
 
     #[test]
     fn repository_object_format_is_explicit_and_unknown_values_fail_closed() {
-        assert_eq!(GitObjectFormat::parse("sha1").unwrap(), GitObjectFormat::Sha1);
-        assert_eq!(GitObjectFormat::parse("sha256").unwrap(), GitObjectFormat::Sha256);
+        assert_eq!(
+            GitObjectFormat::parse("sha1").unwrap(),
+            GitObjectFormat::Sha1
+        );
+        assert_eq!(
+            GitObjectFormat::parse("sha256").unwrap(),
+            GitObjectFormat::Sha256
+        );
         assert!(GitObjectFormat::parse("sha512").is_err());
 
         assert!(
@@ -641,8 +647,16 @@ max_policy_bytes = 65536
     fn verifies_sha256_git_blob_object_ids() {
         let bytes = b"version = 1\nreview_required_paths = []";
         let expected = git_blob_object_id_for_test(bytes, GitObjectFormat::Sha256);
-        assert!(git_blob_object_id_matches(bytes, &expected, GitObjectFormat::Sha256));
-        assert!(!git_blob_object_id_matches(bytes, &"a".repeat(40), GitObjectFormat::Sha256));
+        assert!(git_blob_object_id_matches(
+            bytes,
+            &expected,
+            GitObjectFormat::Sha256
+        ));
+        assert!(!git_blob_object_id_matches(
+            bytes,
+            &"a".repeat(40),
+            GitObjectFormat::Sha256
+        ));
     }
 
     #[test]
