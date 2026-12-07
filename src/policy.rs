@@ -4,11 +4,12 @@
 //! GitHub object retrieval and provenance verification belong to the host
 //! adapter; callers must pass only bytes retrieved from the verified base blob.
 
+use std::{collections::BTreeSet, io::Read, path::Path};
+
+#[cfg(unix)]
 use std::{
-    collections::BTreeSet,
     fs::{self, OpenOptions},
-    io::Read,
-    path::{Component, Path, PathBuf},
+    path::{Component, PathBuf},
 };
 
 use serde::Deserialize;
@@ -316,11 +317,12 @@ fn validate_repository_path(value: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::{
-        fs::{self, OpenOptions},
-        io::Write,
+        fs,
         path::PathBuf,
         sync::atomic::{AtomicU64, Ordering},
     };
+    #[cfg(unix)]
+    use std::{fs::OpenOptions, io::Write};
 
     static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
