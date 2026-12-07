@@ -232,16 +232,22 @@ fn validate_token_permissions(
     permissions: &std::collections::BTreeMap<String, String>,
 ) -> Result<(), String> {
     for (permission, access) in permissions {
-        if !matches!(permission.as_str(), "metadata" | "pull_requests") || access != "read" {
+        if !matches!(permission.as_str(), "metadata" | "contents" | "pull_requests")
+            || access != "read"
+        {
             return Err(
-                "GitHub installation token contains permissions outside the pull-request-only read allowlist"
+                "GitHub installation token contains permissions outside the required read-only allowlist"
                     .to_owned(),
             );
         }
     }
 
-    if permissions.get("pull_requests").map(String::as_str) != Some("read") {
-        return Err("GitHub installation token is missing pull_requests: read".to_owned());
+    for required in ["metadata", "contents", "pull_requests"] {
+        if permissions.get(required).map(String::as_str) != Some("read") {
+            return Err(format!(
+                "GitHub installation token is missing {required}: read"
+            ));
+        }
     }
 
     Ok(())
@@ -259,6 +265,7 @@ fn request_installation_token(
     let body = serde_json::json!({
         "repositories": [repository],
         "permissions": {
+            "contents": "read",
             "pull_requests": "read"
         }
     })
@@ -267,8 +274,7 @@ fn request_installation_token(
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(std::time::Duration::from_secs(10))
-        .timeout_read(std::time::Duration::from_secs(20))
-        .timeout_write(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(30))
         .build();
     let authorization = Zeroizing::new(format!("Bearer {jwt}"));
     let response = agent
@@ -460,6 +466,7 @@ mod tests {
             "expires_at": "2030-01-01T00:01:00Z",
             "permissions": {
                 "metadata": "read",
+                "contents": "read",
                 "pull_requests": "read"
             }
         }))
@@ -496,6 +503,7 @@ mod tests {
     fn token_permissions_accept_only_required_read_access() {
         let permissions = std::collections::BTreeMap::from([
             ("metadata".to_owned(), "read".to_owned()),
+            ("contents".to_owned(), "read".to_owned()),
             ("pull_requests".to_owned(), "read".to_owned()),
         ]);
         assert!(validate_token_permissions(&permissions).is_ok());
@@ -513,6 +521,7 @@ mod tests {
     fn token_permissions_reject_unknown_permissions() {
         let permissions = std::collections::BTreeMap::from([
             ("metadata".to_owned(), "read".to_owned()),
+            ("contents".to_owned(), "read".to_owned()),
             ("pull_requests".to_owned(), "read".to_owned()),
             ("administration".to_owned(), "read".to_owned()),
         ]);
@@ -528,13 +537,23 @@ mod tests {
     }
 
     #[test]
-    fn token_permissions_reject_contents_even_when_read_only() {
+    fn token_permissions_require_contents_read() {
         let permissions = std::collections::BTreeMap::from([
-            ("contents".to_owned(), "read".to_owned()),
+            ("metadata".to_owned(), "read".to_owned()),
             ("pull_requests".to_owned(), "read".to_owned()),
         ]);
         let error = validate_token_permissions(&permissions).unwrap_err();
-        assert!(error.contains("pull-request-only read allowlist"));
+        assert!(error.contains("contents: read"));
+    }
+
+    #[test]
+    fn token_permissions_reject_contents_write() {
+        let permissions = std::collections::BTreeMap::from([
+            ("metadata".to_owned(), "read".to_owned()),
+            ("contents".to_owned(), "write".to_owned()),
+            ("pull_requests".to_owned(), "read".to_owned()),
+        ]);
+        assert!(validate_token_permissions(&permissions).is_err());
     }
 
     #[test]
