@@ -1044,6 +1044,7 @@ mod tests {
                     "GDN-DEPENDENCY-001",
                     "GDN-TEST-001",
                     "GDN-API-001",
+                    "GDN-POLICY-001",
                 ]
                 .into_iter()
                 .map(|rule_id| RuleVersion {
@@ -1692,6 +1693,7 @@ mod tests {
                 content_hash: None,
                 verified: false,
             },
+            target_policy: TargetPolicyMetadata::not_configured(),
             input: InputCoverage {
                 file_list_complete: true,
                 files_received: 0,
@@ -1712,4 +1714,106 @@ mod tests {
         let second = serde_json::to_string(&report).unwrap();
         assert_eq!(first, second);
     }
+    #[test]
+    fn verified_target_policy_provenance_and_match_are_reported_in_schema_v2() {
+        use crate::{
+            policy::TargetPolicy,
+            policy_evaluation::{evaluate_target_policy, PolicyEvaluationStatus},
+        };
+
+        let input = snapshot(vec![changed_file("src/auth.rs", Some("+changed"))]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let mut report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let target_policy = TargetPolicy::parse(
+            "version = 1\nreview_required_paths = [\"src/auth.rs\"]",
+            64 * 1024,
+        )
+        .unwrap();
+        let evaluation = evaluate_target_policy(&target_policy, &input);
+        assert_eq!(evaluation.status, PolicyEvaluationStatus::Findings);
+
+        report
+            .apply_verified_target_policy(
+                TargetPolicySourceMetadata {
+                    repository_id: 123,
+                    repository_full_name: "example/project".to_owned(),
+                    base_ref: "refs/heads/main".to_owned(),
+                    base_commit_sha: input.base_sha.clone(),
+                    policy_path: ".guardian/policy.toml".to_owned(),
+                    git_blob_sha: "c".repeat(40),
+                    content_sha256: "d".repeat(64),
+                    policy_schema_version: 1,
+                },
+                evaluation,
+            )
+            .unwrap();
+
+        assert_eq!(report.target_policy.trust_config_match, TrustConfigMatchState::Matched);
+        assert_eq!(
+            report.target_policy.source_verification,
+            PolicySourceVerificationState::Verified
+        );
+        assert_eq!(report.target_policy.parse_state, TargetPolicyParseState::Parsed);
+        assert_eq!(
+            report.target_policy.evaluation_state,
+            TargetPolicyEvaluationState::Findings
+        );
+        assert_eq!(report.target_policy.branch_protection, BranchProtectionStatus::NotChecked);
+        assert_eq!(report.checks.last().unwrap().rule_id, "GDN-POLICY-001");
+        assert_eq!(report.checks.last().unwrap().status, CheckStatusV2::Findings);
+        assert_eq!(report.findings.last().unwrap().rule_id, "GDN-POLICY-001");
+        assert!(report.report_complete);
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["target_policy"]["source"]["repository_id"], 123);
+        assert_eq!(json["target_policy"]["source"]["policy_schema_version"], 1);
+        assert_eq!(json["target_policy"]["branch_protection"], "not_checked");
+    }
+
+    #[test]
+    fn target_policy_unmatched_incomplete_input_is_not_evaluated_in_schema_v2() {
+        use crate::{
+            policy::TargetPolicy,
+            policy_evaluation::{evaluate_target_policy, PolicyEvaluationStatus},
+        };
+
+        let mut input = snapshot(vec![changed_file("README.md", Some("+changed"))]);
+        input.files_complete = false;
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let mut report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let target_policy = TargetPolicy::parse(
+            "version = 1\nreview_required_paths = [\"src/auth.rs\"]",
+            64 * 1024,
+        )
+        .unwrap();
+        let evaluation = evaluate_target_policy(&target_policy, &input);
+        assert_eq!(evaluation.status, PolicyEvaluationStatus::NotEvaluated);
+        report
+            .apply_verified_target_policy(
+                TargetPolicySourceMetadata {
+                    repository_id: 123,
+                    repository_full_name: "example/project".to_owned(),
+                    base_ref: "refs/heads/main".to_owned(),
+                    base_commit_sha: input.base_sha.clone(),
+                    policy_path: ".guardian/policy.toml".to_owned(),
+                    git_blob_sha: "c".repeat(40),
+                    content_sha256: "d".repeat(64),
+                    policy_schema_version: 1,
+                },
+                evaluation,
+            )
+            .unwrap();
+
+        assert_eq!(
+            report.checks.last().unwrap().status,
+            CheckStatusV2::NotEvaluated
+        );
+        assert_eq!(
+            report.target_policy.evaluation_state,
+            TargetPolicyEvaluationState::NotEvaluated
+        );
+        assert!(!report.report_complete);
+    }
+
 }
