@@ -972,7 +972,7 @@ mod http_tests {
         assert!(!error.contains("private upstream diagnostic"));
     }
 }
-\n
+
 #[cfg(test)]
 mod cli_tests {
     use super::*;
