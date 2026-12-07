@@ -135,7 +135,6 @@ struct GrantState {
 #[derive(Debug)]
 struct Reservation {
     grant_id: u64,
-    operation_id: String,
     operation: OperationKind,
     usage: Usage,
     state: ReservationState,
@@ -412,7 +411,6 @@ impl HostAuthority {
             reservation_id,
             Reservation {
                 grant_id: handle.id,
-                operation_id: request.operation_id,
                 operation: request.operation,
                 usage,
                 state: ReservationState::Reserved,
@@ -682,6 +680,14 @@ fn validate_authorization(record: &AuthorizationRecord, now: u64) -> Result<(), 
     Ok(())
 }
 
+fn valid_identifier(value: &str, max_len: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max_len
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':')
+        })
+}
+
 fn valid_object_id(value: &str) -> bool {
     matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
@@ -698,7 +704,9 @@ fn valid_relative_path(path: &str) -> bool {
 }
 
 fn validate_request(scope: &GrantScope, request: &OperationRequest) -> Result<(), Denial> {
-    if request.operation_id.is_empty() || request.idempotency_key.is_empty() {
+    if !valid_identifier(&request.operation_id, 128)
+        || !valid_identifier(&request.idempotency_key, 128)
+    {
         return Err(Denial::ScopeMismatch);
     }
     if request.task_id != scope.task_id
@@ -895,6 +903,12 @@ mod tests {
         unlisted.path = Some("Cargo.toml".into());
         assert_eq!(
             host.reserve(&handle, unlisted).err(),
+            Some(Denial::InvalidPath)
+        );
+        let mut missing = request("missing-path");
+        missing.path = None;
+        assert_eq!(
+            host.reserve(&handle, missing).err(),
             Some(Denial::InvalidPath)
         );
     }
