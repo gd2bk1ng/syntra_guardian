@@ -13,6 +13,44 @@ use crate::policy::{MAX_POLICY_BYTES, TrustedRepository};
 
 const MAX_ENCODED_BLOB_OVERHEAD: usize = 4096;
 
+/// Canonical repository identity bound to a trusted numeric GitHub repository ID.
+///
+/// Construct this only from the canonical `repository.id` and `repository.full_name`
+/// fields returned in trusted GitHub pull-request metadata. This validates their
+/// binding to the host allowlist; it does not itself perform network authentication.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedRepositoryIdentity {
+    repository_id: u64,
+    full_name: String,
+}
+
+impl VerifiedRepositoryIdentity {
+    pub fn from_pull_request_metadata(
+        metadata_repository_id: u64,
+        metadata_repository_full_name: &str,
+        trusted_repository: &TrustedRepository,
+    ) -> Result<Self, String> {
+        validate_repository_full_name(metadata_repository_full_name)?;
+        if metadata_repository_id == 0
+            || metadata_repository_id != trusted_repository.repository_id()
+        {
+            return Err("pull request repository ID does not match the trusted repository".to_owned());
+        }
+        Ok(Self {
+            repository_id: metadata_repository_id,
+            full_name: metadata_repository_full_name.to_owned(),
+        })
+    }
+
+    pub fn repository_id(&self) -> u64 {
+        self.repository_id
+    }
+
+    pub fn full_name(&self) -> &str {
+        &self.full_name
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedPolicySource {
     repository_id: u64,
@@ -91,7 +129,7 @@ struct BlobObject {
 /// It receives only URLs constructed here from validated repository and Git
 /// object identifiers.
 pub fn load_from_github_base<F>(
-    repository_full_name: &str,
+    repository_identity: &VerifiedRepositoryIdentity,
     trusted_repository: &TrustedRepository,
     base_ref: &str,
     base_sha: &str,
@@ -100,7 +138,10 @@ pub fn load_from_github_base<F>(
 where
     F: FnMut(&str) -> Result<Value, String>,
 {
-    validate_repository_full_name(repository_full_name)?;
+    if repository_identity.repository_id != trusted_repository.repository_id() {
+        return Err("verified repository identity does not match the trusted repository".to_owned());
+    }
+    validate_repository_full_name(repository_identity.full_name())?;
     if !valid_object_id_for_length(base_sha, base_sha.len()) {
         return Err("pull request base commit identifier is malformed".to_owned());
     }
@@ -112,7 +153,7 @@ where
         return Err("trusted policy byte limit is outside the compiled-in bound".to_owned());
     }
 
-    let base_url = format!("https://api.github.com/repos/{repository_full_name}/git");
+    let base_url = format!("https://api.github.com/repos/{}/git", repository_identity.full_name());
     let commit_url = format!("{base_url}/commits/{base_sha}");
     let commit: CommitObject = decode_response(fetch_json(&commit_url)?)?;
     if commit.sha != base_sha || !valid_object_id_for_length(&commit.tree.sha, base_sha.len()) {
@@ -206,7 +247,7 @@ where
         .collect::<String>();
 
     Ok(VerifiedPolicySource {
-        repository_id: trusted_repository.repository_id(),
+        repository_id: repository_identity.repository_id(),
         base_ref: base_ref.to_owned(),
         commit_sha: base_sha.to_owned(),
         policy_path: trusted_repository.policy_path().to_owned(),
@@ -312,6 +353,16 @@ max_policy_bytes = 65536
             .clone()
     }
 
+    fn repository_identity() -> VerifiedRepositoryIdentity {
+        let trusted = trusted_repository();
+        VerifiedRepositoryIdentity::from_pull_request_metadata(
+            123456789,
+            "example/project",
+            &trusted,
+        )
+        .unwrap()
+    }
+
     fn valid_responses() -> VecDeque<(String, Value)> {
         let blob_sha = git_blob_object_id_for_test(POLICY, false);
         VecDeque::from([
@@ -361,7 +412,7 @@ max_policy_bytes = 65536
     fn load_with(responses: VecDeque<(String, Value)>) -> Result<VerifiedPolicySource, String> {
         let mut responses = responses;
         load_from_github_base(
-            "example/project",
+            &repository_identity(),
             &trusted_repository(),
             "refs/heads/main",
             BASE_SHA,
@@ -481,10 +532,33 @@ max_policy_bytes = 65536
     }
 
     #[test]
+    fn repository_identity_requires_matching_numeric_id_and_canonical_name() {
+        let trusted = trusted_repository();
+        assert!(VerifiedRepositoryIdentity::from_pull_request_metadata(
+            987654321,
+            "example/project",
+            &trusted,
+        ).is_err());
+        assert!(VerifiedRepositoryIdentity::from_pull_request_metadata(
+            123456789,
+            "example/../project",
+            &trusted,
+        ).is_err());
+
+        let identity = VerifiedRepositoryIdentity::from_pull_request_metadata(
+            123456789,
+            "example/project",
+            &trusted,
+        ).unwrap();
+        assert_eq!(identity.repository_id(), 123456789);
+        assert_eq!(identity.full_name(), "example/project");
+    }
+
+    #[test]
     fn rejects_unqualified_refs_and_invalid_repository_names() {
         assert!(
             load_from_github_base(
-                "example/project",
+                &repository_identity(),
                 &trusted_repository(),
                 "main",
                 BASE_SHA,
@@ -494,7 +568,7 @@ max_policy_bytes = 65536
         );
         assert!(
             load_from_github_base(
-                "example/../project",
+                &repository_identity(),
                 &trusted_repository(),
                 "refs/heads/main",
                 BASE_SHA,
