@@ -971,6 +971,19 @@ mod http_tests {
         assert!(error.contains("HTTP 500"), "{error}");
         assert!(!error.contains("private upstream diagnostic"));
     }
+    #[test]
+    fn get_json_with_limit_enforces_resource_specific_bound() {
+        let oversized_body = vec![b'x'; 1025];
+        let (url, server) = mock_response("200 OK", &[], &oversized_body);
+        let result: Result<TestPayload, String> = get_json_with_limit(&url, None, 1024);
+        assert!(
+            result
+                .unwrap_err()
+                .contains("resource-specific byte limit")
+        );
+        server.join().unwrap();
+    }
+
 }
 
 #[cfg(test)]
@@ -1090,4 +1103,34 @@ mod cli_tests {
         assert!(other_host.unwrap_err().contains("exact HTTPS API origin"));
         assert!(query.unwrap_err().contains("malformed"));
     }
+    #[test]
+    fn pull_request_metadata_captures_canonical_identity_and_base_ref() {
+        let payload = serde_json::json!({
+            "title": "fixture",
+            "html_url": "https://github.com/example/project/pull/7",
+            "state": "open",
+            "draft": false,
+            "repository": {
+                "id": 123,
+                "full_name": "example/project"
+            },
+            "base": {
+                "ref": "main",
+                "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "head": {
+                "ref": "feature",
+                "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
+        });
+        let metadata: PullRequestResponse = serde_json::from_value(payload).unwrap();
+        assert_eq!(metadata.repository.id, 123);
+        assert_eq!(metadata.repository.full_name, "example/project");
+        assert_eq!(metadata.base.reference, "main");
+        assert_eq!(
+            metadata.base.sha,
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        );
+    }
+
 }
