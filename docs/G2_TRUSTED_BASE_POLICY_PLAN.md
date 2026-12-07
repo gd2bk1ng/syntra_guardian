@@ -28,7 +28,9 @@ Do not call target-repository policy the source of Guardian's global security po
 
 The allowlist is an operator's trust decision, not evidence that GitHub branch protection is enabled. Guardian must never describe an allowlisted ref as protected or ruleset-verified unless a later, separately implemented verification mechanism obtains authoritative evidence.
 
-The trust configuration must be stored outside the target checkout and must not be read from PR-controlled files, environment data supplied by the PR, or the PR head. The operator selects the configuration file when launching Guardian; its location and contents are host-side inputs. The implementation must reject a missing, unreadable, non-regular, or symlinked configuration file, and must validate its ownership/permissions according to the deployment model before trusting it. The exact CLI flag and platform-specific ownership policy are implementation details to settle before coding; they must not silently fall back to a repository-local configuration.
+The trust configuration must be stored outside the target checkout and must not be read from PR-controlled files, environment data supplied by the PR, or the PR head. **Approved invocation: the operator supplies an explicit `--trust-config PATH` CLI argument.** There is no implicit discovery, environment-variable fallback, or repository-local fallback. A missing argument, missing/unreadable file, non-regular file, symlink, or insecure permissions is a hard configuration error.
+
+On Unix-like systems, the initial implementation should require the file to be owned by the effective user running Guardian and reject group- or world-writable mode bits. Open the file without following a final-component symlink, then validate the opened file descriptor with metadata checks to reduce path-swap/TOCTOU risk. Parent-directory trust and non-Unix platform semantics must be specified and tested before claiming equivalent guarantees on those platforms. Do not silently relax checks when ownership or mode information is unavailable.
 
 ### 3.1 Proposed version-1 allowlist shape
 
@@ -151,7 +153,8 @@ Tests must use local deterministic fixtures/mock HTTP responses. Do not execute 
 
 **G2-P0 — Design and trust-anchor decision**
 - Approved: host-controlled local allowlist keyed by numeric repository ID and exact fully qualified base refs.
-- Define the host configuration invocation/permission contract.
+- Approved invocation: explicit `--trust-config PATH`, with no implicit fallback.
+- Define and test platform-specific ownership, permission, no-follow, and parent-directory handling.
 - Confirm the conventional policy path and complete strict rule schema, limits, provenance contract, and fail-closed report behavior.
 - Review the GitHub exact-object retrieval strategy and threat model.
 - No production code changes in this slice.
@@ -176,7 +179,23 @@ Tests must use local deterministic fixtures/mock HTTP responses. Do not execute 
 
 Each slice requires its own review and explicit maintainer approval before merge. A successful compile or passing mock test does not prove GitHub branch protection, production security, or live authenticated operation.
 
-## 10. Explicitly out of scope
+## 10. SOC 2-oriented engineering requirements
+
+The project must be engineered to support a future SOC 2 examination of the relevant organization and system boundary. This is a standing engineering requirement, not a claim that Guardian or any other software is SOC 2 certified. SOC 2 is an independent attestation of controls over a defined system and period; passing software tests or implementing individual safeguards does not establish attestation.
+
+For this project, maintain evidence and controls proportionate to the actual deployment and system boundary:
+
+- **Security:** least privilege; explicit trust configuration; secure secret handling; dependency and vulnerability management; threat modeling; access control; security review; incident response readiness.
+- **Availability:** bounded resource use; failure handling; backup/recovery expectations for operational data; documented service dependencies and availability assumptions.
+- **Processing integrity:** deterministic and reproducible evaluation where applicable; input completeness and provenance; fail-closed behavior; test evidence; release integrity.
+- **Confidentiality:** data minimization; no credential or sensitive-response-body disclosure; encryption in transit and at rest where applicable; retention and access rules.
+- **Privacy:** identify personal data in scope; document purpose, collection, access, retention, deletion, and disclosure practices where applicable.
+
+Engineering evidence should be retained in reviewable form: approved design decisions, threat models, code reviews, CI results tied to exact commits, dependency/security scan results, release artifacts and provenance, access/configuration change records, and documented exceptions. Avoid claiming a control is operating merely because documentation says it should; verify the implementation and retain evidence. Establish organization-level policies, owners, periodic reviews, vendor/subservice assessments, incident procedures, and control-operation records as part of the broader compliance program.
+
+Do not add telemetry, logging, or data collection solely in the name of compliance without defining its purpose, sensitivity, access, retention, and privacy impact. Compliance requirements must not weaken Guardian's read-only and least-privilege boundaries.
+
+## 11. Explicitly out of scope
 
 - GitHub App private-key generation, installation, or live authentication smoke tests.
 - Changing repository permissions or branch-protection/ruleset configuration.
@@ -185,8 +204,8 @@ Each slice requires its own review and explicit maintainer approval before merge
 - Schema-v2 CLI migration unless separately scoped and approved.
 - Treating SyntraLang as a mandatory parser or runtime dependency.
 
-## 11. Current decision and next action
+## 12. Current decision and next action
 
 The host-controlled local allowlist is approved as Guardian's initial trust anchor. GitHub ruleset/branch-protection verification is deferred. This approval resolves the trust-anchor choice only; it does not authorize production implementation, PR readiness, or merge.
 
-**Next action:** finish the remaining G2-P0 decisions: confirm the host configuration invocation and permission contract, approve the proposed `.guardian/policy.toml` location, and define the exact initial target-policy rule schema and semantics. Then review the retrieval and report-failure contracts before proposing G2-P1. No source-code implementation begins until that design gate is explicitly accepted.
+**Next action:** finish the remaining G2-P0 decisions: confirm the proposed `.guardian/policy.toml` location, define the exact initial target-policy rule schema and semantics, and review the retrieval and report-failure contracts. No source-code implementation begins until that design gate is explicitly accepted.
