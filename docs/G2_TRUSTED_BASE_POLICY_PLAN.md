@@ -358,3 +358,35 @@ The G2-P2.1 hardening follow-up adds two defenses without changing the CLI or re
 - A slow-drip HTTP fixture verifies that periodic response bytes do not reset the overall request budget.
 
 The timeout's DNS-resolution caveat and the same-user/root threat boundary remain documented. Do not describe either as fully eliminated.
+
+### 13.7 G2-P2.2 GitHub App permission alignment and explicit Git object format
+
+The P2.1 review identified two integration gaps that are corrected by this follow-up.
+
+**GitHub App permission scope**
+
+- Pull-request metadata retrieval requires `Pull requests: read`.
+- Exact Git commit/tree/blob retrieval requires `Contents: read`.
+- Repository hash-algorithm discovery requires `Metadata: read`; GitHub supplies this as the repository metadata permission.
+- The previous installation-token request asked only for `pull_requests: read`, which was insufficient for the exact Git object endpoints. P2.2 requests `contents: read` and `pull_requests: read`, and validates the returned token contains exactly the allowed read-only permission names `metadata`, `contents`, and `pull_requests`.
+- Any write permission, unknown permission, or missing required read permission fails closed.
+- The GitHub App's configured permissions and installation grant must be updated to include **Contents: read-only** and **Pull requests: read-only**. Metadata is read-only. No write permissions are required or requested.
+- Installation tokens remain scoped to the one repository being reviewed. The request body and permission validator have unit coverage.
+
+**Explicit repository object format**
+
+- GitHub SHA-256 repositories entered public preview in December 2026. GitHub documents a repository hash-algorithm REST endpoint and explicitly advises clients not to infer the algorithm from object-ID length.
+- Trusted-policy mode now calls `GET /repos/{owner}/{repo}/hash-algorithm` using API version `2026-03-10`, with a 16 KiB response bound, the exact GitHub HTTPS origin, redirects disabled, and the global request timeout.
+- Only the explicit API values `sha1` and `sha256` are accepted. Missing, malformed, unavailable, or unknown values fail closed before Git object retrieval.
+- The explicit format is passed into the exact-base loader. Commit, tree, and blob object IDs are checked against the selected format; blob verification uses the corresponding Git object hash algorithm. Object-ID length is no longer used to choose the algorithm.
+- Schema-v2 source provenance now includes `git_object_format`; report construction validates that base commit and Git blob IDs have the length required by the explicit format.
+- Unit coverage includes complete SHA-1 and SHA-256 base-commit/tree/blob fixtures, unknown-format rejection, mismatched object-ID lengths, and schema-v2 SHA-256 provenance.
+
+**Live validation boundary**
+
+- GitHub's SHA-256 support is public preview and may change. The repository hash-algorithm endpoint and unit fixtures do not prove end-to-end GitHub Git Database API behavior for a live SHA-256 repository.
+- A live smoke test still requires a dedicated SHA-256-format GitHub test repository, a GitHub App installation with the read-only permissions above, and a host trust-config entry for that repository's immutable numeric ID and exact base ref.
+- Do not use the production Syntra Guardian repository for this test; its object format is already fixed and cannot be converted in place.
+- Do not store private keys or installation tokens in the repository, trust config, command history, CI logs, or review output. Use a restricted local private-key file and short-lived installation token flow.
+- The live test must verify the API reports `sha256`, authenticated PR base metadata matches the allowlist, the exact base commit/tree/blob are fetched and verified, and schema-v2 reports `git_object_format: "sha256"` with a 64-character base and blob object ID.
+- Until that live test is recorded, SHA-256 integration remains **UNVERIFIED** despite deterministic local fixture coverage.
