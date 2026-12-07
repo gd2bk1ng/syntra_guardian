@@ -205,7 +205,7 @@ fn git_blob_object_id_matches(bytes: &[u8], expected_sha: &str) -> bool {
         64 => &SHA256,
         _ => return false,
     };
-    let header = format!("blob {}\\0", bytes.len());
+    let header = format!("blob {}\0", bytes.len());
     let mut context = Context::new(algorithm);
     context.update(header.as_bytes());
     context.update(bytes);
@@ -261,7 +261,7 @@ mod tests {
 
     fn git_blob_object_id_for_test(bytes: &[u8], sha256: bool) -> String {
         let algorithm = if sha256 { &SHA256 } else { &SHA1_FOR_LEGACY_USE_ONLY };
-        let header = format!("blob {}\\0", bytes.len());
+        let header = format!("blob {}\0", bytes.len());
         let mut context = Context::new(algorithm);
         context.update(header.as_bytes());
         context.update(bytes);
