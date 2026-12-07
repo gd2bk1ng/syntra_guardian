@@ -175,7 +175,15 @@ fn run() -> Result<(), String> {
         })
         .transpose()?;
 
-    let app_token = github_app::installation_token_for_repository(repo)?;
+    let app_token = match github_app::installation_token_for_repository(repo) {
+        Ok(token) => token,
+        Err(_) if trust_config.is_some() => {
+            return Err(
+                "GDN-POLICY-AUTH-002: GitHub authentication could not be established".to_owned(),
+            );
+        }
+        Err(error) => return Err(error),
+    };
     // Move the environment-owned String directly into Zeroizing. Reject
     // surrounding whitespace instead of creating a trimmed credential copy.
     let auth_token = app_token.or_else(|| {
@@ -193,7 +201,16 @@ fn run() -> Result<(), String> {
     }
 
     let base_url = format!("https://api.github.com/repos/{repo}/pulls/{}", options.pull_request_number);
-    let pr: PullRequestResponse = get_json(&base_url, auth_token_ref)?;
+    let pr: PullRequestResponse = match get_json(&base_url, auth_token_ref) {
+        Ok(pr) => pr,
+        Err(_) if trust_config.is_some() => {
+            return Err(
+                "GDN-POLICY-METADATA-001: authenticated pull request metadata could not be verified"
+                    .to_owned(),
+            );
+        }
+        Err(error) => return Err(error),
+    };
     if pr.state != "open" {
         eprintln!("notice: pull request state is {}", pr.state);
     }
@@ -252,12 +269,20 @@ fn run() -> Result<(), String> {
         None
     };
 
-    let collection = collect_files(|page| {
-        let url = format!(
-            "{base_url}/files?per_page=100&page={page}"
-        );
+    let collection_result = collect_files(|page| {
+        let url = format!("{base_url}/files?per_page=100&page={page}");
         get_json(&url, auth_token_ref)
-    })?;
+    });
+    let collection = match collection_result {
+        Ok(collection) => collection,
+        Err(_) if trust_config.is_some() => {
+            return Err(
+                "GDN-POLICY-INPUT-001: pull request file input could not be collected completely"
+                    .to_owned(),
+            );
+        }
+        Err(error) => return Err(error),
+    };
 
     if matches!(
         collection.stop_reason.as_ref(),
