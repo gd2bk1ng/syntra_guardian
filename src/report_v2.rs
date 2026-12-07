@@ -1875,7 +1875,13 @@ mod tests {
             json["target_policy"]["source"]["git_object_format"],
             "sha256"
         );
-        assert_eq!(json["target_policy"]["source"]["git_blob_sha"].as_str().unwrap().len(), 64);
+        assert_eq!(
+            json["target_policy"]["source"]["git_blob_sha"]
+                .as_str()
+                .unwrap()
+                .len(),
+            64
+        );
     }
 
     #[test]
