@@ -1841,6 +1841,44 @@ mod tests {
     }
 
     #[test]
+    fn schema_v2_records_sha256_repository_object_format() {
+        use crate::{policy::TargetPolicy, policy_evaluation::evaluate_target_policy};
+
+        let mut input = snapshot(vec![changed_file("README.md", Some("+changed"))]);
+        input.base_sha = "a".repeat(64);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let mut report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let target_policy =
+            TargetPolicy::parse("version = 1\\nreview_required_paths = []", 64 * 1024).unwrap();
+        let evaluation = evaluate_target_policy(&target_policy, &input);
+
+        report
+            .apply_verified_target_policy(
+                TargetPolicySourceMetadata {
+                    repository_id: 123,
+                    repository_full_name: "example/project".to_owned(),
+                    base_ref: "refs/heads/main".to_owned(),
+                    base_commit_sha: input.base_sha.clone(),
+                    policy_path: ".guardian/policy.toml".to_owned(),
+                    git_object_format: "sha256".to_owned(),
+                    git_blob_sha: "c".repeat(64),
+                    content_sha256: "d".repeat(64),
+                    policy_schema_version: 1,
+                },
+                evaluation,
+            )
+            .unwrap();
+
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(
+            json["target_policy"]["source"]["git_object_format"],
+            "sha256"
+        );
+        assert_eq!(json["target_policy"]["source"]["git_blob_sha"].as_str().unwrap().len(), 64);
+    }
+
+    #[test]
     fn target_policy_unmatched_incomplete_input_is_not_evaluated_in_schema_v2() {
         use crate::{
             policy::TargetPolicy,
