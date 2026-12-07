@@ -178,7 +178,7 @@ These are engineering targets, not current claims:
 
 ## Delivery strategy
 
-Prioritize one useful, testable vertical slice at a time. G2 source hardening is merged and CI-verified; App installation/live authentication and trusted-base policy loading remain explicit follow-up gates. G3 implementation slices are merged; complete the remaining bounded evaluation and release gates before starting later milestones. Do not treat built-in rules as trusted-base policy until the loader is implemented and verified. Introduce AI only after deterministic findings are useful and measurable; build the context packer around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
+Prioritize one useful, testable vertical slice at a time. G2 source hardening is merged and CI-verified; App installation/live authentication and trusted-base policy loading remain explicit follow-up gates. G3 implementation slices are merged; G3.3 bounded evaluation characterization is closed with explicit deferred gaps; complete the separate G3.4 documentation, review, and release gate before starting later milestones. Do not treat built-in rules as trusted-base policy until the loader is implemented and verified. Introduce AI only after deterministic findings are useful and measurable; build the context packer around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
 
 At every handoff, record the exact branch and commit, working-tree status, verification results, unresolved risks, and the next smallest safe action.
 
