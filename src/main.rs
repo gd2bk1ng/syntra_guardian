@@ -22,6 +22,7 @@ const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_POLICY_COMMIT_RESPONSE_BYTES: u64 = 64 * 1024;
 const MAX_POLICY_TREE_RESPONSE_BYTES: u64 = 1024 * 1024;
 const MAX_POLICY_BLOB_RESPONSE_BYTES: u64 = 256 * 1024;
+const GITHUB_REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 const USER_AGENT: &str = "syntra-guardian/0.2 (read-only PR reviewer)";
 
 #[derive(Deserialize)]
@@ -524,8 +525,7 @@ fn get_json_with_limit<T: for<'de> Deserialize<'de>>(
         auth_token,
         max_response_bytes,
         Duration::from_secs(10),
-        Duration::from_secs(20),
-        Duration::from_secs(10),
+        GITHUB_REQUEST_DEADLINE,
     )
 }
 
@@ -534,17 +534,18 @@ fn get_json_with_timeouts<T: for<'de> Deserialize<'de>>(
     auth_token: Option<&str>,
     max_response_bytes: u64,
     connect_timeout: Duration,
-    read_timeout: Duration,
-    write_timeout: Duration,
+    total_timeout: Duration,
 ) -> Result<T, String> {
     if max_response_bytes == 0 {
         return Err("GitHub response limit must be nonzero".to_owned());
     }
+    if connect_timeout.is_zero() || total_timeout.is_zero() {
+        return Err("GitHub request timeouts must be nonzero".to_owned());
+    }
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(connect_timeout)
-        .timeout_read(read_timeout)
-        .timeout_write(write_timeout)
+        .timeout(total_timeout)
         .build();
     let mut request = agent
         .get(url)
@@ -1043,7 +1044,7 @@ mod http_tests {
         server.join().unwrap();
     }
     #[test]
-    fn get_json_enforces_read_timeout() {
+    fn get_json_enforces_total_request_deadline_against_slow_drip_responses() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let address = listener.local_addr().unwrap();
         let server = thread::spawn(move || {
@@ -1051,26 +1052,32 @@ mod http_tests {
             let mut request = [0_u8; 1024];
             let _ = stream.read(&mut request);
             stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n")
+                .write_all(
+                    b"HTTP/1.1 200 OK\\r\\nContent-Length: 4\\r\\nConnection: close\\r\\n\\r\\n",
+                )
                 .unwrap();
-            thread::sleep(Duration::from_millis(500));
-            let _ = stream.write_all(b"{}");
+            let _ = stream.write_all(b"a");
+            thread::sleep(Duration::from_millis(100));
+            let _ = stream.write_all(b"b");
+            thread::sleep(Duration::from_millis(100));
+            let _ = stream.write_all(b"cd");
         });
-
-        let url = format!("http://{address}/timeout");
+        let url = format!("http://{address}/slow-drip");
+        let started = std::time::Instant::now();
         let result: Result<serde_json::Value, String> = get_json_with_timeouts(
             &url,
             None,
             1024,
             Duration::from_secs(1),
-            Duration::from_millis(100),
-            Duration::from_secs(1),
+            Duration::from_millis(150),
         );
+        let elapsed = started.elapsed();
         assert!(
             result
                 .unwrap_err()
                 .contains("could not read GitHub response")
         );
+        assert!(elapsed < Duration::from_millis(300), "{elapsed:?}");
         server.join().unwrap();
     }
 }
