@@ -571,10 +571,11 @@ fn validate_request(scope: &GrantScope, request: &OperationRequest) -> Result<()
     {
         return Err(Denial::ScopeMismatch);
     }
-    if let Some(path) = &request.path {
-        if !valid_relative_path(path) || !scope.allowed_paths.contains(path) {
-            return Err(Denial::InvalidPath);
-        }
+    match &request.path {
+        Some(path) if valid_relative_path(path) && scope.allowed_paths.contains(path) => {}
+        Some(_) => return Err(Denial::InvalidPath),
+        None if !scope.allowed_paths.is_empty() => return Err(Denial::InvalidPath),
+        None => {}
     }
     Ok(())
 }
@@ -760,7 +761,11 @@ mod tests {
                 host.reserve(&handle, req).is_ok()
             }));
         }
-        let accepted = threads.into_iter().filter(|thread| thread.join().expect("thread")).count();
+        let accepted = threads
+            .into_iter()
+            .map(|thread| thread.join().expect("thread"))
+            .filter(|accepted| *accepted)
+            .count();
         assert_eq!(accepted, 1);
     }
 }
