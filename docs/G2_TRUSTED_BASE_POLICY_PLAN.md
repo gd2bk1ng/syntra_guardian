@@ -401,3 +401,39 @@ The private-key loader now uses the same descriptor-relative, no-follow parent t
 - Symlinked parent directories and parent-path replacement after opening are covered by adversarial tests.
 - This protects against path redirection and untrusted parent-directory replacement; it does not protect against root compromise or a malicious process running as the same effective user that can modify the key file.
 - GitHub App authentication now fails closed on non-Unix platforms rather than using a pathname-based fallback that cannot provide equivalent handle-relative guarantees. Non-Unix App authentication can be reconsidered only after a platform-specific ACL/reparse-point and handle-relative design is implemented and tested.
+
+### 13.9 Live GitHub App and SHA-256 smoke-test runbook
+
+This is an operator-run gate. It must be completed against a dedicated non-production repository; do not use the production Guardian repository.
+
+1. In GitHub App settings, enable repository permissions **Contents: read-only** and **Pull requests: read-only**. Metadata remains read-only. Do not grant write permissions. Save the permission change and approve/update the installation grant.
+2. Install or update the App installation so it has access to only the dedicated test repository.
+3. Create a new test repository and select **SHA-256** at creation (public preview). Existing repositories cannot be converted. Confirm the local clone reports `git rev-parse --show-object-format` as `sha256`.
+4. On the test repository's base branch, add `.guardian/policy.toml` with a small valid policy, for example:
+   ```toml
+   version = 1
+   review_required_paths = ["src/lib.rs"]
+   ```
+   Open a test pull request that changes exactly `src/lib.rs`.
+5. Add the repository's immutable numeric `id` and exact base ref to a host-controlled trust file. Use an absolute path, a file owned by the effective user, and restrictive parent/file permissions. Example:
+   ```toml
+   version = 1
+
+   [[trusted_repositories]]
+   repository_id = 123456789
+   allowed_base_refs = ["refs/heads/main"]
+   policy_path = ".guardian/policy.toml"
+   max_policy_bytes = 65536
+   ```
+   Replace the example ID with the test repository's actual numeric ID.
+6. Store the App private key outside the repository in an absolute path. Its parent directories must be trusted and not group/world-writable; the key file must be owned by the effective user and mode `0600`. Do not print or paste the key.
+7. In a shell without command tracing, set `SYNTRA_GITHUB_APP_CLIENT_ID`, `SYNTRA_GITHUB_APP_INSTALLATION_ID`, and `SYNTRA_GITHUB_APP_PRIVATE_KEY_PATH` to the test App values. Unset `GITHUB_TOKEN` so the test proves the App-token path rather than a personal-token fallback.
+8. From the tested Guardian checkout, run:
+   ```bash
+   CARGO_BUILD_JOBS=2 cargo run -- review OWNER/REPOSITORY PULL_REQUEST_NUMBER \
+     --trust-config /absolute/path/to/trust.toml --report-format v2
+   ```
+9. Verify the resulting schema-v2 report records `git_object_format: "sha256"`, a 64-character base commit SHA and Git blob SHA, the expected repository ID/full name, exact base ref, policy path, SHA-256 content digest, successful source verification/parse, and the expected `GDN-POLICY-001` exact-path finding. Branch-protection status must remain `not_checked`.
+10. Confirm the command output and captured diagnostics contain no private key, installation token, JWT, or Authorization header. Share only redacted report metadata and sanitized error codes for review.
+
+Do not mark the live App or SHA-256 integration VERIFIED until this complete flow succeeds. If setup fails, retain the stable sanitized error code and non-secret environment facts; never paste credentials into issues, PR comments, chat, or logs.
