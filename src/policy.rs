@@ -1,0 +1,519 @@
+//! Strict host trust configuration and target-policy parsing.
+//!
+//! This module performs no network access and never interprets policy as code.
+//! GitHub object retrieval and provenance verification belong to the host
+//! adapter; callers must pass only bytes retrieved from the verified base blob.
+
+use std::{
+    collections::BTreeSet,
+    fs::{self, File, OpenOptions},
+    io::Read,
+    path::{Component, Path, PathBuf},
+};
+
+use serde::Deserialize;
+
+pub const MAX_TRUST_CONFIG_BYTES: usize = 64 * 1024;
+pub const MAX_POLICY_BYTES: usize = 64 * 1024;
+pub const MAX_TRUSTED_REPOSITORIES: usize = 256;
+pub const MAX_ALLOWED_BASE_REFS: usize = 64;
+pub const MAX_REVIEW_REQUIRED_PATHS: usize = 256;
+pub const MAX_POLICY_PATH_BYTES: usize = 512;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTrustConfig {
+    version: u32,
+    trusted_repositories: Vec<RawTrustedRepository>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTrustedRepository {
+    repository_id: u64,
+    allowed_base_refs: Vec<String>,
+    policy_path: String,
+    max_policy_bytes: usize,
+}
+
+/// Validated operator-owned trust configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustConfig {
+    trusted_repositories: Vec<TrustedRepository>,
+}
+
+/// One exact repository/ref trust decision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustedRepository {
+    repository_id: u64,
+    allowed_base_refs: Vec<String>,
+    policy_path: String,
+    max_policy_bytes: usize,
+}
+
+impl TrustConfig {
+    /// Parse and validate strict version-1 TOML trust configuration.
+    pub fn parse(source: &str) -> Result<Self, String> {
+        let raw: RawTrustConfig = toml::from_str(source)
+            .map_err(|_| "trust configuration is not valid strict TOML".to_owned())?;
+        if raw.version != 1 {
+            return Err("unsupported trust configuration version".to_owned());
+        }
+        if raw.trusted_repositories.is_empty()
+            || raw.trusted_repositories.len() > MAX_TRUSTED_REPOSITORIES
+        {
+            return Err("trust configuration has an invalid repository count".to_owned());
+        }
+
+        let mut repository_ids = BTreeSet::new();
+        let mut trusted_repositories = Vec::with_capacity(raw.trusted_repositories.len());
+        for entry in raw.trusted_repositories {
+            if entry.repository_id == 0 || !repository_ids.insert(entry.repository_id) {
+                return Err("trust configuration contains an invalid or duplicate repository ID"
+                    .to_owned());
+            }
+            if entry.allowed_base_refs.is_empty()
+                || entry.allowed_base_refs.len() > MAX_ALLOWED_BASE_REFS
+            {
+                return Err("trusted repository has an invalid base-ref count".to_owned());
+            }
+            let mut refs = BTreeSet::new();
+            for base_ref in &entry.allowed_base_refs {
+                if !valid_base_ref(base_ref) || !refs.insert(base_ref.as_str()) {
+                    return Err("trusted repository contains an invalid or duplicate base ref"
+                        .to_owned());
+                }
+            }
+            validate_repository_path(&entry.policy_path)?;
+            if entry.max_policy_bytes == 0 || entry.max_policy_bytes > MAX_POLICY_BYTES {
+                return Err("trusted repository policy byte limit is outside the allowed range"
+                    .to_owned());
+            }
+            trusted_repositories.push(TrustedRepository {
+                repository_id: entry.repository_id,
+                allowed_base_refs: entry.allowed_base_refs,
+                policy_path: entry.policy_path,
+                max_policy_bytes: entry.max_policy_bytes,
+            });
+        }
+
+        Ok(Self {
+            trusted_repositories,
+        })
+    }
+
+    /// Find the exact configured repository ID and fully qualified base ref.
+    pub fn trusted_repository(
+        &self,
+        repository_id: u64,
+        base_ref: &str,
+    ) -> Result<&TrustedRepository, String> {
+        let entry = self
+            .trusted_repositories
+            .iter()
+            .find(|entry| entry.repository_id == repository_id)
+            .ok_or_else(|| "repository ID is not present in the trust allowlist".to_owned())?;
+        if !entry.allowed_base_refs.iter().any(|allowed| allowed == base_ref) {
+            return Err("base ref is not present in the repository trust allowlist".to_owned());
+        }
+        Ok(entry)
+    }
+}
+
+impl TrustedRepository {
+    pub fn repository_id(&self) -> u64 {
+        self.repository_id
+    }
+
+    pub fn policy_path(&self) -> &str {
+        &self.policy_path
+    }
+
+    pub fn max_policy_bytes(&self) -> usize {
+        self.max_policy_bytes
+    }
+}
+
+/// Version-1 target policy. It can only request human review of exact paths.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TargetPolicy {
+    version: u32,
+    review_required_paths: Vec<String>,
+}
+
+impl TargetPolicy {
+    /// Parse a bounded UTF-8 policy document with the strict version-1 schema.
+    pub fn parse(source: &str, max_bytes: usize) -> Result<Self, String> {
+        if max_bytes == 0 || max_bytes > MAX_POLICY_BYTES || source.len() > max_bytes {
+            return Err("target policy exceeds its configured byte limit".to_owned());
+        }
+        let policy: Self = toml::from_str(source)
+            .map_err(|_| "target policy is not valid strict TOML".to_owned())?;
+        if policy.version != 1 {
+            return Err("unsupported target policy version".to_owned());
+        }
+        if policy.review_required_paths.len() > MAX_REVIEW_REQUIRED_PATHS {
+            return Err("target policy contains too many review-required paths".to_owned());
+        }
+
+        let mut paths = BTreeSet::new();
+        for path in &policy.review_required_paths {
+            validate_repository_path(path)?;
+            if !paths.insert(path.as_str()) {
+                return Err("target policy contains duplicate review-required paths".to_owned());
+            }
+        }
+        Ok(policy)
+    }
+
+    pub fn review_required_paths(&self) -> &[String] {
+        &self.review_required_paths
+    }
+}
+
+/// Load the host trust file with conservative Unix path and descriptor checks.
+///
+/// Non-Unix policy mode is intentionally unavailable until equivalent
+/// ownership, ACL, no-follow, and parent-directory guarantees are implemented.
+#[cfg(unix)]
+pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
+    use std::os::unix::{
+        fs::{MetadataExt, OpenOptionsExt},
+        process::CommandExt,
+    };
+
+    if !path.is_absolute() || path.file_name().is_none() {
+        return Err("trust configuration path must be an absolute file path".to_owned());
+    }
+    validate_parent_directories(path)?;
+
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|_| "could not safely open trust configuration file".to_owned())?;
+    let metadata = file
+        .metadata()
+        .map_err(|_| "could not inspect opened trust configuration file".to_owned())?;
+    let effective_uid = unsafe { libc::geteuid() };
+    if !metadata.is_file() || metadata.uid() != effective_uid {
+        return Err("trust configuration must be a regular file owned by the effective user"
+            .to_owned());
+    }
+    if metadata.mode() & 0o022 != 0 {
+        return Err("trust configuration must not be group- or world-writable".to_owned());
+    }
+    if metadata.len() == 0 || metadata.len() > MAX_TRUST_CONFIG_BYTES as u64 {
+        return Err("trust configuration has an invalid file size".to_owned());
+    }
+
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(MAX_TRUST_CONFIG_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "could not read trust configuration file".to_owned())?;
+    if bytes.is_empty() || bytes.len() > MAX_TRUST_CONFIG_BYTES {
+        return Err("trust configuration exceeds its file size limit".to_owned());
+    }
+    let source = std::str::from_utf8(&bytes)
+        .map_err(|_| "trust configuration must be valid UTF-8".to_owned())?;
+    TrustConfig::parse(source)
+}
+
+#[cfg(unix)]
+fn validate_parent_directories(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+
+    let effective_uid = unsafe { libc::geteuid() };
+    let mut current = PathBuf::from("/");
+    for component in path
+        .parent()
+        .ok_or_else(|| "trust configuration path has no parent directory".to_owned())?
+        .components()
+    {
+        let Component::Normal(name) = component else {
+            if matches!(component, Component::RootDir) {
+                continue;
+            }
+            return Err("trust configuration path contains an invalid component".to_owned());
+        };
+        current.push(name);
+        let metadata = fs::symlink_metadata(&current)
+            .map_err(|_| "could not inspect a trust configuration parent directory".to_owned())?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err("trust configuration parent components must be real directories"
+                .to_owned());
+        }
+        if metadata.uid() != 0 && metadata.uid() != effective_uid {
+            return Err("trust configuration parent directory has an untrusted owner".to_owned());
+        }
+        let mode = metadata.mode();
+        if mode & 0o022 != 0 && !(metadata.uid() == 0 && mode & 0o1000 != 0) {
+            return Err("trust configuration parent directory is writable by other users"
+                .to_owned());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub fn load_trust_config(_path: &Path) -> Result<TrustConfig, String> {
+    Err("trusted policy mode is not supported on this platform yet".to_owned())
+}
+
+fn valid_base_ref(value: &str) -> bool {
+    let Some(branch) = value.strip_prefix("refs/heads/") else {
+        return false;
+    };
+    if branch.is_empty()
+        || branch.starts_with('/')
+        || branch.ends_with('/')
+        || branch.ends_with('.')
+        || branch.contains("..")
+        || branch.contains("@{")
+        || branch.contains("//")
+    {
+        return false;
+    }
+    branch.split('/').all(|component| {
+        !component.is_empty()
+            && component != "."
+            && component != ".."
+            && !component.starts_with('.')
+            && !component.ends_with(".lock")
+            && component.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric()
+                    || matches!(
+                        byte,
+                        b'-' | b'_' | b'.' | b'/'
+                    )
+            })
+    })
+}
+
+fn validate_repository_path(value: &str) -> Result<(), String> {
+    if value.is_empty()
+        || value.len() > MAX_POLICY_PATH_BYTES
+        || value.trim() != value
+        || value.starts_with('/')
+        || value.ends_with('/')
+        || value.contains('\\')
+        || value.chars().any(char::is_control)
+        || value.chars().any(|character| matches!(character, '*' | '?' | '[' | ']' | '{' | '}'))
+    {
+        return Err("repository path is empty, oversized, absolute, or contains forbidden characters"
+            .to_owned());
+    }
+    if value
+        .split('/')
+        .any(|component| component.is_empty() || component == "." || component == "..")
+    {
+        return Err("repository path contains an empty or traversal component".to_owned());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs::{self, OpenOptions},
+        io::Write,
+        path::PathBuf,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    const TRUST_CONFIG: &str = r#"
+version = 1
+
+[[trusted_repositories]]
+repository_id = 123456789
+allowed_base_refs = ["refs/heads/main"]
+policy_path = ".guardian/policy.toml"
+max_policy_bytes = 65536
+"#;
+
+    fn temporary_path(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "syntra-guardian-policy-{label}-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    #[test]
+    fn trust_config_accepts_exact_repository_and_base_ref() {
+        let config = TrustConfig::parse(TRUST_CONFIG).unwrap();
+        let entry = config
+            .trusted_repository(123456789, "refs/heads/main")
+            .unwrap();
+        assert_eq!(entry.policy_path(), ".guardian/policy.toml");
+        assert_eq!(entry.max_policy_bytes(), MAX_POLICY_BYTES);
+    }
+
+    #[test]
+    fn trust_config_rejects_unlisted_repository_and_ref() {
+        let config = TrustConfig::parse(TRUST_CONFIG).unwrap();
+        assert!(config
+            .trusted_repository(987654321, "refs/heads/main")
+            .is_err());
+        assert!(config
+            .trusted_repository(123456789, "refs/heads/release")
+            .is_err());
+    }
+
+    #[test]
+    fn trust_config_rejects_duplicate_repository_entries() {
+        let duplicate = format!("{TRUST_CONFIG}\n{TRUST_CONFIG}");
+        assert!(TrustConfig::parse(&duplicate).is_err());
+    }
+
+    #[test]
+    fn trust_config_rejects_unknown_and_duplicate_toml_keys() {
+        let unknown = TRUST_CONFIG.replace(
+            "version = 1",
+            "version = 1\nunexpected = true",
+        );
+        assert!(TrustConfig::parse(&unknown).is_err());
+        let duplicate = TRUST_CONFIG.replace(
+            "version = 1",
+            "version = 1\nversion = 1",
+        );
+        assert!(TrustConfig::parse(&duplicate).is_err());
+    }
+
+    #[test]
+    fn trust_config_rejects_invalid_base_refs_and_paths() {
+        for invalid_ref in [
+            "main",
+            "refs/tags/v1",
+            "refs/heads/../main",
+            "refs/heads/main.lock",
+            "refs/heads/a b",
+            "refs/heads/a//b",
+        ] {
+            let source = TRUST_CONFIG.replace("refs/heads/main", invalid_ref);
+            assert!(TrustConfig::parse(&source).is_err(), "{invalid_ref}");
+        }
+        for invalid_path in [
+            "../policy.toml",
+            "/.guardian/policy.toml",
+            ".guardian//policy.toml",
+            ".guardian/./policy.toml",
+            ".guardian\\policy.toml",
+            ".guardian/*.toml",
+        ] {
+            let source = TRUST_CONFIG.replace(".guardian/policy.toml", invalid_path);
+            assert!(TrustConfig::parse(&source).is_err(), "{invalid_path}");
+        }
+    }
+
+    #[test]
+    fn target_policy_accepts_exact_paths_and_empty_list() {
+        let policy = TargetPolicy::parse(
+            "version = 1\nreview_required_paths = [\"src/auth.rs\", \"crates/core.rs\"]",
+            MAX_POLICY_BYTES,
+        )
+        .unwrap();
+        assert_eq!(
+            policy.review_required_paths(),
+            ["src/auth.rs", "crates/core.rs"]
+        );
+        let empty =
+            TargetPolicy::parse("version = 1\nreview_required_paths = []", MAX_POLICY_BYTES)
+                .unwrap();
+        assert!(empty.review_required_paths().is_empty());
+    }
+
+    #[test]
+    fn target_policy_rejects_unknown_fields_duplicates_and_invalid_paths() {
+        assert!(TargetPolicy::parse(
+            "version = 1\nreview_required_paths = []\nallow = true",
+            MAX_POLICY_BYTES
+        )
+        .is_err());
+        assert!(TargetPolicy::parse(
+            "version = 1\nversion = 1\nreview_required_paths = []",
+            MAX_POLICY_BYTES
+        )
+        .is_err());
+        assert!(TargetPolicy::parse(
+            "version = 1\nreview_required_paths = [\"src/../secret\"]",
+            MAX_POLICY_BYTES
+        )
+        .is_err());
+        assert!(TargetPolicy::parse(
+            "version = 2\nreview_required_paths = []",
+            MAX_POLICY_BYTES
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn target_policy_rejects_duplicate_paths_and_oversized_input() {
+        assert!(TargetPolicy::parse(
+            "version = 1\nreview_required_paths = [\"src/a.rs\", \"src/a.rs\"]",
+            MAX_POLICY_BYTES
+        )
+        .is_err());
+        assert!(TargetPolicy::parse(
+            "version = 1\nreview_required_paths = []",
+            1
+        )
+        .is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn trust_file_reader_accepts_owned_restricted_file_in_trusted_parent() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = temporary_path("valid");
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(TRUST_CONFIG.as_bytes()).unwrap();
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .unwrap();
+        drop(file);
+        let config = load_trust_config(&path).unwrap();
+        assert!(config
+            .trusted_repository(123456789, "refs/heads/main")
+            .is_ok());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn trust_file_reader_rejects_final_component_symlink() {
+        use std::os::unix::fs::symlink;
+        let target = temporary_path("symlink-target");
+        let link = temporary_path("symlink");
+        fs::write(&target, TRUST_CONFIG).unwrap();
+        symlink(&target, &link).unwrap();
+        assert!(load_trust_config(&link).is_err());
+        fs::remove_file(link).unwrap();
+        fs::remove_file(target).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn trust_file_reader_rejects_group_or_world_writable_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = temporary_path("broad-mode");
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(TRUST_CONFIG.as_bytes()).unwrap();
+        file.set_permissions(fs::Permissions::from_mode(0o666))
+            .unwrap();
+        drop(file);
+        assert!(load_trust_config(&path).is_err());
+        fs::remove_file(path).unwrap();
+    }
+}
