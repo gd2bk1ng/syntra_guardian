@@ -9,6 +9,11 @@ pub mod policy_loader;
 pub mod report_v2;
 pub mod review;
 
+// Test-only prototype: intentionally absent from production builds and CLI paths.
+#[cfg(test)]
+#[allow(dead_code)]
+mod agent_capability;
+
 /// The origin claimed for a policy revision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolicyOrigin {
