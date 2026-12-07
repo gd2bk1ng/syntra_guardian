@@ -6,8 +6,8 @@ use syntra_guardian::{
     policy_evaluation::evaluate_target_policy,
     policy_loader::{VerifiedPolicySource, VerifiedRepositoryIdentity, load_from_github_base},
     report_v2::{
-        PolicyMetadata, PolicySourceKind, PullRequestMetadata, ReviewReportV2,
-        RuleSetMetadata, RuleVersion, TargetPolicySourceMetadata, ToolMetadata,
+        PolicyMetadata, PolicySourceKind, PullRequestMetadata, ReviewReportV2, RuleSetMetadata,
+        RuleVersion, TargetPolicySourceMetadata, ToolMetadata,
     },
     review::{
         ChangedFile, InputCollectionStopReason, PatchByteBudget, PullRequestSnapshot, review,
@@ -1068,7 +1068,11 @@ mod http_tests {
             Duration::from_millis(20),
             Duration::from_secs(1),
         );
-        assert!(result.unwrap_err().contains("could not read GitHub response"));
+        assert!(
+            result
+                .unwrap_err()
+                .contains("could not read GitHub response")
+        );
         server.join().unwrap();
     }
 
