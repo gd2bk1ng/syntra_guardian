@@ -194,7 +194,7 @@ impl TargetPolicy {
 /// subsequent traversal to a different directory.
 #[cfg(unix)]
 pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
-    let mut file = open_trust_config_file(path)?;
+    let file = open_trust_config_file(path)?;
     let mut bytes = Vec::with_capacity(MAX_TRUST_CONFIG_BYTES);
     file.take(MAX_TRUST_CONFIG_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
