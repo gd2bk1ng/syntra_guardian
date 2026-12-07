@@ -717,10 +717,21 @@ impl ReviewReportV2 {
         });
 
         if !evaluation.matched_paths.is_empty() {
+            let mut identity_context = Context::new(&SHA256);
+            for path in &evaluation.matched_paths {
+                update_u64(&mut identity_context, path.len() as u64);
+                identity_context.update(path.as_bytes());
+            }
+            let identity_digest = identity_context.finish();
+            let finding_key = identity_digest
+                .as_ref()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
             let identity = FindingIdentityInput {
                 rule_id: "GDN-POLICY-001".to_owned(),
                 rule_version: 1,
-                finding_key: evaluation.matched_paths.join("\0"),
+                finding_key,
             };
             let identifier = finding_id(&identity)?;
             let evidence_truncated =
