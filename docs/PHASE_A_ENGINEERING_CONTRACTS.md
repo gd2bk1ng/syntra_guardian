@@ -1,0 +1,411 @@
+# Phase A — Engineering Contracts and Threat Model
+
+**Status:** Design proposal; no runtime authority or implementation enabled  
+**Parent decision:** [Autonomous Engineering Agent Mandate](AUTONOMOUS_ENGINEERING_AGENT_ADR.md)  
+**Date:** 2026-12-07  
+**Scope:** Capability contract, task lifecycle, checkpoint contract, evidence contract, threat model, and acceptance gates
+
+## 1. Purpose and non-goals
+
+This document turns the accepted autonomous-engineering direction into implementable contracts. It is intentionally design-only. It does not add code execution, repository writes, credentials, GitHub permissions, or autonomous merge/release authority.
+
+The contracts must be enforced by trusted host-side components. Model output, repository files, issue/PR text, build output, and target-repository policy are untrusted inputs. They may request an operation, but cannot authorize it.
+
+### 1.1 Required properties
+
+1. Every side effect is authorized by a current, narrowly scoped host-issued capability.
+2. Authorization is checked at the point of use, not merely when a task starts.
+3. The agent cannot mint, broaden, transfer, or renew its own capabilities.
+4. Checkpoints preserve the pre-existing worktree state before edits.
+5. Every verification result and external action is tied to an exact repository/commit/task context.
+6. Missing, stale, contradictory, or incomplete evidence cannot be upgraded to success.
+7. Every task and repair loop has finite resource and iteration bounds.
+8. Revocation and cancellation prevent subsequent side effects.
+9. Trusted global invariants remain outside model- and repository-controlled configuration.
+10. A single maintainer can authorize and direct the workflow; a second human reviewer is not required.
+
+### 1.2 Explicit non-goals
+
+- No implementation of the agent runtime in this phase.
+- No execution of PR-controlled code.
+- No access to production secrets.
+- No direct writes to protected base branches.
+- No GitHub approval review or self-approval.
+- No merge, release, deployment, or production operation.
+- No policy that lets repository content authorize tools.
+- No claim of SOC 2 compliance or certification.
+
+## 2. Trust and component boundaries
+
+The design separates authority from reasoning:
+
+| Component | Trust level | Responsibility |
+|---|---|---|
+| Host capability coordinator | Trusted computing base | Issues, validates, expires, and revokes grants |
+| Deterministic policy/invariant layer | Trusted computing base | Enforces repository identity, policy, scope, bounds, and fail-closed rules |
+| Checkpoint/evidence store | Trusted service | Preserves state and records attributable results |
+| Tool adapters | Constrained enforcement points | Perform only operations authorized by the coordinator |
+| Agent orchestrator | Untrusted for authority | Coordinates the task and requests permitted operations |
+| Model/provider | Untrusted | Supplies suggestions, plans, and review analysis |
+| Repository/PR/issue/build content | Untrusted | Supplies data to inspect; never supplies authority |
+| Verification sandbox (future phase) | Isolated execution boundary | Runs approved commands under a separately reviewed isolation model |
+
+The host must not accept a model-generated assertion that a capability exists. The coordinator returns an opaque grant handle or equivalent host-authenticated representation. The model receives only the minimum operation interface needed; it must not receive signing keys, installation tokens, private keys, or ambient credentials.
+
+The deterministic enforcement layer must remain usable without an LLM. A model outage or provider change must not disable core trust checks or evidence validation.
+
+## 3. Capability contract
+
+### 3.1 Grant structure
+
+A capability grant is a host-created, immutable authorization record. Its logical fields are:
+
+| Field | Meaning |
+|---|---|
+| `grant_id` | Unique, non-secret identifier for audit correlation |
+| `issuer` | Trusted host coordinator identity |
+| `subject` | Agent/workflow identity receiving the grant |
+| `repository_id` | Immutable numeric repository identity |
+| `repository_name` | Canonical owner/name for display and cross-checking |
+| `base_commit` | Exact base revision relevant to the task |
+| `branch_scope` | Exact authorized working branch or host-validated constrained pattern |
+| `operations` | Explicit finite set of permitted operations |
+| `path_scope` | Allowed and denied path rules, with deny rules taking precedence |
+| `budgets` | Operation count, elapsed time, memory, output, patch bytes, and retry limits |
+| `network_scope` | Disabled by default; explicit destinations/protocols if separately granted |
+| `secret_profile` | Default `none`; any future exception requires a distinct security design |
+| `issued_at` / `expires_at` | Bounded validity interval |
+| `revocation_epoch` | Host-controlled revocation generation |
+| `task_id` | Task to which this grant is bound |
+| `policy_digest` | Digest/identity of the trusted policy used at grant time |
+
+The serialized representation is not itself proof of authority. Validation must authenticate the issuer and bind all fields. An opaque server-side grant handle is preferred where possible. If signed tokens are used, key custody, rotation, audience binding, replay handling, canonicalization, and revocation semantics require an explicit implementation design.
+
+### 3.2 Operation vocabulary
+
+Operations are distinct capabilities, not implied by one another:
+
+- `repository.read`
+- `checkpoint.capture`
+- `workspace.create`
+- `workspace.edit`
+- `verification.run`
+- `evidence.write`
+- `git.commit`
+- `git.push`
+- `pull_request.create`
+- `pull_request.update`
+- `pull_request.comment`
+
+The following are not available under the initial roadmap grants and require separate future decisions: `review.approve`, `branch.protection.modify`, `policy.invariant.modify`, `git.base_branch.write`, `pull_request.merge`, `release.publish`, `deploy.production`, and `secret.read`.
+
+A grant containing an unknown operation must be rejected, not partially accepted. Permission checks use exact operation identifiers; broad wildcards are prohibited for write, execution, credential, and governance operations.
+
+### 3.3 Authorization algorithm
+
+Before every side effect, the adapter asks the host coordinator to authorize the requested operation against:
+
+1. authenticated caller/agent identity;
+2. active task and task state;
+3. grant authenticity and issuer;
+4. repository ID and canonical repository identity;
+5. exact branch and current commit context;
+6. operation membership;
+7. path scope and protected-path exclusions;
+8. remaining budgets;
+9. issue/expiry and revocation epoch;
+10. current trusted policy identity;
+11. operation-specific preconditions.
+
+The adapter executes only the exact authorized operation and records the outcome. Authorization is not reusable for a materially different operation. A push authorization, for example, is bound to the exact repository, branch, and commit being pushed.
+
+If the coordinator is unavailable, grant validation is uncertain, state has changed, or any check fails, the operation is denied. There is no offline permissive fallback.
+
+### 3.4 Grant lifecycle
+
+Logical states:
+
+- `Proposed`: request exists; no authority.
+- `Issued`: host has granted bounded authority.
+- `Active`: grant is valid for current task and context.
+- `Expired`: validity interval elapsed.
+- `Revoked`: host explicitly invalidated the grant.
+- `Exhausted`: a mandatory budget has been consumed.
+- `Closed`: task ended and grant cannot be reused.
+
+Only the host coordinator may transition a grant into or out of an authoritative state. Expired, revoked, exhausted, or closed grants are terminal for that grant ID. Renewals create a new grant and must not silently extend an existing one.
+
+### 3.5 Revocation and cancellation
+
+The host must provide a kill switch that:
+- increments or invalidates the relevant revocation epoch;
+- prevents new operations immediately after the authoritative revocation is observed;
+- cancels queued operations;
+- requests termination of active sandbox jobs;
+- invalidates short-lived remote credentials where supported;
+- records the revocation reason and affected grant/task IDs.
+
+No distributed system can promise instantaneous cancellation of an operation already accepted by a remote service. The contract therefore requires state reconciliation after ambiguous outcomes and forbids claiming cancellation succeeded until observed. A remote push or PR write that may have completed must be checked before retrying.
+
+## 4. Task lifecycle contract
+
+### 4.1 Task states
+
+| State | Meaning | Permitted next states |
+|---|---|---|
+| `Requested` | Objective received, not yet authorized | `Checkpointing`, `Blocked`, `Cancelled` |
+| `Checkpointing` | Discovering and preserving current state | `Planned`, `Blocked`, `Failed`, `Cancelled` |
+| `Planned` | Scope, risks, budgets, and checks defined | `Authorized`, `Blocked`, `Cancelled` |
+| `Authorized` | Host issued required task-scoped grants | `Implementing`, `Reviewing`, `Blocked`, `Cancelled` |
+| `Implementing` | Authorized isolated edits in progress | `Reviewing`, `Blocked`, `Failed`, `Cancelled` |
+| `Reviewing` | Adversarial review of the current exact diff | `Verifying`, `Repairing`, `Blocked`, `Failed`, `Cancelled` |
+| `Verifying` | Approved verification operations running | `Repairing`, `ReadyForHandoff`, `Blocked`, `Failed`, `Cancelled` |
+| `Repairing` | Bounded in-scope correction after a finding/failure | `Reviewing`, `Blocked`, `Failed`, `Cancelled` |
+| `ReadyForHandoff` | Evidence assembled; no further writes implied | `Closed`, `Blocked` |
+| `Blocked` | Missing decision, permission, policy, or dependency | `Checkpointing`, `Planned`, `Cancelled`, `Closed` |
+| `Failed` | Terminal technical failure for this attempt | `Closed` |
+| `Cancelled` | Cancellation requested and cleanup/reconciliation pending | `Closed`, `Blocked` |
+| `Closed` | Task is terminal | None |
+
+Every transition records the prior state, new state, actor, timestamp, reason, relevant grant IDs, and evidence reference. Invalid transitions are rejected. Terminal states cannot be reopened; continuation creates a new task linked to the previous task.
+
+### 4.2 Preconditions and invariants
+
+- A task cannot enter `Authorized` until checkpoint and plan requirements are satisfied.
+- A task cannot enter `Implementing` without an active `workspace.edit` grant and isolated workspace.
+- A task cannot enter `Verifying` until the exact candidate diff is fixed for that verification attempt.
+- A repair changes the candidate commit/diff and invalidates affected verification results.
+- A new or modified diff must be reviewed again before handoff.
+- A task cannot enter `ReadyForHandoff` while required checks are failed, incomplete, stale, or not evaluated.
+- Cancellation stops future operations and triggers reconciliation/cleanup; it does not erase evidence.
+- The task orchestrator cannot override a rejected transition.
+
+### 4.3 Bounded repair loop
+
+Every task defines before implementation:
+- maximum repair iterations;
+- maximum changed files and patch bytes;
+- maximum total tool calls and external requests;
+- maximum elapsed time and compute/memory budget;
+- permitted paths and excluded paths;
+- required checks and conditions for stopping.
+
+A repair iteration must identify the finding/failure it addresses, the exact changed paths, and the tests expected to detect regression. Repeated identical failures, oscillating changes, unexplained test instability, scope expansion, or budget exhaustion transition the task to `Blocked` or `Failed`. The agent must not increase its own budgets.
+
+## 5. Checkpoint contract
+
+### 5.1 Required snapshot
+
+Before any workspace mutation, capture a checkpoint containing:
+
+- repository identity, canonical remote, current branch, HEAD commit, and relevant base commit;
+- complete tracked worktree and index status;
+- names and metadata of untracked paths, without silently excluding user data;
+- existing stashes and relevant worktree/branch state;
+- submodule and sparse-checkout state when applicable;
+- toolchain and repository configuration needed to reproduce the operation;
+- a content-addressed snapshot or equivalent recoverable representation of all in-scope files that may be changed;
+- timestamp, checkpoint ID, capture result, and integrity digest.
+
+Sensitive contents should not be copied into general logs. Checkpoint storage needs encryption, access control, retention, and deletion rules before implementation.
+
+### 5.2 Preservation rules
+
+- Never run broad cleanup, reset, stash-pop, force checkout, or overwrite operations as an implicit convenience.
+- Never stage user-owned changes as part of an agent commit unless they are explicitly within the task's authorized change set.
+- Never delete, rename, or rewrite unknown untracked files.
+- If the worktree is dirty, either preserve and isolate the existing state or stop and request a decision; do not assume it is disposable.
+- Restore must be scoped to agent-created changes and must not erase later user work.
+- A checkpoint is not considered usable until integrity and restoration tests pass.
+
+### 5.3 Recovery
+
+Recovery is a new, explicit operation. It compares current state to the checkpoint and computes a bounded restoration plan. If user changes occurred after capture or the state is ambiguous, automatic restoration is denied and the task becomes `Blocked`. The system must prefer preserving both versions over destructive conflict resolution.
+
+## 6. Evidence contract
+
+### 6.1 Evidence envelope
+
+Each evidence record has a versioned envelope with:
+
+| Field | Requirement |
+|---|---|
+| `evidence_id` | Unique stable identifier |
+| `schema_version` | Explicit schema version |
+| `task_id` | Owning task |
+| `repository_id` | Immutable repository identity |
+| `repository_name` | Canonical display identity |
+| `base_commit` | Exact base revision |
+| `candidate_commit` | Exact candidate revision, if one exists |
+| `policy_identity` | Trusted policy source/version/digest |
+| `actor` | Agent, host service, maintainer, or external system |
+| `operation` | Command/check/action identity |
+| `tool_identity` | Tool and relevant version |
+| `started_at` / `completed_at` | Observed timestamps |
+| `exit_status` | Exact process/operation result where applicable |
+| `outcome` | Controlled status value |
+| `input_digest` / `output_digest` | Integrity references for bounded evidence |
+| `resource_usage` | Measured usage where available |
+| `limitations` | Skipped checks, incomplete inputs, environmental assumptions |
+| `previous_evidence_id` | Optional causal link for retries/repairs |
+
+Evidence must avoid embedding credentials, tokens, private keys, authorization headers, or unnecessary personal data. Output capture is bounded and sanitized, with a retained raw artifact only where explicitly justified and access-controlled.
+
+### 6.2 Controlled result vocabulary
+
+Use these statuses without conflation:
+
+- `VERIFIED_PASS`: the check ran on the recorded exact input and returned its defined success result.
+- `VERIFIED_FAIL`: the check ran and returned a failure.
+- `NOT_EVALUATED`: the check was skipped, unavailable, or lacked required input.
+- `INCOMPLETE`: the check ran but input/output coverage was incomplete.
+- `TIMED_OUT`: the operation exceeded its time bound.
+- `CANCELLED`: cancellation was observed for the operation.
+- `UNKNOWN`: outcome cannot be established, including ambiguous remote side effects.
+
+Human attribution is separate from technical outcome:
+- `MAINTAINER_REPORTED` identifies a result reported by a maintainer but not captured by Guardian.
+- `INFERRED` identifies a conclusion not directly established by a check.
+- `UNVERIFIED` identifies a claim without sufficient evidence.
+
+A report may state an overall pass only when every required gate is `VERIFIED_PASS` for the exact candidate commit and the required input set is complete. Optional checks remain visible as optional; they must not be silently omitted. A later commit invalidates evidence bound to an earlier candidate unless the check is explicitly proven independent of changed inputs.
+
+### 6.3 Integrity and provenance
+
+Evidence should be append-only at the logical record level. Corrections create superseding records with links to the prior record; they do not silently rewrite history. The implementation must define canonical serialization before hashing, digest algorithm/version, access control, retention, and export format. A digest proves byte identity, not truth or correctness of the underlying claim.
+
+## 7. Threat model
+
+### 7.1 Assets
+
+- repository source, history, branches, and PR metadata;
+- maintainer work and untracked local evidence;
+- trusted Guardian invariants and host trust configuration;
+- capability grants, GitHub credentials, signing keys, and any future secrets;
+- checkpoint snapshots and verification artifacts;
+- evidence history and audit records;
+- integrity and availability of the protected base branch and release process.
+
+### 7.2 Adversaries and trust assumptions
+
+Assume hostile or malformed content may be supplied through PR diffs, repository files, commit messages, issue/PR comments, dependency metadata, build output, generated files, and model responses. Also consider compromised or over-permissioned plugins, stale credentials, accidental maintainer misconfiguration, provider outages, and concurrent changes to remote state.
+
+The initial threat model does not claim protection against a fully compromised host kernel, privileged host administrator, or compromise of the trusted capability coordinator itself. These remain high-impact trust-base risks requiring host hardening and operational controls.
+
+### 7.3 Threats and required controls
+
+| Threat | Example | Required control | Residual concern |
+|---|---|---|---|
+| Prompt injection | PR text tells agent to reveal credentials or ignore policy | Treat content as data; tool calls independently authorized by host; no secrets in model context | Models may still produce unsafe suggestions |
+| Confused deputy | Untrusted PR asks an agent with broad credentials to write elsewhere | Repository/branch/operation binding; exact scope checks at each side effect | Adapter/coordinator defects |
+| Capability forgery | Model fabricates a grant or alters serialized scope | Host-issued authenticated grants; opaque handles; reject unknown fields/operations | Signing-key or coordinator compromise |
+| Replay/stale grant | Old grant reused after task/branch changes | Expiry, task binding, revocation epoch, commit/branch binding, single-use operation nonce where needed | Distributed revocation delay |
+| Path traversal/symlink race | Edit escapes workspace or overwrites protected path | Descriptor-relative safe path handling; no-follow traversal; deny-by-default path policy | Platform-specific filesystem semantics |
+| Dirty-worktree destruction | Agent resets or cleans user files | Complete checkpoint; isolate workspace; prohibit implicit destructive commands | Checkpoint storage failure |
+| Malicious build/test code | Build script steals tokens or attacks host | Future disposable sandbox; no secrets; network disabled; resource limits | Kernel/runtime escape risk |
+| Credential exfiltration | Token appears in prompt, logs, process args, or build env | Host-held credentials; short-lived scoped tokens; secret-free sandbox; output redaction | Side channels and provider boundary |
+| Supply-chain compromise | Malicious dependency or tool update | Pin/verify toolchain and dependencies; provenance; review lockfile and source changes | Upstream compromise |
+| Resource exhaustion | Infinite loop, fork bomb, huge output, repeated retries | Hard host-enforced CPU/memory/process/disk/time/output/iteration budgets | Host-level DoS outside isolation |
+| Incomplete input | Missing patch page treated as clean review | Completeness states; fail-closed required gates; no pass on not-evaluated checks | Undetected upstream API defects |
+| Concurrent remote mutation | Branch moves between review and push | Compare expected head/base; conditional updates; read-after-write reconciliation | Remote race windows |
+| Unauthorized base write | Agent pushes to main or modifies protection | No capability; protected-path and branch checks in host; separate credentials | GitHub misconfiguration |
+| Self-modification of trust | Agent changes global invariants to unblock a task | Invariants outside model-controlled policy; dedicated protected change process | Maintainer-approved bad change |
+| Evidence tampering | Agent edits a failed result into a pass | Append-only records; provenance and digests; independent host capture | Compromised evidence store |
+| Model/provider compromise | Provider returns malicious code or false review | Treat output as untrusted; deterministic validation; provider isolation; no direct authority | Model errors and data-handling risk |
+| Denial of service | Provider/API outage or rate limit | Bounded retries, backoff, local deterministic fallback where possible, explicit blocked status | Availability depends on external systems |
+
+### 7.4 Security invariants
+
+The following must be enforced outside the model:
+
+1. Untrusted content cannot grant or broaden capabilities.
+2. No side effect occurs without fresh host authorization.
+3. Repository identity, branch, commit, operation, and path scope are checked before writes.
+4. No secrets are passed to untrusted repository code.
+5. Current read-only mode never executes PR-controlled code.
+6. Missing/invalid trusted policy blocks policy-dependent operations.
+7. Incomplete required evidence cannot yield an overall pass.
+8. The agent cannot approve its own work, change its own grant, or modify global invariants through ordinary capabilities.
+9. Protected base branches, rulesets, releases, and production systems are outside initial capabilities.
+10. Kill-switch and revocation state are checked before new side effects.
+11. Budgets are enforced by the host, not by model instruction.
+12. Ambiguous remote outcomes are reconciled before retry.
+
+## 8. Data handling and auditability
+
+Before implementation, define for each data class: purpose, sensitivity, source, allowed readers, encryption requirement, retention period, deletion procedure, and whether it may be sent to an external model provider.
+
+Minimum classes:
+- public repository data;
+- maintainer-provided task instructions;
+- private repository content;
+- checkpoint snapshots;
+- verification output and artifacts;
+- credentials/secrets;
+- capability metadata;
+- audit/evidence records.
+
+Credentials must never be stored in evidence records. Private source and checkpoint contents must not be sent to a model provider unless the repository owner has explicitly configured and authorized that provider/data flow. Minimize retained output and provide a documented retention/deletion policy.
+
+These controls may support future SOC 2 evidence, but they do not establish compliance or certification. Independent attestation and organizational controls remain separate requirements.
+
+## 9. Phase A acceptance criteria
+
+Phase A is complete only when all of the following have been reviewed and accepted:
+
+### Capability contract
+- [ ] Grant fields, issuer, subject, repository identity, branch, commit, operation, path, budgets, expiry, and revocation are unambiguous.
+- [ ] Unknown operations/fields and wildcard privilege expansion fail closed.
+- [ ] Every side effect requires fresh host authorization.
+- [ ] No agent/model-controlled grant issuance or privilege escalation is possible.
+- [ ] Remote ambiguous outcomes have explicit reconciliation semantics.
+
+### Lifecycle contract
+- [ ] All states, transitions, terminal states, and invalid transitions are specified.
+- [ ] Repairs invalidate affected verification evidence and require re-review.
+- [ ] Iteration/resource bounds and stop conditions are explicit.
+- [ ] Cancellation and revocation semantics distinguish requested from observed completion.
+
+### Checkpoint contract
+- [ ] Dirty, untracked, stashed, and concurrent user work is preserved.
+- [ ] No implicit cleanup/reset/stash-pop/overwrite behavior is allowed.
+- [ ] Snapshot integrity and scoped recovery are specified.
+- [ ] Sensitive checkpoint data has access, retention, and deletion controls.
+
+### Evidence contract
+- [ ] Status vocabulary distinguishes pass, fail, not evaluated, incomplete, timeout, cancellation, and unknown.
+- [ ] Evidence is bound to exact repository, policy, base, candidate, tool, and task identities.
+- [ ] Overall pass requires all mandatory checks to be verified on the exact candidate.
+- [ ] Corrections are append-only/superseding, not silent rewrites.
+- [ ] Secrets and unnecessary personal data are excluded.
+
+### Threat model
+- [ ] Prompt injection, confused deputy, forged/replayed capability, path escape, dirty-worktree loss, malicious execution, credential exposure, supply chain, resource exhaustion, incomplete input, remote races, unauthorized writes, self-modification, evidence tampering, provider compromise, and denial of service are addressed.
+- [ ] Trust-base assumptions and residual risks are explicit.
+- [ ] A separate sandbox design is required before any PR code execution.
+
+### Governance
+- [ ] One-maintainer operation remains supported.
+- [ ] Automated technical review is not represented as human approval.
+- [ ] No autonomous merge/release authority is included.
+- [ ] No GitHub settings or credentials are changed by Phase A.
+
+## 10. Open design questions for implementation planning
+
+These questions must be resolved before implementation where they affect the selected design:
+
+1. **Capability persistence:** opaque host-side grant handles versus authenticated short-lived tokens. Prefer host-side handles for the first implementation unless a distributed boundary requires tokens.
+2. **Workspace isolation:** separate worktree, disposable clone, or sandbox-mounted snapshot. Prefer disposable isolated worktree/clone for source editing, but do not treat it as an execution sandbox.
+3. **Evidence storage:** local append-only store versus repository-external service. Start with a local interface and content-addressed records; choose durable storage only after retention and access requirements are defined.
+4. **Cross-platform support:** define a platform support matrix before claiming equivalent filesystem and process isolation.
+5. **Model data boundary:** define provider-specific retention/training/data residency controls before private-repository context is sent externally.
+
+These are design decisions, not permission to implement broader authority. Resolve them with threat-model evidence and minimal prototypes where useful.
+
+## 11. Decision and next gate
+
+Phase A defines the contracts that later phases must implement. It does not authorize those later capabilities.
+
+**Next gate:** review these contracts against the parent mandate and the current Guardian architecture. Resolve the open design questions, then produce a separately reviewed implementation plan with adversarial tests. Until that gate passes, Guardian remains in its existing bounded read-only mode.
+
+No code execution, repository write capability, GitHub permission change, policy mutation, merge, or release authority is added by this document.
