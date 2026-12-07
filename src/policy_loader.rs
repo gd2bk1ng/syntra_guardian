@@ -157,7 +157,10 @@ where
         return Err("trusted policy byte limit is outside the compiled-in bound".to_owned());
     }
 
-    let base_url = format!("https://api.github.com/repos/{}/git", repository_identity.full_name());
+    let base_url = format!(
+        "https://api.github.com/repos/{}/git",
+        repository_identity.full_name()
+    );
     let commit_url = format!("{base_url}/commits/{base_sha}");
     let commit: CommitObject = decode_response(fetch_json(&commit_url)?)?;
     if commit.sha != base_sha || !valid_object_id_for_length(&commit.tree.sha, base_sha.len()) {
@@ -555,13 +558,12 @@ max_policy_bytes = 65536
             .is_err()
         );
 
-        let identity =
-            VerifiedRepositoryIdentity::from_pull_request_metadata(
-                123456789,
-                "example/project",
-                &trusted,
-            )
-            .unwrap();
+        let identity = VerifiedRepositoryIdentity::from_pull_request_metadata(
+            123456789,
+            "example/project",
+            &trusted,
+        )
+        .unwrap();
         assert_eq!(identity.repository_id(), 123456789);
         assert_eq!(identity.full_name(), "example/project");
     }
