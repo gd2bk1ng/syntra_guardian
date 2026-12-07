@@ -22,31 +22,79 @@ These domains must remain separate:
 
 Do not call target-repository policy the source of Guardian's global security policy. Do not allow a PR's proposed head revision to supply policy for its own evaluation.
 
-## 3. Trust establishment requirements
+## 3. Approved trust anchor — host-controlled local allowlist
 
-A PR's `base.sha` is the correct immutable revision selector, but its presence or valid hexadecimal shape alone does not prove that the base is trusted.
+**Decision: use an explicit host-controlled local allowlist for the first implementation. Defer GitHub ruleset/branch-protection verification to a separate enhancement.**
+
+The allowlist is an operator's trust decision, not evidence that GitHub branch protection is enabled. Guardian must never describe an allowlisted ref as protected or ruleset-verified unless a later, separately implemented verification mechanism obtains authoritative evidence.
+
+The trust configuration must be stored outside the target checkout and must not be read from PR-controlled files, environment data supplied by the PR, or the PR head. The operator selects the configuration file when launching Guardian; its location and contents are host-side inputs. The implementation must reject a missing, unreadable, non-regular, or symlinked configuration file, and must validate its ownership/permissions according to the deployment model before trusting it. The exact CLI flag and platform-specific ownership policy are implementation details to settle before coding; they must not silently fall back to a repository-local configuration.
+
+### 3.1 Proposed version-1 allowlist shape
+
+Use strict TOML for the host configuration. This is a proposal for G2-P0 review, not an existing implementation:
+
+```toml
+version = 1
+
+[[trusted_repositories]]
+repository_id = 123456789
+allowed_base_refs = ["refs/heads/main"]
+policy_path = ".guardian/policy.toml"
+max_policy_bytes = 65536
+```
+
+Contract:
+
+- `repository_id` is the immutable numeric GitHub repository ID, not an owner/name string or URL.
+- `allowed_base_refs` is a non-empty list of exact fully qualified refs. No wildcard, prefix, regex, branch-name-only, or implicit default-branch matching.
+- A repository/ref pair is trusted only when both the numeric repository ID and exact base ref match one entry.
+- Duplicate repository entries, duplicate refs, unknown fields, duplicate TOML keys, unsupported versions, empty values, invalid refs, and conflicting entries are rejected.
+- The policy path is a host-configured, repository-relative path. It must be normalized, non-empty, and contain no absolute path, traversal component, empty component, or ambiguous encoding. It is never taken from PR metadata or the policy document.
+- `max_policy_bytes` is bounded by a compiled-in hard ceiling; configuration may lower the limit but cannot raise it. Proposed initial default: 65,536 bytes (64 KiB).
+- An absent allowlist entry means untrusted. There is no implicit trust for public repositories, the default branch, forks, or same-owner repositories.
+
+The example repository ID is illustrative and must not be copied into production configuration.
+
+### 3.2 Proposed target policy location and schema boundary
+
+Propose `.guardian/policy.toml` as the initial conventional path. The operator-controlled allowlist entry remains authoritative for the path; the convention is only a suggested value and does not permit Guardian to search alternate paths.
+
+The target policy should use strict, versioned TOML with a required top-level schema version. G2-P0 must define the actual supported rule fields and their semantics before implementation. Do not invent or silently accept policy directives outside that reviewed rule surface. The parser must reject unknown fields, duplicate keys, unsupported versions, invalid values, unbounded collections/strings, and executable or dynamically interpreted content.
+
+Initial policy limits:
+- Maximum exact source size: 64 KiB by default, with a lower operator-configured value allowed and a compiled-in hard ceiling.
+- Bounded rule count and string lengths, to be specified alongside the rule schema.
+- No includes, imports, remote references, macros, scripts, or policy-defined code.
+- Deterministic parsing and deterministic rule ordering.
+- SHA-256 over the exact bounded bytes that are parsed and evaluated.
+
+The rule schema and semantics remain a G2-P0 design item; a path and parser format alone do not authorize policy evaluation behavior.
+
+## 4. Trust establishment and exact-revision retrieval
+
+A PR's `base.sha` is the immutable revision selector, but its presence or valid hexadecimal shape alone does not prove that the base is trusted.
 
 Before policy is used, the host adapter must establish all of the following:
 
-- The canonical repository identity being reviewed matches the repository identity returned by GitHub for the PR.
+- The canonical repository numeric ID returned by GitHub matches an allowlist entry.
+- The PR base ref is an exact allowed fully qualified ref for that repository.
 - The base commit identifier is well-formed and is the exact base SHA returned by the PR metadata response.
-- The base ref is within an explicit host-controlled trust configuration. Do not infer trust solely from a branch name supplied by the PR response.
 - The policy bytes are fetched from that exact immutable base commit, never from the PR head, a moving default branch, a tag that can move, or an unqualified contents URL.
 - The fetched Git object is a regular file at the exact configured repository path. Reject symlinks, submodules, unexpected object types, path ambiguity, and any mismatch between the selected tree entry and fetched blob.
 - The policy content hash is computed over the exact bounded bytes that are parsed and evaluated.
-- Every required lookup, validation, and parsing step succeeds. Otherwise policy loading fails closed and no successful/complete review is emitted.
+- Every required lookup, validation, and parsing step succeeds. Otherwise policy loading fails closed and no successful/complete policy-backed review is emitted.
 
-**Important trust-anchor question:** GitHub PR metadata does not prove that a base branch is protected. Do not claim branch protection has been verified unless Guardian has obtained and validated authoritative ruleset/branch-protection evidence with sufficient permissions. The initial design must specify whether the host trust anchor is an explicit local allowlist of repository IDs and base refs, or an independently verified GitHub ruleset. Do not silently substitute one for the other. If neither is available, trusted policy is unavailable and evaluation must fail closed.
+The allowlist establishes operator-configured trust in a repository/ref pair only. GitHub PR metadata does not prove branch protection. Do not claim branch protection has been verified unless Guardian later obtains and validates authoritative ruleset/branch-protection evidence with sufficient permissions.
 
-## 4. Retrieval and parsing constraints
+## 5. Retrieval and parsing constraints
 
 The implementation design must specify:
 
-- An explicit, versioned policy path. Its default and any override mechanism must be host-controlled, not PR-controlled.
 - Exact-commit retrieval using GitHub Git objects/tree data or an equivalently strong method that proves the file is a regular blob at the selected commit.
 - Redirects disabled; existing request timeouts and response-size limits retained or tightened.
-- A small fixed maximum policy byte size, checked before parsing.
-- A strict, versioned data format with unknown fields rejected, bounded collections/strings, and no executable expressions or dynamic code.
+- A small fixed maximum policy byte size, checked before parsing and enforced by both the host configuration's lower limit and a compiled-in ceiling.
+- Strict versioned TOML for both host trust configuration and target policy, with unknown fields rejected, bounded collections/strings, and no executable expressions or dynamic code.
 - Duplicate-key behavior that cannot silently select a different policy value.
 - Deterministic parsing and canonical rule ordering where relevant.
 - SHA-256 content digest over the exact source bytes. Reuse an existing vetted digest primitive if appropriate; avoid adding a dependency without need.
@@ -54,56 +102,58 @@ The implementation design must specify:
 
 Do not fetch or interpret policy from changed-file patches. Do not follow repository-provided URLs or references while resolving policy.
 
-## 5. Failure behavior
+## 6. Failure behavior
 
 The following conditions must block policy-backed evaluation rather than fall back silently:
 
-- Missing policy file when policy is required.
-- Untrusted or unconfigured repository/base ref.
-- Missing, malformed, or inconsistent PR base metadata.
+- Missing, unreadable, malformed, insecurely permissioned, or symlinked host trust configuration.
+- Untrusted or unconfigured repository/base-ref pair.
+- Missing, malformed, or inconsistent PR repository/base metadata.
 - Commit, tree, or blob lookup failure.
 - Policy file absent, oversized, non-regular, symlinked, submodule-backed, or ambiguous.
-- Blob identity or content hash mismatch.
+- Blob identity or content-hash mismatch.
 - Invalid encoding, duplicate keys, unsupported schema version, unknown fields, or invalid rule values.
 - Timeout, rate limit, permission denial, malformed GitHub response, redirect, or incomplete response.
 - Any uncertainty about which revision or bytes were evaluated.
 
-A failure report may describe the reason without disclosing credentials or remote response bodies. It must not present a clean review or mark policy-dependent checks as passed.
+A failure report may describe the reason without disclosing credentials or remote response bodies. It must not present a clean review or mark policy-dependent checks as passed. Guardian's compiled-in invariants remain active regardless of target policy availability; that does not authorize silently substituting compiled-in rules for a required target policy.
 
-## 6. Report and compatibility requirements
+## 7. Report and compatibility requirements
 
 - Preserve schema-v1 output semantics until an explicit CLI schema migration is separately designed and approved.
 - Do not retrofit v2 provenance into a payload still labelled v1.
-- For any report format that records policy provenance, include enough information to reproduce the source: repository identity, base ref, immutable commit SHA, configured policy path, Git blob identity, content hash, schema version, and verification state.
-- Distinguish policy-source verification from branch-protection verification. One must not imply the other.
+- For any report format that records policy provenance, include enough information to reproduce the source: repository numeric ID, base ref, immutable commit SHA, configured policy path, Git blob identity, content hash, schema version, and verification state.
+- Distinguish operator allowlist verification, exact policy-source verification, and GitHub branch-protection verification. These are separate claims; the first two do not imply the third.
 - Do not mark policy as verified merely because the SHA is syntactically valid or the file parsed successfully.
 - Update baseline fixtures only through an explicitly reviewed compatibility decision.
 
-## 7. Required adversarial tests
+## 8. Required adversarial tests
 
 At minimum, test:
 
 1. Policy fetched from the exact PR base SHA, not the head SHA or default branch.
 2. A PR that modifies its policy file at head cannot influence its own evaluation.
-3. Repository identity mismatch and unconfigured repository/base-ref rejection.
+3. Repository numeric ID mismatch, unconfigured repository, and unconfigured base-ref rejection.
 4. Base SHA/ref inconsistency and malformed identifiers.
-5. Missing policy and missing GitHub object responses.
-6. Tree entries for symlinks, submodules, directories, and ambiguous paths.
-7. Blob SHA mismatch and content-hash mismatch.
-8. Oversized, malformed, duplicate-key, unknown-field, and unsupported-version policy documents.
-9. HTTP redirects, 401/403, 404, 429, 5xx, timeout, malformed JSON, and oversized responses.
-10. No fallback to compiled-in rules presented as trusted repository policy after a required policy load fails.
-11. Guardian security invariants cannot be weakened by any target-repository policy value.
-12. Deterministic policy parsing, provenance, and report serialization.
+5. Missing, symlinked, non-regular, unreadable, or insecurely permissioned host configuration.
+6. Missing policy and missing GitHub object responses.
+7. Tree entries for symlinks, submodules, directories, and ambiguous paths.
+8. Blob SHA mismatch and content-hash mismatch.
+9. Oversized, malformed, duplicate-key, unknown-field, and unsupported-version policy documents.
+10. HTTP redirects, 401/403, 404, 429, 5xx, timeout, malformed JSON, and oversized responses.
+11. No fallback to compiled-in rules presented as trusted repository policy after a required policy load fails.
+12. Guardian security invariants cannot be weakened by any target-repository policy value.
+13. Deterministic policy parsing, provenance, and report serialization.
 
 Tests must use local deterministic fixtures/mock HTTP responses. Do not execute PR-controlled code or contact live GitHub as part of ordinary unit tests.
 
-## 8. Implementation slices and gates
+## 9. Implementation slices and gates
 
 **G2-P0 — Design and trust-anchor decision**
-- Resolve the host trust-anchor mechanism and policy path.
-- Define the policy schema, supported rule surface, limits, provenance contract, and fail-closed report behavior.
-- Review the GitHub retrieval strategy and threat model.
+- Approved: host-controlled local allowlist keyed by numeric repository ID and exact fully qualified base refs.
+- Define the host configuration invocation/permission contract.
+- Confirm the conventional policy path and complete strict rule schema, limits, provenance contract, and fail-closed report behavior.
+- Review the GitHub exact-object retrieval strategy and threat model.
 - No production code changes in this slice.
 
 **G2-P1 — Bounded exact-revision loader**
@@ -126,7 +176,7 @@ Tests must use local deterministic fixtures/mock HTTP responses. Do not execute 
 
 Each slice requires its own review and explicit maintainer approval before merge. A successful compile or passing mock test does not prove GitHub branch protection, production security, or live authenticated operation.
 
-## 9. Explicitly out of scope
+## 10. Explicitly out of scope
 
 - GitHub App private-key generation, installation, or live authentication smoke tests.
 - Changing repository permissions or branch-protection/ruleset configuration.
@@ -135,8 +185,8 @@ Each slice requires its own review and explicit maintainer approval before merge
 - Schema-v2 CLI migration unless separately scoped and approved.
 - Treating SyntraLang as a mandatory parser or runtime dependency.
 
-## 10. Current decision and next action
+## 11. Current decision and next action
 
-The approved engineering objective is trusted-base policy loading. This document records the initial design constraints; it does not resolve the host trust-anchor choice or authorize implementation.
+The host-controlled local allowlist is approved as Guardian's initial trust anchor. GitHub ruleset/branch-protection verification is deferred. This approval resolves the trust-anchor choice only; it does not authorize production implementation, PR readiness, or merge.
 
-**Next action:** complete G2-P0 by comparing the explicit local trust-anchor option with GitHub ruleset/branch-protection verification, then present the selected trust model, policy path/schema proposal, and exact failure semantics for maintainer review. Only after that design gate is accepted should G2-P1 implementation begin.
+**Next action:** finish the remaining G2-P0 decisions: confirm the host configuration invocation and permission contract, approve the proposed `.guardian/policy.toml` location, and define the exact initial target-policy rule schema and semantics. Then review the retrieval and report-failure contracts before proposing G2-P1. No source-code implementation begins until that design gate is explicitly accepted.
