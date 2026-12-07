@@ -87,7 +87,7 @@ where
     F: FnMut(&str) -> Result<Value, String>,
 {
     validate_repository_full_name(repository_full_name)?;
-    if !valid_object_id(base_sha) {
+    if !valid_object_id_for_length(base_sha, base_sha.len()) {
         return Err("pull request base commit identifier is malformed".to_owned());
     }
     if !trusted_repository.allows_base_ref(base_ref) {
