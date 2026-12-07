@@ -5,15 +5,12 @@
 
 use std::{
     env,
-    fs::{File, OpenOptions},
+    fs::File,
     io::Read,
     path::Path,
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
-
-#[cfg(not(unix))]
-use std::fs;
 
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::{Deserialize, Serialize};
@@ -140,68 +137,111 @@ fn config_from_values(
     }))
 }
 
-/// Open and validate the key through the opened file handle.
+/// Open and validate the key through descriptor-relative, no-follow traversal.
 ///
-/// On Unix, O_NOFOLLOW prevents the final path component from being replaced
-/// with a symlink between validation and opening. The metadata checks are
-/// performed on the opened descriptor, not on a prior path lookup.
+/// Parent directories are pinned one component at a time so pathname replacement
+/// cannot redirect the final open. The final descriptor is checked for ownership,
+/// regular-file type, restrictive permissions, and size before it is read.
+#[cfg(unix)]
 fn open_private_key_file(path: &Path) -> Result<File, String> {
-    #[cfg(unix)]
-    let file = {
-        use std::os::unix::fs::OpenOptionsExt;
-        OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
-            .open(path)
-            .map_err(|_| "could not safely open GitHub App private-key file".to_owned())?
+    use nix::{
+        fcntl::{OFlag, openat},
+        sys::stat::Mode,
     };
+    use std::os::unix::fs::MetadataExt;
 
-    // Non-Unix fallback: reject symlinks before opening and validate the
-    // opened handle afterward. This is not claimed to provide Unix O_NOFOLLOW
-    // race resistance on platforms without an equivalent safe std API.
-    #[cfg(not(unix))]
-    let file = {
-        let before = fs::symlink_metadata(path)
-            .map_err(|_| "could not inspect GitHub App private-key file".to_owned())?;
-        if !before.file_type().is_file() {
-            return Err("GitHub App private key must be a regular, non-symlink file".to_owned());
-        }
-        let opened = OpenOptions::new()
-            .read(true)
-            .open(path)
-            .map_err(|_| "could not open GitHub App private-key file".to_owned())?;
-        let after = opened
+    if !path.is_absolute() || path.file_name().is_none() {
+        return Err("GitHub App private-key path must be absolute".to_owned());
+    }
+
+    let effective_uid = nix::unistd::Uid::effective().as_raw();
+    let mut current = File::open("/")
+        .map_err(|_| "could not safely open GitHub App private-key root".to_owned())?;
+    validate_private_key_parent_metadata(
+        &current
             .metadata()
-            .map_err(|_| "could not inspect opened GitHub App private-key file".to_owned())?;
-        if !after.is_file() || before.len() != after.len() {
-            return Err("GitHub App private-key file changed while being opened".to_owned());
-        }
-        opened
-    };
+            .map_err(|_| "could not inspect GitHub App private-key root".to_owned())?,
+        effective_uid,
+    )?;
 
+    let parent = path
+        .parent()
+        .ok_or_else(|| "GitHub App private-key path has no parent directory".to_owned())?;
+    for component in parent.components() {
+        let std::path::Component::Normal(name) = component else {
+            if matches!(component, std::path::Component::RootDir) {
+                continue;
+            }
+            return Err("GitHub App private-key path contains an invalid component".to_owned());
+        };
+        let descriptor = openat(
+            &current,
+            name,
+            OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| "could not safely open a GitHub App private-key parent".to_owned())?;
+        let next = File::from(descriptor);
+        let metadata = next
+            .metadata()
+            .map_err(|_| "could not inspect an opened GitHub App private-key parent".to_owned())?;
+        validate_private_key_parent_metadata(&metadata, effective_uid)?;
+        current = next;
+    }
+
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| "GitHub App private-key path has no file name".to_owned())?;
+    let descriptor = openat(
+        &current,
+        file_name,
+        OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC | OFlag::O_NONBLOCK,
+        Mode::empty(),
+    )
+    .map_err(|_| "could not safely open GitHub App private-key file".to_owned())?;
+    let file = File::from(descriptor);
     let metadata = file
         .metadata()
         .map_err(|_| "could not inspect opened GitHub App private-key file".to_owned())?;
-    if !metadata.is_file() {
-        return Err("GitHub App private key must be a regular file".to_owned());
+    if !metadata.is_file() || metadata.uid() != effective_uid {
+        return Err(
+            "GitHub App private key must be a regular file owned by the effective user".to_owned(),
+        );
     }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if metadata.permissions().mode() & 0o077 != 0 {
-            return Err(
-                "GitHub App private-key file permissions are too broad; run chmod 600 on it"
-                    .to_owned(),
-            );
-        }
+    if metadata.mode() & 0o077 != 0 {
+        return Err(
+            "GitHub App private-key file permissions are too broad; run chmod 600 on it".to_owned(),
+        );
     }
-
     if metadata.len() == 0 || metadata.len() > MAX_PRIVATE_KEY_BYTES {
         return Err("GitHub App private-key file has an invalid size".to_owned());
     }
-
     Ok(file)
+}
+
+#[cfg(unix)]
+fn validate_private_key_parent_metadata(
+    metadata: &std::fs::Metadata,
+    effective_uid: u32,
+) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+
+    if !metadata.is_dir() {
+        return Err("GitHub App private-key parent components must be real directories".to_owned());
+    }
+    if metadata.uid() != 0 && metadata.uid() != effective_uid {
+        return Err("GitHub App private-key parent has an untrusted owner".to_owned());
+    }
+    let mode = metadata.mode();
+    if mode & 0o022 != 0 && !(metadata.uid() == 0 && mode & 0o1000 != 0) {
+        return Err("GitHub App private-key parent is writable by other users".to_owned());
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn open_private_key_file(_path: &Path) -> Result<File, String> {
+    Err("GitHub App authentication is unsupported on this platform until secure handle-relative key loading is available".to_owned())
 }
 
 fn read_private_key(path: &Path) -> Result<Zeroizing<Vec<u8>>, String> {
@@ -232,19 +272,38 @@ fn validate_token_permissions(
     permissions: &std::collections::BTreeMap<String, String>,
 ) -> Result<(), String> {
     for (permission, access) in permissions {
-        if !matches!(permission.as_str(), "metadata" | "pull_requests") || access != "read" {
+        if !matches!(
+            permission.as_str(),
+            "metadata" | "contents" | "pull_requests"
+        ) || access != "read"
+        {
             return Err(
-                "GitHub installation token contains permissions outside the pull-request-only read allowlist"
+                "GitHub installation token contains permissions outside the required read-only allowlist"
                     .to_owned(),
             );
         }
     }
 
-    if permissions.get("pull_requests").map(String::as_str) != Some("read") {
-        return Err("GitHub installation token is missing pull_requests: read".to_owned());
+    for required in ["metadata", "contents", "pull_requests"] {
+        if permissions.get(required).map(String::as_str) != Some("read") {
+            return Err(format!(
+                "GitHub installation token is missing {required}: read"
+            ));
+        }
     }
 
     Ok(())
+}
+
+fn installation_token_request_body(repository: &str) -> String {
+    serde_json::json!({
+        "repositories": [repository],
+        "permissions": {
+            "contents": "read",
+            "pull_requests": "read"
+        }
+    })
+    .to_string()
 }
 
 fn request_installation_token(
@@ -256,19 +315,12 @@ fn request_installation_token(
         "https://api.github.com/app/installations/{}/access_tokens",
         config.installation_id
     );
-    let body = serde_json::json!({
-        "repositories": [repository],
-        "permissions": {
-            "pull_requests": "read"
-        }
-    })
-    .to_string();
+    let body = installation_token_request_body(repository);
 
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(std::time::Duration::from_secs(10))
-        .timeout_read(std::time::Duration::from_secs(20))
-        .timeout_write(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(30))
         .build();
     let authorization = Zeroizing::new(format!("Bearer {jwt}"));
     let response = agent
@@ -325,19 +377,24 @@ fn parse_installation_token_response(
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_PRIVATE_KEY_BYTES, config_from_values, parse_installation_token_response,
+        config_from_values, installation_token_request_body, parse_installation_token_response,
         read_private_key, validate_token_expiry, validate_token_permissions,
     };
+    #[cfg(unix)]
+    use super::{MAX_PRIVATE_KEY_BYTES, open_private_key_file};
+    #[cfg(unix)]
     use std::{
         fs::{self, OpenOptions},
-        io::Write,
+        io::{Read, Write},
         path::{Path, PathBuf},
         sync::atomic::{AtomicU64, Ordering},
     };
     use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+    #[cfg(unix)]
     static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
+    #[cfg(unix)]
     fn temporary_path(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
             "syntra-guardian-{label}-{}-{}",
@@ -346,6 +403,7 @@ mod tests {
         ))
     }
 
+    #[cfg(unix)]
     fn write_private_key_fixture(path: &Path, bytes: &[u8], mode: u32) {
         let mut file = OpenOptions::new()
             .write(true)
@@ -408,6 +466,7 @@ mod tests {
         assert_eq!(config.private_key_path.to_string_lossy(), "/secure/key.pem");
     }
 
+    #[cfg(unix)]
     #[test]
     fn private_key_reader_accepts_a_restricted_regular_file() {
         let path = temporary_path("private-key");
@@ -415,6 +474,84 @@ mod tests {
         let contents = read_private_key(&path).unwrap();
         assert_eq!(contents.as_slice(), b"test-key-material");
         fs::remove_file(path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_key_reader_rejects_symlinked_parent_component() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let real_parent = temporary_path("key-real-parent");
+        let linked_parent = temporary_path("key-linked-parent");
+        fs::create_dir(&real_parent).unwrap();
+        fs::set_permissions(&real_parent, fs::Permissions::from_mode(0o700)).unwrap();
+        let target = real_parent.join("private-key.pem");
+        write_private_key_fixture(&target, b"test-key-material", 0o600);
+        symlink(&real_parent, &linked_parent).unwrap();
+
+        assert!(read_private_key(&linked_parent.join("private-key.pem")).is_err());
+
+        fs::remove_file(target).unwrap();
+        fs::remove_file(linked_parent).unwrap();
+        fs::remove_dir(real_parent).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_key_reader_rejects_group_or_world_writable_parent() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let parent = temporary_path("key-writable-parent");
+        fs::create_dir(&parent).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o777)).unwrap();
+        let path = parent.join("private-key.pem");
+        write_private_key_fixture(&path, b"test-key-material", 0o600);
+
+        assert!(read_private_key(&path).is_err());
+
+        fs::remove_file(path).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir(parent).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opened_private_key_remains_pinned_after_parent_rename_and_symlink_replacement() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let parent = temporary_path("key-pinned-parent");
+        let moved_parent = temporary_path("key-pinned-parent-moved");
+        let attacker_parent = temporary_path("key-replacement-parent");
+        fs::create_dir(&parent).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::create_dir(&attacker_parent).unwrap();
+        fs::set_permissions(&attacker_parent, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let key_path = parent.join("private-key.pem");
+        let attacker_path = attacker_parent.join("private-key.pem");
+        write_private_key_fixture(&key_path, b"original-private-key", 0o600);
+        write_private_key_fixture(&attacker_path, b"attacker-private-key", 0o600);
+
+        let mut opened = open_private_key_file(&key_path).unwrap();
+        fs::rename(&parent, &moved_parent).unwrap();
+        symlink(&attacker_parent, &parent).unwrap();
+
+        let mut bytes = Vec::new();
+        opened.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"original-private-key");
+
+        fs::remove_file(&parent).unwrap();
+        fs::remove_file(moved_parent.join("private-key.pem")).unwrap();
+        fs::remove_dir(moved_parent).unwrap();
+        fs::remove_file(attacker_path).unwrap();
+        fs::remove_dir(attacker_parent).unwrap();
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn private_key_reader_fails_closed_on_non_unix_platforms() {
+        let error = read_private_key(std::path::Path::new("unused-key-path")).unwrap_err();
+        assert!(error.contains("unsupported on this platform"));
     }
 
     #[cfg(unix)]
@@ -440,6 +577,7 @@ mod tests {
         fs::remove_file(path).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn private_key_reader_rejects_empty_and_oversized_files() {
         let empty = temporary_path("empty-key");
@@ -460,10 +598,21 @@ mod tests {
             "expires_at": "2030-01-01T00:01:00Z",
             "permissions": {
                 "metadata": "read",
+                "contents": "read",
                 "pull_requests": "read"
             }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn installation_token_request_is_scoped_to_read_only_repository_permissions() {
+        let body: serde_json::Value =
+            serde_json::from_str(&installation_token_request_body("example/project")).unwrap();
+        assert_eq!(body["repositories"], serde_json::json!(["example/project"]));
+        assert_eq!(body["permissions"]["contents"], "read");
+        assert_eq!(body["permissions"]["pull_requests"], "read");
+        assert_eq!(body["permissions"].as_object().unwrap().len(), 2);
     }
 
     #[test]
@@ -496,6 +645,7 @@ mod tests {
     fn token_permissions_accept_only_required_read_access() {
         let permissions = std::collections::BTreeMap::from([
             ("metadata".to_owned(), "read".to_owned()),
+            ("contents".to_owned(), "read".to_owned()),
             ("pull_requests".to_owned(), "read".to_owned()),
         ]);
         assert!(validate_token_permissions(&permissions).is_ok());
@@ -506,13 +656,14 @@ mod tests {
         let permissions =
             std::collections::BTreeMap::from([("pull_requests".to_owned(), "write".to_owned())]);
         let error = validate_token_permissions(&permissions).unwrap_err();
-        assert!(error.contains("pull-request-only read allowlist"));
+        assert!(error.contains("required read-only allowlist"));
     }
 
     #[test]
     fn token_permissions_reject_unknown_permissions() {
         let permissions = std::collections::BTreeMap::from([
             ("metadata".to_owned(), "read".to_owned()),
+            ("contents".to_owned(), "read".to_owned()),
             ("pull_requests".to_owned(), "read".to_owned()),
             ("administration".to_owned(), "read".to_owned()),
         ]);
@@ -520,21 +671,43 @@ mod tests {
     }
 
     #[test]
-    fn token_permissions_require_pull_requests_read() {
-        let permissions =
-            std::collections::BTreeMap::from([("metadata".to_owned(), "read".to_owned())]);
-        let error = validate_token_permissions(&permissions).unwrap_err();
-        assert!(error.contains("pull_requests: read"));
-    }
-
-    #[test]
-    fn token_permissions_reject_contents_even_when_read_only() {
+    fn token_permissions_require_metadata_read() {
         let permissions = std::collections::BTreeMap::from([
             ("contents".to_owned(), "read".to_owned()),
             ("pull_requests".to_owned(), "read".to_owned()),
         ]);
         let error = validate_token_permissions(&permissions).unwrap_err();
-        assert!(error.contains("pull-request-only read allowlist"));
+        assert!(error.contains("metadata: read"));
+    }
+
+    #[test]
+    fn token_permissions_require_pull_requests_read() {
+        let permissions = std::collections::BTreeMap::from([
+            ("metadata".to_owned(), "read".to_owned()),
+            ("contents".to_owned(), "read".to_owned()),
+        ]);
+        let error = validate_token_permissions(&permissions).unwrap_err();
+        assert!(error.contains("pull_requests: read"));
+    }
+
+    #[test]
+    fn token_permissions_require_contents_read() {
+        let permissions = std::collections::BTreeMap::from([
+            ("metadata".to_owned(), "read".to_owned()),
+            ("pull_requests".to_owned(), "read".to_owned()),
+        ]);
+        let error = validate_token_permissions(&permissions).unwrap_err();
+        assert!(error.contains("contents: read"));
+    }
+
+    #[test]
+    fn token_permissions_reject_contents_write() {
+        let permissions = std::collections::BTreeMap::from([
+            ("metadata".to_owned(), "read".to_owned()),
+            ("contents".to_owned(), "write".to_owned()),
+            ("pull_requests".to_owned(), "read".to_owned()),
+        ]);
+        assert!(validate_token_permissions(&permissions).is_err());
     }
 
     #[test]
