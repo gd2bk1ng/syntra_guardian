@@ -147,3 +147,25 @@ Not yet established:
 
 G3.3 should remain open until the maintainer and implementation review decide whether the remaining gaps require a narrowly scoped follow-up or are explicitly deferred with a reduced claim. Do not silently mark the evaluation gate complete.
 
+
+
+## Maintainer closure decision — 2026-12-06
+
+**G3.3 status: CLOSED — bounded evaluation characterization, with explicit deferred gaps.**
+
+The maintainer approved closing G3.3 on the basis of the evidence and reduced claims recorded above. This decision closes the bounded characterization milestone; it does **not** declare production-quality evaluation complete and does not convert untested behavior into verified behavior.
+
+The following gaps are explicitly deferred and remain unverified:
+
+1. **Independent real-world labels and quality metrics:** No representative, independently labeled PR corpus or reviewer judgments are available. Do not claim production precision, recall, false-positive/false-negative rates, reviewer impact, or security effectiveness.
+2. **Semantic Rust/API analysis:** Public API detection remains a lexical heuristic. Semantic compatibility analysis and detector-quality claims are out of scope for this milestone.
+3. **Live GitHub collector edge cases:** Local mock-server tests establish only the tested HTTP-adapter/collector composition. Live GitHub pagination-limit behavior, live page-fetch failures, and all malformed/incomplete API response shapes remain unverified.
+4. **Transport and recovery:** Connection failures, timeout behavior, GitHub rate-limit reset/retry guidance, and recovery/retry behavior remain unverified.
+5. **Broader operational behavior:** Concurrency, long-running operation, full-application resource use, and private-repository/App-authenticated operation remain unverified.
+6. **Platform coverage:** Debian 13 Trixie and other compatibility targets remain unverified; the recorded resource measurements characterize one Linux Mint 22.3 device only.
+
+The accepted claims are limited to the synthetic regression corpus, the eight recorded public-PR CLI observations and their stated authentication limitations, deterministic collector/HTTP tests, and the six synthetic resource profiles repeated across three independent processes on one device. These are behavior-characterization evidence, not production quality or universal compatibility guarantees.
+
+No additional implementation or benchmark reruns are required to close this bounded milestone. Any future work on deferred gaps must be separately scoped, evidence-driven, and approved. G3.4 documentation/review/release work remains a separate gate.
+
+This decision supersedes earlier statements in this document that G3.3 must remain open pending these same gaps. The gaps are now **DEFERRED**, not resolved.
