@@ -13,6 +13,39 @@ use crate::policy::{MAX_POLICY_BYTES, TrustedRepository};
 
 const MAX_ENCODED_BLOB_OVERHEAD: usize = 4096;
 
+/// Git object format reported by GitHub's repository hash-algorithm endpoint.
+/// Object-ID length is validated against this explicit value, never used to
+/// infer the repository's hash algorithm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GitObjectFormat {
+    Sha1,
+    Sha256,
+}
+
+impl GitObjectFormat {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "sha1" => Ok(Self::Sha1),
+            "sha256" => Ok(Self::Sha256),
+            _ => Err("GitHub returned an unsupported repository hash algorithm".to_owned()),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sha1 => "sha1",
+            Self::Sha256 => "sha256",
+        }
+    }
+
+    fn object_id_length(self) -> usize {
+        match self {
+            Self::Sha1 => 40,
+            Self::Sha256 => 64,
+        }
+    }
+}
+
 /// Canonical repository identity bound to a trusted numeric GitHub repository ID.
 ///
 /// Construct this only from the canonical `repository.id` and `repository.full_name`
@@ -60,6 +93,7 @@ pub struct VerifiedPolicySource {
     commit_sha: String,
     policy_path: String,
     blob_sha: String,
+    git_object_format: GitObjectFormat,
     content_sha256: String,
     bytes: Vec<u8>,
 }
@@ -79,6 +113,9 @@ impl VerifiedPolicySource {
     }
     pub fn blob_sha(&self) -> &str {
         &self.blob_sha
+    }
+    pub fn git_object_format(&self) -> GitObjectFormat {
+        self.git_object_format
     }
     pub fn content_sha256(&self) -> &str {
         &self.content_sha256
@@ -134,6 +171,7 @@ pub fn load_from_github_base<F>(
     repository_identity: &VerifiedRepositoryIdentity,
     trusted_repository: &TrustedRepository,
     base_ref: &str,
+    object_format: GitObjectFormat,
     base_sha: &str,
     mut fetch_json: F,
 ) -> Result<VerifiedPolicySource, String>
@@ -146,7 +184,7 @@ where
         );
     }
     validate_repository_full_name(repository_identity.full_name())?;
-    if !valid_object_id_for_length(base_sha, base_sha.len()) {
+    if !valid_object_id(base_sha, object_format) {
         return Err("pull request base commit identifier is malformed".to_owned());
     }
     if !trusted_repository.allows_base_ref(base_ref) {
@@ -163,7 +201,7 @@ where
     );
     let commit_url = format!("{base_url}/commits/{base_sha}");
     let commit: CommitObject = decode_response(fetch_json(&commit_url)?)?;
-    if commit.sha != base_sha || !valid_object_id_for_length(&commit.tree.sha, base_sha.len()) {
+    if commit.sha != base_sha || !valid_object_id(&commit.tree.sha, object_format) {
         return Err("GitHub commit response does not match the requested base revision".to_owned());
     }
 
@@ -185,7 +223,7 @@ where
         if matching.next().is_some() {
             return Err("Git tree contains ambiguous duplicate policy path entries".to_owned());
         }
-        if !valid_object_id_for_length(&entry.sha, base_sha.len()) {
+        if !valid_object_id(&entry.sha, object_format) {
             return Err("Git tree contains a malformed policy object identifier".to_owned());
         }
 
@@ -240,7 +278,7 @@ where
             "decoded GitHub policy blob size does not match its trusted tree entry".to_owned(),
         );
     }
-    if !git_blob_object_id_matches(&bytes, &blob_sha) {
+    if !git_blob_object_id_matches(&bytes, &blob_sha, object_format) {
         return Err(
             "decoded GitHub policy content does not match its Git blob object ID".to_owned(),
         );
@@ -259,16 +297,23 @@ where
         commit_sha: base_sha.to_owned(),
         policy_path: trusted_repository.policy_path().to_owned(),
         blob_sha,
+        git_object_format: object_format,
         content_sha256,
         bytes,
     })
 }
 
-fn git_blob_object_id_matches(bytes: &[u8], expected_sha: &str) -> bool {
-    let algorithm = match expected_sha.len() {
-        40 => &SHA1_FOR_LEGACY_USE_ONLY,
-        64 => &SHA256,
-        _ => return false,
+fn git_blob_object_id_matches(
+    bytes: &[u8],
+    expected_sha: &str,
+    object_format: GitObjectFormat,
+) -> bool {
+    if !valid_object_id(expected_sha, object_format) {
+        return false;
+    }
+    let algorithm = match object_format {
+        GitObjectFormat::Sha1 => &SHA1_FOR_LEGACY_USE_ONLY,
+        GitObjectFormat::Sha256 => &SHA256,
     };
     let header = format!("blob {}\0", bytes.len());
     let mut context = Context::new(algorithm);
@@ -288,9 +333,8 @@ fn decode_response<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, Stri
         .map_err(|_| "GitHub returned a malformed Git object response".to_owned())
 }
 
-fn valid_object_id_for_length(value: &str, expected_length: usize) -> bool {
-    value.len() == expected_length
-        && matches!(value.len(), 40 | 64)
+fn valid_object_id(value: &str, object_format: GitObjectFormat) -> bool {
+    value.len() == object_format.object_id_length()
         && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
@@ -324,11 +368,10 @@ mod tests {
     const POLICY_TREE_SHA: &str = "cccccccccccccccccccccccccccccccccccccccc";
     const POLICY: &[u8] = b"version = 1\nreview_required_paths = []";
 
-    fn git_blob_object_id_for_test(bytes: &[u8], sha256: bool) -> String {
-        let algorithm = if sha256 {
-            &SHA256
-        } else {
-            &SHA1_FOR_LEGACY_USE_ONLY
+    fn git_blob_object_id_for_test(bytes: &[u8], object_format: GitObjectFormat) -> String {
+        let algorithm = match object_format {
+            GitObjectFormat::Sha1 => &SHA1_FOR_LEGACY_USE_ONLY,
+            GitObjectFormat::Sha256 => &SHA256,
         };
         let header = format!("blob {}\0", bytes.len());
         let mut context = Context::new(algorithm);
@@ -371,7 +414,7 @@ max_policy_bytes = 65536
     }
 
     fn valid_responses() -> VecDeque<(String, Value)> {
-        let blob_sha = git_blob_object_id_for_test(POLICY, false);
+        let blob_sha = git_blob_object_id_for_test(POLICY, GitObjectFormat::Sha1);
         VecDeque::from([
             (
                 format!("https://api.github.com/repos/example/project/git/commits/{BASE_SHA}"),
@@ -417,12 +460,21 @@ max_policy_bytes = 65536
     }
 
     fn load_with(responses: VecDeque<(String, Value)>) -> Result<VerifiedPolicySource, String> {
+        load_with_format(responses, GitObjectFormat::Sha1, BASE_SHA)
+    }
+
+    fn load_with_format(
+        responses: VecDeque<(String, Value)>,
+        object_format: GitObjectFormat,
+        base_sha: &str,
+    ) -> Result<VerifiedPolicySource, String> {
         let mut responses = responses;
         load_from_github_base(
             &repository_identity(),
             &trusted_repository(),
             "refs/heads/main",
-            BASE_SHA,
+            object_format,
+            base_sha,
             |url| {
                 let (expected, value) = responses
                     .pop_front()
@@ -442,12 +494,99 @@ max_policy_bytes = 65536
         assert_eq!(source.policy_path(), ".guardian/policy.toml");
         assert_eq!(
             source.blob_sha(),
-            git_blob_object_id_for_test(POLICY, false)
+            git_blob_object_id_for_test(POLICY, GitObjectFormat::Sha1)
         );
         assert_eq!(source.bytes(), POLICY);
         assert_eq!(
             source.content_sha256(),
             "bc98e04090eb70c47499164c3fa7cb897b329c430eb7b1b04a0dfd0e84bcbc2c"
+        );
+    }
+
+    fn valid_sha256_responses(base_sha: &str) -> VecDeque<(String, Value)> {
+        let root_tree_sha = "b".repeat(64);
+        let policy_tree_sha = "c".repeat(64);
+        let blob_sha = git_blob_object_id_for_test(POLICY, GitObjectFormat::Sha256);
+        VecDeque::from([
+            (
+                format!("https://api.github.com/repos/example/project/git/commits/{base_sha}"),
+                json!({"sha": base_sha, "tree": {"sha": root_tree_sha}}),
+            ),
+            (
+                format!("https://api.github.com/repos/example/project/git/trees/{root_tree_sha}"),
+                json!({
+                    "sha": root_tree_sha,
+                    "truncated": false,
+                    "tree": [{
+                        "path": ".guardian",
+                        "mode": "040000",
+                        "type": "tree",
+                        "sha": policy_tree_sha
+                    }]
+                }),
+            ),
+            (
+                format!("https://api.github.com/repos/example/project/git/trees/{policy_tree_sha}"),
+                json!({
+                    "sha": policy_tree_sha,
+                    "truncated": false,
+                    "tree": [{
+                        "path": "policy.toml",
+                        "mode": "100644",
+                        "type": "blob",
+                        "sha": blob_sha,
+                        "size": POLICY.len()
+                    }]
+                }),
+            ),
+            (
+                format!("https://api.github.com/repos/example/project/git/blobs/{blob_sha}"),
+                json!({
+                    "sha": blob_sha,
+                    "size": POLICY.len(),
+                    "encoding": "base64",
+                    "content": STANDARD.encode(POLICY)
+                }),
+            ),
+        ])
+    }
+
+    #[test]
+    fn loads_exact_base_policy_from_sha256_repository_format() {
+        let base_sha = "a".repeat(64);
+        let source = load_with_format(
+            valid_sha256_responses(&base_sha),
+            GitObjectFormat::Sha256,
+            &base_sha,
+        )
+        .unwrap();
+        assert_eq!(source.git_object_format(), GitObjectFormat::Sha256);
+        assert_eq!(source.blob_sha().len(), 64);
+        assert_eq!(source.bytes(), POLICY);
+    }
+
+    #[test]
+    fn repository_object_format_is_explicit_and_unknown_values_fail_closed() {
+        assert_eq!(
+            GitObjectFormat::parse("sha1").unwrap(),
+            GitObjectFormat::Sha1
+        );
+        assert_eq!(
+            GitObjectFormat::parse("sha256").unwrap(),
+            GitObjectFormat::Sha256
+        );
+        assert!(GitObjectFormat::parse("sha512").is_err());
+
+        assert!(
+            load_from_github_base(
+                &repository_identity(),
+                &trusted_repository(),
+                "refs/heads/main",
+                GitObjectFormat::Sha256,
+                BASE_SHA,
+                |_| Err("transport must not be called".to_owned()),
+            )
+            .is_err()
         );
     }
 
@@ -507,9 +646,17 @@ max_policy_bytes = 65536
     #[test]
     fn verifies_sha256_git_blob_object_ids() {
         let bytes = b"version = 1\nreview_required_paths = []";
-        let expected = git_blob_object_id_for_test(bytes, true);
-        assert!(git_blob_object_id_matches(bytes, &expected));
-        assert!(!git_blob_object_id_matches(bytes, &"a".repeat(40)));
+        let expected = git_blob_object_id_for_test(bytes, GitObjectFormat::Sha256);
+        assert!(git_blob_object_id_matches(
+            bytes,
+            &expected,
+            GitObjectFormat::Sha256
+        ));
+        assert!(!git_blob_object_id_matches(
+            bytes,
+            &"a".repeat(40),
+            GitObjectFormat::Sha256
+        ));
     }
 
     #[test]
@@ -590,6 +737,7 @@ max_policy_bytes = 65536
                 &repository_identity(),
                 &other,
                 "refs/heads/main",
+                GitObjectFormat::Sha1,
                 BASE_SHA,
                 |_| Err("transport must not be called".to_owned()),
             )
@@ -605,6 +753,7 @@ max_policy_bytes = 65536
                 &repository_identity(),
                 &trusted_repository(),
                 "main",
+                GitObjectFormat::Sha1,
                 BASE_SHA,
                 |_| Err("should not fetch".to_owned())
             )
@@ -615,6 +764,7 @@ max_policy_bytes = 65536
                 &repository_identity(),
                 &trusted_repository(),
                 "refs/heads/main",
+                GitObjectFormat::Sha1,
                 BASE_SHA,
                 |_| Err("should not fetch".to_owned())
             )
