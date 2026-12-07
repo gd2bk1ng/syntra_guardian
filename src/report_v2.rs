@@ -563,8 +563,8 @@ impl ReviewReportV2 {
                 rule_version,
                 finding_key: finding_key.to_owned(),
             };
-            let identifier = finding_id(&identity)
-                .map_err(TargetPolicyReportError::FindingIdentity)?;
+            let identifier =
+                finding_id(&identity).map_err(TargetPolicyReportError::FindingIdentity)?;
             let evidence = build_finding_evidence(
                 snapshot,
                 &legacy_finding.rule_id,
@@ -694,11 +694,9 @@ impl ReviewReportV2 {
             return Err(TargetPolicyReportError::UnsupportedPolicySchema);
         }
         let valid_hex = |value: &str, lengths: &[usize]| {
-            lengths.contains(&value.len())
-                && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+            lengths.contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
         };
-        if !valid_hex(&source.git_blob_sha, &[40, 64])
-            || !valid_hex(&source.content_sha256, &[64])
+        if !valid_hex(&source.git_blob_sha, &[40, 64]) || !valid_hex(&source.content_sha256, &[64])
         {
             return Err(TargetPolicyReportError::InvalidSourceDigest);
         }
@@ -1879,10 +1877,7 @@ mod tests {
     }
     #[test]
     fn target_policy_provenance_rejects_a_different_base_commit() {
-        use crate::{
-            policy::TargetPolicy,
-            policy_evaluation::evaluate_target_policy,
-        };
+        use crate::{policy::TargetPolicy, policy_evaluation::evaluate_target_policy};
 
         let input = snapshot(vec![changed_file("README.md", Some("+changed"))]);
         let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
@@ -1907,5 +1902,4 @@ mod tests {
         assert_eq!(result, Err(TargetPolicyReportError::BaseCommitMismatch));
         assert_eq!(report.policy.source, PolicySourceKind::CompiledIn);
     }
-
 }
