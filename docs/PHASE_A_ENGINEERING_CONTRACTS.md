@@ -409,3 +409,55 @@ Phase A defines the contracts that later phases must implement. It does not auth
 **Next gate:** review these contracts against the parent mandate and the current Guardian architecture. Resolve the open design questions, then produce a separately reviewed implementation plan with adversarial tests. Until that gate passes, Guardian remains in its existing bounded read-only mode.
 
 No code execution, repository write capability, GitHub permission change, policy mutation, merge, or release authority is added by this document.
+
+
+## 12. Reconciliation against the current implementation baseline
+
+**Reviewed baseline:** `main` at `36f49c2d91860ee017aa0f0878e20ebe56e7a0d3`.  
+**Review method:** source/document inspection of `src/main.rs`, `src/review.rs`, `src/lib.rs`, `src/github_app.rs`, `docs/POLICY_MODEL.md`, and `.github/workflows/ci.yml`. This is an architecture reconciliation, not a full security audit.
+
+### 12.1 Verified current-state observations
+
+- The CLI is a single-shot read-only PR review command. It fetches PR metadata and bounded changed-file pages, constructs a snapshot, runs deterministic review rules, and emits schema-v1 JSON.
+- The review engine has bounded file/patch handling, explicit incomplete-input limitations, and deterministic checks. Its report is not an agent task/evidence lifecycle.
+- Policy provenance types validate metadata shape and reject a PR-origin label, but those types alone do not authenticate a trusted base or prove branch protection. The host adapter must establish trust.
+- The current GitHub App client requests/accepts read-only PR/metadata permissions. The current workflow has repository contents read permission for checkout/CI and no write permissions; checkout does not persist credentials.
+- The current implementation has no autonomous orchestrator, host capability coordinator, task state machine, checkpoint store, agent workspace manager, sandbox executor, append-only evidence service, or branch/PR write adapter.
+- The current implementation does not execute PR-controlled code. This remains the required boundary.
+- The current main branch does not contain the unmerged G2-P2 stack. PRs #30–#32 remain separate open draft work, with exact-base policy loading, request hardening, and SHA-256/App-permission changes represented on those branches rather than in this baseline.
+
+### 12.2 Architecture implications
+
+1. **Keep Phase A additive and provider-neutral.** Do not retrofit agent concepts into the existing deterministic review path or change schema-v1 compatibility as part of this design-only checkpoint.
+2. **Preserve the deterministic core as the enforcement authority.** Existing review rules and input-completeness handling remain independent of model availability. Model output is advisory and cannot set check status or grant authority.
+3. **Treat current provenance types as descriptive only.** Capability or evidence contracts must never interpret a valid-looking commit hash or `BaseRevision` label as authenticated trust. Trusted-base authentication remains the responsibility of the host adapter and its verified policy loader.
+4. **Keep GitHub authentication read-only until the separately gated write phase.** No write token, comment, review, commit, push, or PR mutation capability is added by Phase A.
+5. **Keep sandbox execution separate from source editing.** A disposable worktree/clone is a workspace isolation measure, not proof that build scripts or PR code can safely execute.
+6. **Reconcile with G2 only after its actual merge/rebase checkpoint.** The Phase A branch must not assume G2 PR code is present. When the G2 stack changes the main baseline, repeat this source reconciliation and resolve conflicts explicitly before implementing dependent interfaces.
+
+### 12.3 Contract refinements required before implementation
+
+The following refinements are now part of the Phase A implementation contract:
+
+- **Authorization provenance:** every grant must trace to an explicit maintainer authorization event (one maintainer is sufficient), the requested task, the exact scope presented for authorization, and the host policy decision. A model request alone is never consent. Record grant issuance and revocation as attributable events.
+- **Atomic budget reservation:** concurrent operations must reserve budget through the host coordinator before execution and settle actual usage afterward. A check-then-act counter that allows parallel operations to exceed the grant is insufficient. Failed/ambiguous operations must not silently refund consumed side-effect budget.
+- **TOCTOU resistance:** authorization must bind to immutable operation inputs (repository ID, branch, expected old/new commit, paths, and operation parameters). The adapter must revalidate immediately before the side effect and use conditional/compare-and-swap remote updates where supported. Filesystem writes must use safe descriptor-relative operations and deny symlink traversal. Authorization alone does not eliminate races.
+- **Workspace boundary:** use a disposable isolated worktree/clone for agent edits; do not treat it as an execution sandbox. Define whether ignored files and external worktree state are copied or excluded. Never overwrite an existing user path. Snapshot any pre-existing content at a path the agent may mutate, including untracked files. If safe isolation cannot be established, block rather than mutate the maintainer's live worktree.
+- **Evidence reproducibility:** record the exact command/argument identity, check definition/version, candidate diff or input digest, relevant toolchain/dependency versions, platform/environment fingerprint, and required configuration identity. Do not record secret values or raw secret-bearing environment variables. A command name and exit code alone are insufficient to reproduce a result.
+- **Separate outcome from disposition:** individual check execution status, review findings, finding disposition, and task readiness are distinct dimensions. A set of checks may pass while review findings remain open. `ReadyForHandoff` means evidence is assembled for maintainer consideration; it does not mean clean, approved, safe to merge, or accepted. Any aggregate status must disclose unresolved findings and incomplete checks.
+- **Evidence integrity:** append-only behavior must be enforced by the storage boundary, not merely by application convention. Before claiming tamper resistance, define authenticated record creation, ordering, concurrency, key custody/rotation if signatures are used, and protected retention. A plain local JSONL file or digest chain alone is not a trusted audit log.
+- **Network separation:** distinguish model-provider egress, GitHub API egress, dependency-fetch egress, and sandbox egress. Each has separate data exposure, destination allowlist, credential, and authorization rules. Disabling sandbox network must not be confused with disabling an explicitly configured model-provider connection; private source still requires an explicit provider/data-flow authorization.
+- **Fail-closed remote reconciliation:** after a timeout or lost response for a push/PR mutation, read remote state and compare exact expected values before retrying. Do not infer failure from a missing response or repeat a non-idempotent operation blindly.
+
+### 12.4 Phase A gate clarification
+
+Phase A is a design-complete gate, not a runtime-security certification. Before Phase A is marked complete, the implementation plan must map every capability and state transition to:
+- the enforcing host component;
+- the authorization input and trusted source;
+- the operation's immutable scope;
+- the budget reservation and settlement behavior;
+- the failure/revocation behavior;
+- the evidence record emitted;
+- adversarial tests for denial, race, replay, stale state, and ambiguous outcome.
+
+No capability is considered implemented merely because its schema or Rust type exists. Each later phase must demonstrate enforcement through negative tests, not only successful-path tests.
