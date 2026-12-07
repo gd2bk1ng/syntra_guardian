@@ -1051,11 +1051,9 @@ mod http_tests {
             let mut request = [0_u8; 1024];
             let _ = stream.read(&mut request);
             stream
-                .write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n",
-                )
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n")
                 .unwrap();
-            thread::sleep(Duration::from_millis(150));
+            thread::sleep(Duration::from_millis(500));
             let _ = stream.write_all(b"{}");
         });
 
@@ -1065,7 +1063,7 @@ mod http_tests {
             None,
             1024,
             Duration::from_secs(1),
-            Duration::from_millis(20),
+            Duration::from_millis(100),
             Duration::from_secs(1),
         );
         assert!(
@@ -1075,7 +1073,6 @@ mod http_tests {
         );
         server.join().unwrap();
     }
-
 }
 
 #[cfg(test)]
