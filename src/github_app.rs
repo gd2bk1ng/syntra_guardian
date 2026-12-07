@@ -210,8 +210,7 @@ fn open_private_key_file(path: &Path) -> Result<File, String> {
     }
     if metadata.mode() & 0o077 != 0 {
         return Err(
-            "GitHub App private-key file permissions are too broad; run chmod 600 on it"
-                .to_owned(),
+            "GitHub App private-key file permissions are too broad; run chmod 600 on it".to_owned(),
         );
     }
     if metadata.len() == 0 || metadata.len() > MAX_PRIVATE_KEY_BYTES {
@@ -378,8 +377,9 @@ fn parse_installation_token_response(
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_PRIVATE_KEY_BYTES, config_from_values, parse_installation_token_response,
-        open_private_key_file, read_private_key, validate_token_expiry, validate_token_permissions,
+        MAX_PRIVATE_KEY_BYTES, config_from_values, open_private_key_file,
+        parse_installation_token_response, read_private_key, validate_token_expiry,
+        validate_token_permissions,
     };
     use std::{
         fs::{self, OpenOptions},
