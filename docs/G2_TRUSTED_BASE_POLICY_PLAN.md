@@ -281,11 +281,68 @@ Do not add telemetry, logging, or data collection solely in the name of complian
 - Changing repository permissions or branch-protection/ruleset configuration.
 - GitHub comments, reviews, approvals, merges, pushes, or other write operations.
 - AI assistance, repair, execution, caching, finding lifecycle, suppressions, or broad change-impact analysis.
-- Schema-v2 CLI migration unless separately scoped and approved.
+- Making schema v2 the default output format; schema v2 remains explicit opt-in for policy-backed mode.
 - Treating SyntraLang as a mandatory parser or runtime dependency.
 
 ## 12. Current decision and next action
 
 The host-controlled local allowlist is approved as Guardian's initial trust anchor. GitHub ruleset/branch-protection verification is deferred. This approval resolves the trust-anchor choice only; it does not authorize production implementation, PR readiness, or merge.
 
-**Next action:** review this completed G2-P0 design: `.guardian/policy.toml` is the selected conventional path; version 1 supports only exact-path review requirements; retrieval walks the exact base commit's Git tree to a regular blob; and required-policy failures cannot produce a clean policy-backed review. The design remains documentation-only. Production implementation requires a separate explicit approval after this design is reviewed.
+**Historical next action:** the original G2-P0 design required a separate approval before implementation. That approval was subsequently granted for G2-P1 and the P2 report/CLI amendment below.
+
+
+## 13. Approved G2-P2 report and CLI amendment
+
+**Decision status: APPROVED by the maintainer.** This section supersedes earlier G2-P2 statements that deferred report-version placement or required another design approval for the following work.
+
+### 13.1 Compatibility and invocation
+
+- Existing invocation without `--trust-config` remains on the current schema-v1 output path with unchanged serialized field semantics.
+- Add explicit `--report-format v2` opt-in.
+- Policy-backed mode requires both `--trust-config PATH` and `--report-format v2`.
+- `--trust-config` without explicit v2 is a hard CLI usage error. Do not silently change output formats.
+- V2 without `--trust-config` may be supported as a compiled-in-only report, but its policy metadata must explicitly say no target-repository policy was loaded. This does not create a trust-config fallback.
+- Invalid or conflicting flags fail before network access. Preserve the legacy positional command shape when neither new flag is present.
+
+### 13.2 Schema-v2 target-policy provenance
+
+Extend schema v2 with a dedicated, optional target-policy provenance object. It must not be added to schema v1. When policy-backed mode succeeds, the object records:
+
+- Host trust decision: repository numeric ID, canonical repository full name, exact fully-qualified base ref, and trust-config match state.
+- Exact source: base commit SHA, configured policy path, Git blob object ID, SHA-256 of the exact decoded bytes, and parsed target-policy schema version.
+- Independent states for trust-config match, exact source verification, policy parsing, and policy evaluation.
+- Policy evaluation outcome and bounded matched exact paths.
+
+Use explicit enums/states rather than a single ambiguous `verified` boolean. Do not infer GitHub branch-protection or ruleset status; that status remains unknown/not checked.
+
+For no-target-policy v2 reports, provenance must explicitly identify compiled-in-only operation and indicate that no repository policy was loaded. Do not populate source identity fields with invented values.
+
+### 13.3 Policy evaluation
+
+- Add deterministic check `GDN-POLICY-001`, version 1, for exact-path review requirements.
+- A match is based only on exact changed-file path equality against the parsed `review_required_paths`.
+- A match produces a finding requesting human review; it does not block, approve, comment on, or otherwise act on the pull request.
+- A complete file listing with no matches may pass. An incomplete file listing with no observed match must be `not_evaluated`, never pass.
+- An observed exact match may be reported as a finding even if the listing is incomplete; report completeness remains false.
+- The target policy cannot change Guardian's compiled-in invariants, transport rules, trust configuration, or execution permissions.
+
+### 13.4 Fail-closed CLI behavior
+
+- A required-policy load, trust, identity, transport, source verification, or parse failure emits no ordinary review JSON to stdout.
+- Emit only a stable sanitized error code and concise message to stderr; never include credentials, authorization headers, or remote response bodies.
+- Exit with code 2, consistent with the current CLI.
+- Never fall back to compiled-in-only evaluation after `--trust-config` is supplied.
+- Do not create a partial or clean policy-backed report after required-policy failure.
+
+### 13.5 G2-P2 implementation and verification scope
+
+- Parse flags before authentication or network activity; preserve legacy behavior exactly when no new flags are used.
+- Extend authenticated PR metadata handling to capture and validate numeric repository ID, canonical repository name, exact base ref, and base SHA.
+- Construct `VerifiedRepositoryIdentity` only from the authenticated PR metadata response and require the requested repository path to match the canonical response name.
+- Reuse the existing no-redirect, finite-timeout HTTPS client, but add strict GitHub API origin validation and smaller per-object response limits for commit/tree/blob retrieval.
+- Bind the host allowlist entry, metadata identity, exact base ref/SHA, exact Git object source, parsed policy, evaluation result, and schema-v2 provenance without substituting values from PR-head content.
+- Keep schema-v1 serialization and no-policy behavior covered by compatibility tests.
+- Add adversarial tests for CLI flag combinations, authenticated identity binding, repository/ref/SHA mismatches, transport status/redirect/timeout/size handling, parse failures, exact path matches, incomplete file-list semantics, provenance accuracy, deterministic serialization, and no fallback.
+- Do not contact live GitHub in ordinary unit tests. GitHub App installation and live authentication remain a separate operational gate.
+- Run format, check, all tests, Clippy with warnings denied, exact-head CI, and post-merge CI. Each implementation slice still requires separate review and explicit maintainer approval before merge.
+
