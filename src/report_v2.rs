@@ -80,6 +80,82 @@ pub struct PolicyMetadata {
     pub verified: bool,
 }
 
+/// Independent trust, source, parse, and evaluation states for target policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrustConfigMatchState {
+    NotConfigured,
+    Matched,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolicySourceVerificationState {
+    NotApplicable,
+    Verified,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetPolicyParseState {
+    NotApplicable,
+    Parsed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetPolicyEvaluationState {
+    NotApplicable,
+    Passed,
+    Findings,
+    NotEvaluated,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BranchProtectionStatus {
+    NotChecked,
+}
+
+/// Exact identity of the policy bytes selected from the trusted base commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TargetPolicySourceMetadata {
+    pub repository_id: u64,
+    pub repository_full_name: String,
+    pub base_ref: String,
+    pub base_commit_sha: String,
+    pub policy_path: String,
+    pub git_blob_sha: String,
+    pub content_sha256: String,
+    pub policy_schema_version: u32,
+}
+
+/// Explicit policy state; absent source fields mean no target policy was loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TargetPolicyMetadata {
+    pub trust_config_match: TrustConfigMatchState,
+    pub source_verification: PolicySourceVerificationState,
+    pub parse_state: TargetPolicyParseState,
+    pub evaluation_state: TargetPolicyEvaluationState,
+    pub source: Option<TargetPolicySourceMetadata>,
+    pub matched_paths: Vec<String>,
+    pub branch_protection: BranchProtectionStatus,
+}
+
+impl TargetPolicyMetadata {
+    pub fn not_configured() -> Self {
+        Self {
+            trust_config_match: TrustConfigMatchState::NotConfigured,
+            source_verification: PolicySourceVerificationState::NotApplicable,
+            parse_state: TargetPolicyParseState::NotApplicable,
+            evaluation_state: TargetPolicyEvaluationState::NotApplicable,
+            source: None,
+            matched_paths: Vec::new(),
+            branch_protection: BranchProtectionStatus::NotChecked,
+        }
+    }
+}
+
 /// Summary of the bounded input actually available to the reviewer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InputCoverage {
@@ -428,6 +504,7 @@ pub struct ReviewReportV2 {
     pub pull_request: PullRequestMetadata,
     pub commits: CommitMetadata,
     pub policy: PolicyMetadata,
+    pub target_policy: TargetPolicyMetadata,
     pub input: InputCoverage,
     pub report_complete: bool,
     pub checks: Vec<CheckV2>,
@@ -575,12 +652,117 @@ impl ReviewReportV2 {
                 head: snapshot.head_sha.clone(),
             },
             policy,
+            target_policy: TargetPolicyMetadata::not_configured(),
             input,
             report_complete,
             checks,
             findings,
             limitations,
         })
+    }
+}
+
+impl ReviewReportV2 {
+    /// Attach a verified base-policy source and its deterministic evaluation.
+    /// This is called only after the host adapter has completed trust, source,
+    /// and parse verification; it does not infer any of those states.
+    pub fn apply_verified_target_policy(
+        &mut self,
+        source: TargetPolicySourceMetadata,
+        evaluation: crate::policy_evaluation::TargetPolicyEvaluation,
+    ) -> Result<(), FindingIdentityError> {
+        use crate::policy_evaluation::PolicyEvaluationStatus;
+
+        self.policy = PolicyMetadata {
+            source: PolicySourceKind::VerifiedBaseRevision,
+            revision: Some(source.base_commit_sha.clone()),
+            content_hash: Some(source.content_sha256.clone()),
+            verified: true,
+        };
+
+        let (status, evaluation_state, reason) = match evaluation.status {
+            PolicyEvaluationStatus::Passed => (
+                CheckStatusV2::Passed,
+                TargetPolicyEvaluationState::Passed,
+                None,
+            ),
+            PolicyEvaluationStatus::Findings => (
+                CheckStatusV2::Findings,
+                TargetPolicyEvaluationState::Findings,
+                None,
+            ),
+            PolicyEvaluationStatus::NotEvaluated => (
+                CheckStatusV2::NotEvaluated,
+                TargetPolicyEvaluationState::NotEvaluated,
+                evaluation.reason.clone(),
+            ),
+        };
+
+        self.target_policy = TargetPolicyMetadata {
+            trust_config_match: TrustConfigMatchState::Matched,
+            source_verification: PolicySourceVerificationState::Verified,
+            parse_state: TargetPolicyParseState::Parsed,
+            evaluation_state,
+            source: Some(source),
+            matched_paths: evaluation.matched_paths.clone(),
+            branch_protection: BranchProtectionStatus::NotChecked,
+        };
+
+        self.checks.push(CheckV2 {
+            rule_id: "GDN-POLICY-001".to_owned(),
+            rule_version: 1,
+            status,
+            summary: evaluation.summary.clone(),
+            reason,
+        });
+
+        if !evaluation.matched_paths.is_empty() {
+            let identity = FindingIdentityInput {
+                rule_id: "GDN-POLICY-001".to_owned(),
+                rule_version: 1,
+                finding_key: evaluation.matched_paths.join("\0"),
+            };
+            let identifier = finding_id(&identity)?;
+            let evidence = evaluation
+                .matched_paths
+                .iter()
+                .map(|path| EvidenceV2 {
+                    kind: EvidenceKind::FileChange,
+                    location: Some(EvidenceLocation {
+                        path: path.clone(),
+                        side: None,
+                        line: None,
+                        hunk: None,
+                    }),
+                    excerpt: None,
+                    input_hash: self.input.canonical_hash.clone(),
+                    truncated: false,
+                })
+                .collect();
+            let finding = FindingV2 {
+                finding_id: identifier.clone(),
+                rule_id: "GDN-POLICY-001".to_owned(),
+                rule_version: 1,
+                severity: FindingSeverityV2::Warning,
+                classification: FindingClassification::Metadata,
+                confidence: FindingConfidence::Moderate,
+                title: "Target policy requires human review".to_owned(),
+                detail: evaluation.summary,
+                evidence,
+            };
+            self.findings.push(finding);
+            self.report_complete = false;
+        }
+
+        if matches!(status, CheckStatusV2::NotEvaluated | CheckStatusV2::Error) {
+            self.report_complete = false;
+            self.limitations.push(
+                "Target-policy evaluation was not completed because the changed-file listing was incomplete."
+                    .to_owned(),
+            );
+        }
+
+        Ok(())
     }
 }
 
