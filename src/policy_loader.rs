@@ -25,13 +25,27 @@ pub struct VerifiedPolicySource {
 }
 
 impl VerifiedPolicySource {
-    pub fn repository_id(&self) -> u64 { self.repository_id }
-    pub fn base_ref(&self) -> &str { &self.base_ref }
-    pub fn commit_sha(&self) -> &str { &self.commit_sha }
-    pub fn policy_path(&self) -> &str { &self.policy_path }
-    pub fn blob_sha(&self) -> &str { &self.blob_sha }
-    pub fn content_sha256(&self) -> &str { &self.content_sha256 }
-    pub fn bytes(&self) -> &[u8] { &self.bytes }
+    pub fn repository_id(&self) -> u64 {
+        self.repository_id
+    }
+    pub fn base_ref(&self) -> &str {
+        &self.base_ref
+    }
+    pub fn commit_sha(&self) -> &str {
+        &self.commit_sha
+    }
+    pub fn policy_path(&self) -> &str {
+        &self.policy_path
+    }
+    pub fn blob_sha(&self) -> &str {
+        &self.blob_sha
+    }
+    pub fn content_sha256(&self) -> &str {
+        &self.content_sha256
+    }
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -102,8 +116,7 @@ where
     let commit_url = format!("{base_url}/commits/{base_sha}");
     let commit: CommitObject = decode_response(fetch_json(&commit_url)?)?;
     if commit.sha != base_sha || !valid_object_id_for_length(&commit.tree.sha, base_sha.len()) {
-        return Err("GitHub commit response does not match the requested base revision"
-            .to_owned());
+        return Err("GitHub commit response does not match the requested base revision".to_owned());
     }
 
     let components: Vec<_> = trusted_repository.policy_path().split('/').collect();
@@ -130,9 +143,7 @@ where
 
         let is_final = index + 1 == components.len();
         if is_final {
-            if entry.object_type != "blob"
-                || !matches!(entry.mode.as_str(), "100644" | "100755")
-            {
+            if entry.object_type != "blob" || !matches!(entry.mode.as_str(), "100644" | "100755") {
                 return Err("configured policy path is not a regular Git blob".to_owned());
             }
             let size = entry
@@ -144,8 +155,9 @@ where
             final_blob = Some((entry.sha.clone(), size));
         } else {
             if entry.object_type != "tree" || entry.mode != "040000" {
-                return Err("configured policy path contains a non-directory tree component"
-                    .to_owned());
+                return Err(
+                    "configured policy path contains a non-directory tree component".to_owned(),
+                );
             }
             tree_sha = entry.sha.clone();
         }
@@ -156,8 +168,10 @@ where
     let blob_url = format!("{base_url}/blobs/{blob_sha}");
     let blob: BlobObject = decode_response(fetch_json(&blob_url)?)?;
     if blob.sha != blob_sha || blob.encoding != "base64" || blob.size != expected_size {
-        return Err("GitHub policy blob identity, encoding, or size does not match its tree entry"
-            .to_owned());
+        return Err(
+            "GitHub policy blob identity, encoding, or size does not match its tree entry"
+                .to_owned(),
+        );
     }
     let encoded_limit = max_bytes
         .saturating_mul(2)
@@ -174,11 +188,14 @@ where
         .decode(compact)
         .map_err(|_| "GitHub policy blob is not valid base64".to_owned())?;
     if bytes.len() != expected_size as usize || bytes.len() > max_bytes {
-        return Err("decoded GitHub policy blob size does not match its trusted tree entry"
-            .to_owned());
+        return Err(
+            "decoded GitHub policy blob size does not match its trusted tree entry".to_owned(),
+        );
     }
     if !git_blob_object_id_matches(&bytes, &blob_sha) {
-        return Err("decoded GitHub policy content does not match its Git blob object ID".to_owned());
+        return Err(
+            "decoded GitHub policy content does not match its Git blob object ID".to_owned(),
+        );
     }
 
     let hash = digest(&SHA256, &bytes);
@@ -237,9 +254,9 @@ fn validate_repository_full_name(value: &str) -> Result<(), String> {
         !component.is_empty()
             && component != "."
             && component != ".."
-            && component.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
-            })
+            && component
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
     };
     if !valid_component(owner) || !valid_component(repository) || repository.contains('/') {
         return Err("repository name contains invalid components".to_owned());
@@ -260,12 +277,21 @@ mod tests {
     const POLICY: &[u8] = b"version = 1\nreview_required_paths = []";
 
     fn git_blob_object_id_for_test(bytes: &[u8], sha256: bool) -> String {
-        let algorithm = if sha256 { &SHA256 } else { &SHA1_FOR_LEGACY_USE_ONLY };
+        let algorithm = if sha256 {
+            &SHA256
+        } else {
+            &SHA1_FOR_LEGACY_USE_ONLY
+        };
         let header = format!("blob {}\0", bytes.len());
         let mut context = Context::new(algorithm);
         context.update(header.as_bytes());
         context.update(bytes);
-        context.finish().as_ref().iter().map(|byte| format!("{byte:02x}")).collect()
+        context
+            .finish()
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
 
     fn trusted_repository() -> TrustedRepository {
@@ -332,9 +358,7 @@ max_policy_bytes = 65536
         ])
     }
 
-    fn load_with(
-        responses: VecDeque<(String, Value)>,
-    ) -> Result<VerifiedPolicySource, String> {
+    fn load_with(responses: VecDeque<(String, Value)>) -> Result<VerifiedPolicySource, String> {
         let mut responses = responses;
         load_from_github_base(
             "example/project",
@@ -358,9 +382,15 @@ max_policy_bytes = 65536
         assert_eq!(source.base_ref(), "refs/heads/main");
         assert_eq!(source.commit_sha(), BASE_SHA);
         assert_eq!(source.policy_path(), ".guardian/policy.toml");
-        assert_eq!(source.blob_sha(), git_blob_object_id_for_test(POLICY, false));
+        assert_eq!(
+            source.blob_sha(),
+            git_blob_object_id_for_test(POLICY, false)
+        );
         assert_eq!(source.bytes(), POLICY);
-        assert_eq!(source.content_sha256(), "bc98e04090eb70c47499164c3fa7cb897b329c430eb7b1b04a0dfd0e84bcbc2c");
+        assert_eq!(
+            source.content_sha256(),
+            "bc98e04090eb70c47499164c3fa7cb897b329c430eb7b1b04a0dfd0e84bcbc2c"
+        );
     }
 
     #[test]
@@ -452,21 +482,25 @@ max_policy_bytes = 65536
 
     #[test]
     fn rejects_unqualified_refs_and_invalid_repository_names() {
-        assert!(load_from_github_base(
-            "example/project",
-            &trusted_repository(),
-            "main",
-            BASE_SHA,
-            |_| Err("should not fetch".to_owned())
-        )
-        .is_err());
-        assert!(load_from_github_base(
-            "example/../project",
-            &trusted_repository(),
-            "refs/heads/main",
-            BASE_SHA,
-            |_| Err("should not fetch".to_owned())
-        )
-        .is_err());
+        assert!(
+            load_from_github_base(
+                "example/project",
+                &trusted_repository(),
+                "main",
+                BASE_SHA,
+                |_| Err("should not fetch".to_owned())
+            )
+            .is_err()
+        );
+        assert!(
+            load_from_github_base(
+                "example/../project",
+                &trusted_repository(),
+                "refs/heads/main",
+                BASE_SHA,
+                |_| Err("should not fetch".to_owned())
+            )
+            .is_err()
+        );
     }
 }
