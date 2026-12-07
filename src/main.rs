@@ -184,6 +184,12 @@ fn run() -> Result<(), String> {
             .filter(|token| !token.trim().is_empty() && token.trim() == token.as_str())
     });
     let auth_token_ref = auth_token.as_ref().map(|token| token.as_str());
+    if trust_config.is_some() && auth_token_ref.is_none() {
+        return Err(
+            "GDN-POLICY-AUTH-001: trusted policy mode requires an authenticated GitHub token"
+                .to_owned(),
+        );
+    }
 
     let base_url = format!("https://api.github.com/repos/{repo}/pulls/{}", options.pull_request_number);
     let pr: PullRequestResponse = get_json(&base_url, auth_token_ref)?;
@@ -455,6 +461,7 @@ fn get_github_json_with_limit<T: for<'de> Deserialize<'de>>(
     if path.is_empty()
         || path.starts_with('/')
         || path.contains('#')
+        || path.contains('?')
         || path.contains('@')
         || path.contains('\\')
         || path.bytes().any(|byte| byte.is_ascii_control())
@@ -962,5 +969,124 @@ mod http_tests {
         let error = result.unwrap_err();
         assert!(error.contains("HTTP 500"), "{error}");
         assert!(!error.contains("private upstream diagnostic"));
+    }
+}
+\n
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn legacy_invocation_preserves_schema_v1_default() {
+        let parsed = parse_cli_args(&args(&["guardian", "review", "owner/repo", "7"])).unwrap();
+        assert_eq!(parsed.report_format, ReportFormat::V1);
+        assert!(parsed.trust_config_path.is_none());
+    }
+
+    #[test]
+    fn trusted_policy_requires_explicit_schema_v2() {
+        let parsed = parse_cli_args(&args(&[
+            "guardian",
+            "review",
+            "owner/repo",
+            "7",
+            "--trust-config",
+            "/etc/guardian/trust.toml",
+            "--report-format",
+            "v2",
+        ]))
+        .unwrap();
+        assert_eq!(parsed.report_format, ReportFormat::V2);
+        assert_eq!(
+            parsed.trust_config_path,
+            Some(PathBuf::from("/etc/guardian/trust.toml"))
+        );
+    }
+
+    #[test]
+    fn trust_config_without_explicit_v2_is_rejected() {
+        let error = parse_cli_args(&args(&[
+            "guardian",
+            "review",
+            "owner/repo",
+            "7",
+            "--trust-config",
+            "/etc/guardian/trust.toml",
+        ]))
+        .unwrap_err();
+        assert!(error.contains("requires explicit --report-format v2"));
+    }
+
+    #[test]
+    fn schema_v2_without_target_policy_is_an_explicit_opt_in() {
+        let parsed = parse_cli_args(&args(&[
+            "guardian",
+            "review",
+            "owner/repo",
+            "7",
+            "--report-format",
+            "v2",
+        ]))
+        .unwrap();
+        assert_eq!(parsed.report_format, ReportFormat::V2);
+        assert!(parsed.trust_config_path.is_none());
+    }
+
+    #[test]
+    fn duplicate_and_unknown_options_are_rejected() {
+        let duplicate = parse_cli_args(&args(&[
+            "guardian",
+            "review",
+            "owner/repo",
+            "7",
+            "--report-format",
+            "v2",
+            "--report-format",
+            "v2",
+        ]));
+        assert!(duplicate.is_err());
+
+        let unknown = parse_cli_args(&args(&[
+            "guardian",
+            "review",
+            "owner/repo",
+            "7",
+            "--allow-fallback",
+        ]));
+        assert!(unknown.is_err());
+    }
+
+    #[test]
+    fn policy_object_response_limits_are_resource_specific() {
+        assert_eq!(
+            policy_response_limit("https://api.github.com/repos/a/b/git/commits/abc").unwrap(),
+            MAX_POLICY_COMMIT_RESPONSE_BYTES
+        );
+        assert_eq!(
+            policy_response_limit("https://api.github.com/repos/a/b/git/trees/abc").unwrap(),
+            MAX_POLICY_TREE_RESPONSE_BYTES
+        );
+        assert_eq!(
+            policy_response_limit("https://api.github.com/repos/a/b/git/blobs/abc").unwrap(),
+            MAX_POLICY_BLOB_RESPONSE_BYTES
+        );
+        assert!(policy_response_limit("https://api.github.com/repos/a/b/pulls/1").is_err());
+    }
+
+    #[test]
+    fn policy_transport_rejects_non_github_and_non_https_origins_before_network() {
+        let http: Result<serde_json::Value, String> =
+            get_github_json_with_limit("http://api.github.com/repos/a/b", None, 1024);
+        let other_host: Result<serde_json::Value, String> =
+            get_github_json_with_limit("https://example.com/repos/a/b", None, 1024);
+        let query: Result<serde_json::Value, String> =
+            get_github_json_with_limit("https://api.github.com/repos/a/b?redirect=1", None, 1024);
+        assert!(http.unwrap_err().contains("exact HTTPS API origin"));
+        assert!(other_host.unwrap_err().contains("exact HTTPS API origin"));
+        assert!(query.unwrap_err().contains("malformed"));
     }
 }
