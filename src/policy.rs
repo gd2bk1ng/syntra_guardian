@@ -184,6 +184,10 @@ impl TargetPolicy {
     pub fn review_required_paths(&self) -> &[String] {
         &self.review_required_paths
     }
+
+    pub fn schema_version(&self) -> u32 {
+        self.version
+    }
 }
 
 /// Load the host trust file with conservative Unix path and descriptor checks.
