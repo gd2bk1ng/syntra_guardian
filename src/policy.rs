@@ -200,7 +200,7 @@ pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
     let metadata = file
         .metadata()
         .map_err(|_| "could not inspect opened trust configuration file".to_owned())?;
-    let effective_uid = libc::geteuid();
+    let effective_uid = nix::unistd::Uid::effective().as_raw();
     if !metadata.is_file() || metadata.uid() != effective_uid {
         return Err("trust configuration must be a regular file owned by the effective user"
             .to_owned());
