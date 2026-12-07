@@ -377,9 +377,9 @@ fn parse_installation_token_response(
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_PRIVATE_KEY_BYTES, config_from_values, open_private_key_file,
-        parse_installation_token_response, read_private_key, validate_token_expiry,
-        validate_token_permissions,
+        MAX_PRIVATE_KEY_BYTES, config_from_values, installation_token_request_body,
+        open_private_key_file, parse_installation_token_response, read_private_key,
+        validate_token_expiry, validate_token_permissions,
     };
     use std::{
         fs::{self, OpenOptions},
