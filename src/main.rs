@@ -52,6 +52,7 @@ enum ReportFormat {
     V2,
 }
 
+#[derive(Debug)]
 struct CliOptions {
     repository: String,
     pull_request_number: u64,
