@@ -125,6 +125,7 @@ pub struct TargetPolicySourceMetadata {
     pub base_ref: String,
     pub base_commit_sha: String,
     pub policy_path: String,
+    pub git_object_format: String,
     pub git_blob_sha: String,
     pub content_sha256: String,
     pub policy_schema_version: u32,
@@ -162,6 +163,7 @@ pub enum TargetPolicyReportError {
     RepositoryMismatch,
     BaseCommitMismatch,
     UnsupportedPolicySchema,
+    UnsupportedGitObjectFormat,
     InvalidSourceDigest,
     FindingIdentity(FindingIdentityError),
 }
@@ -692,10 +694,17 @@ impl ReviewReportV2 {
         if source.policy_schema_version != 1 {
             return Err(TargetPolicyReportError::UnsupportedPolicySchema);
         }
-        let valid_hex = |value: &str, lengths: &[usize]| {
-            lengths.contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        let object_id_length = match source.git_object_format.as_str() {
+            "sha1" => 40,
+            "sha256" => 64,
+            _ => return Err(TargetPolicyReportError::UnsupportedGitObjectFormat),
         };
-        if !valid_hex(&source.git_blob_sha, &[40, 64]) || !valid_hex(&source.content_sha256, &[64])
+        let valid_hex = |value: &str, expected_length: usize| {
+            value.len() == expected_length && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        };
+        if !valid_hex(&source.base_commit_sha, object_id_length)
+            || !valid_hex(&source.git_blob_sha, object_id_length)
+            || !valid_hex(&source.content_sha256, 64)
         {
             return Err(TargetPolicyReportError::InvalidSourceDigest);
         }
@@ -1789,6 +1798,7 @@ mod tests {
                     base_ref: "refs/heads/main".to_owned(),
                     base_commit_sha: input.base_sha.clone(),
                     policy_path: ".guardian/policy.toml".to_owned(),
+                    git_object_format: "sha1".to_owned(),
                     git_blob_sha: "c".repeat(40),
                     content_sha256: "d".repeat(64),
                     policy_schema_version: 1,
@@ -1893,6 +1903,7 @@ mod tests {
                 base_ref: "refs/heads/main".to_owned(),
                 base_commit_sha: "f".repeat(40),
                 policy_path: ".guardian/policy.toml".to_owned(),
+                git_object_format: "sha1".to_owned(),
                 git_blob_sha: "c".repeat(40),
                 content_sha256: "d".repeat(64),
                 policy_schema_version: 1,
