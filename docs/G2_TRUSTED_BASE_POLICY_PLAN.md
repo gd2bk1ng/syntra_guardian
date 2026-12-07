@@ -286,9 +286,7 @@ Do not add telemetry, logging, or data collection solely in the name of complian
 
 ## 12. Current decision and next action
 
-The host-controlled local allowlist is approved as Guardian's initial trust anchor. GitHub ruleset/branch-protection verification is deferred. This approval resolves the trust-anchor choice only; it does not authorize production implementation, PR readiness, or merge.
-
-**Historical next action:** the original G2-P0 design required a separate approval before implementation. That approval was subsequently granted for G2-P1 and the P2 report/CLI amendment below.
+The host-controlled local allowlist is approved as Guardian's initial trust anchor. GitHub ruleset/branch-protection verification is deferred. The maintainer subsequently approved G2-P1 implementation and the G2-P2 report/CLI amendment in section 13. That approval authorizes implementation on a separate branch; it does not authorize PR merge.
 
 
 ## 13. Approved G2-P2 report and CLI amendment
@@ -306,7 +304,7 @@ The host-controlled local allowlist is approved as Guardian's initial trust anch
 
 ### 13.2 Schema-v2 target-policy provenance
 
-Extend schema v2 with a dedicated, optional target-policy provenance object. It must not be added to schema v1. When policy-backed mode succeeds, the object records:
+Extend schema v2 with a dedicated target-policy metadata object. It must not be added to schema v1; its nested source identity is absent when no target policy was loaded. When policy-backed mode succeeds, the object records:
 
 - Host trust decision: repository numeric ID, canonical repository full name, exact fully-qualified base ref, and trust-config match state.
 - Exact source: base commit SHA, configured policy path, Git blob object ID, SHA-256 of the exact decoded bytes, and parsed target-policy schema version.
