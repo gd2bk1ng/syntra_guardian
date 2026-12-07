@@ -550,6 +550,63 @@ max_policy_bytes = 65536
 
     #[cfg(unix)]
     #[test]
+    fn trust_file_reader_rejects_symlinked_parent_component() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let real_parent = temporary_path("real-parent");
+        let linked_parent = temporary_path("linked-parent");
+        fs::create_dir(&real_parent).unwrap();
+        fs::set_permissions(&real_parent, fs::Permissions::from_mode(0o700)).unwrap();
+        let target = real_parent.join("trust.toml");
+        fs::write(&target, TRUST_CONFIG).unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&real_parent, &linked_parent).unwrap();
+
+        assert!(load_trust_config(&linked_parent.join("trust.toml")).is_err());
+
+        fs::remove_file(target).unwrap();
+        fs::remove_file(linked_parent).unwrap();
+        fs::remove_dir(real_parent).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opened_trust_file_remains_pinned_after_parent_rename_and_symlink_replacement() {
+        use std::io::Read;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let parent = temporary_path("pinned-parent");
+        let moved_parent = temporary_path("pinned-parent-moved");
+        let attacker_parent = temporary_path("replacement-parent");
+        fs::create_dir(&parent).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::create_dir(&attacker_parent).unwrap();
+        fs::set_permissions(&attacker_parent, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let trust_path = parent.join("trust.toml");
+        let attacker_path = attacker_parent.join("trust.toml");
+        fs::write(&trust_path, TRUST_CONFIG).unwrap();
+        fs::set_permissions(&trust_path, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::write(&attacker_path, "version = 1\ntrusted_repositories = []").unwrap();
+        fs::set_permissions(&attacker_path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        let mut opened = open_trust_config_file(&trust_path).unwrap();
+        fs::rename(&parent, &moved_parent).unwrap();
+        symlink(&attacker_parent, &parent).unwrap();
+
+        let mut bytes = Vec::new();
+        opened.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, TRUST_CONFIG.as_bytes());
+
+        fs::remove_file(&parent).unwrap();
+        fs::remove_file(moved_parent.join("trust.toml")).unwrap();
+        fs::remove_dir(moved_parent).unwrap();
+        fs::remove_file(attacker_path).unwrap();
+        fs::remove_dir(attacker_parent).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn trust_file_reader_rejects_group_or_world_writable_file() {
         use std::os::unix::fs::PermissionsExt;
         let path = temporary_path("broad-mode");
