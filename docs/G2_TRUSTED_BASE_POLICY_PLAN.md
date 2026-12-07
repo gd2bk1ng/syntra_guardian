@@ -344,3 +344,17 @@ For no-target-policy v2 reports, provenance must explicitly identify compiled-in
 - Do not contact live GitHub in ordinary unit tests. GitHub App installation and live authentication remain a separate operational gate.
 - Run format, check, all tests, Clippy with warnings denied, exact-head CI, and post-merge CI. Each implementation slice still requires separate review and explicit maintainer approval before merge.
 
+### 13.6 G2-P2.1 transport and trust-file hardening
+
+The G2-P2.1 hardening follow-up adds two defenses without changing the CLI or report contract:
+
+- GitHub API requests use ureq's overall request timeout in addition to a separately bounded connection timeout. The current policy is a 30-second overall request budget and a 10-second connection budget; redirects remain disabled and response byte limits remain unchanged.
+- The overall timeout prevents a peer from extending a response indefinitely by periodically sending small amounts of body data. ureq documents that system DNS resolution may still exceed the configured request timeout because the underlying resolver cannot be interrupted; this is an explicit residual limitation, not a strict process-wide wall-clock guarantee.
+- Unix trust-file loading now walks every parent component with descriptor-relative `openat` calls using `O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC`. Each opened directory descriptor is metadata-checked before it is used for the next component.
+- The final trust file is opened relative to the already-open parent descriptor with `O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK`, then ownership, regular-file type, mode, and size are checked on that descriptor before bounded reading.
+- This removes the prior pathname-check/open TOCTOU window for parent-directory replacement: renaming or replacing a pathname cannot redirect an already-open directory descriptor. It does not defend against a privileged-root attacker or a compromised process running as the same effective user that can modify the trust file itself.
+- The implementation uses the safe descriptor APIs in nix 0.31.3 with its `fs` feature; Guardian continues to forbid unsafe Rust.
+- Adversarial tests cover symlinked parent rejection and reading from an already-open trust-file descriptor after the parent pathname is renamed and replaced by a symlink.
+- A slow-drip HTTP fixture verifies that periodic response bytes do not reset the overall request budget.
+
+The timeout's DNS-resolution caveat and the same-user/root threat boundary remain documented. Do not describe either as fully eliminated.
