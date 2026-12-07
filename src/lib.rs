@@ -5,8 +5,8 @@
 //! advisory evidence for a human maintainer.
 
 pub mod policy;
-pub mod policy_loader;
 pub mod policy_evaluation;
+pub mod policy_loader;
 pub mod report_v2;
 pub mod review;
 
