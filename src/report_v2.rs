@@ -1850,7 +1850,7 @@ mod tests {
         let mut report =
             ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
         let target_policy =
-            TargetPolicy::parse("version = 1\\nreview_required_paths = []", 64 * 1024).unwrap();
+            TargetPolicy::parse("version = 1\nreview_required_paths = []", 64 * 1024).unwrap();
         let evaluation = evaluate_target_policy(&target_policy, &input);
 
         report
