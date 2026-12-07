@@ -734,8 +734,7 @@ impl ReviewReportV2 {
                 finding_key,
             };
             let identifier = finding_id(&identity)?;
-            let evidence_truncated =
-                evaluation.matched_paths.len() > MAX_EVIDENCE_PER_FINDING;
+            let evidence_truncated = evaluation.matched_paths.len() > MAX_EVIDENCE_PER_FINDING;
             let evidence = evaluation
                 .matched_paths
                 .iter()
@@ -1739,7 +1738,7 @@ mod tests {
     fn verified_target_policy_provenance_and_match_are_reported_in_schema_v2() {
         use crate::{
             policy::TargetPolicy,
-            policy_evaluation::{evaluate_target_policy, PolicyEvaluationStatus},
+            policy_evaluation::{PolicyEvaluationStatus, evaluate_target_policy},
         };
 
         let input = snapshot(vec![changed_file("src/auth.rs", Some("+changed"))]);
@@ -1770,19 +1769,31 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(report.target_policy.trust_config_match, TrustConfigMatchState::Matched);
+        assert_eq!(
+            report.target_policy.trust_config_match,
+            TrustConfigMatchState::Matched
+        );
         assert_eq!(
             report.target_policy.source_verification,
             PolicySourceVerificationState::Verified
         );
-        assert_eq!(report.target_policy.parse_state, TargetPolicyParseState::Parsed);
+        assert_eq!(
+            report.target_policy.parse_state,
+            TargetPolicyParseState::Parsed
+        );
         assert_eq!(
             report.target_policy.evaluation_state,
             TargetPolicyEvaluationState::Findings
         );
-        assert_eq!(report.target_policy.branch_protection, BranchProtectionStatus::NotChecked);
+        assert_eq!(
+            report.target_policy.branch_protection,
+            BranchProtectionStatus::NotChecked
+        );
         assert_eq!(report.checks.last().unwrap().rule_id, "GDN-POLICY-001");
-        assert_eq!(report.checks.last().unwrap().status, CheckStatusV2::Findings);
+        assert_eq!(
+            report.checks.last().unwrap().status,
+            CheckStatusV2::Findings
+        );
         assert_eq!(report.findings.last().unwrap().rule_id, "GDN-POLICY-001");
         assert!(report.report_complete);
         let json = serde_json::to_value(&report).unwrap();
@@ -1836,5 +1847,4 @@ mod tests {
         );
         assert!(!report.report_complete);
     }
-
 }
