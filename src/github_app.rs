@@ -377,10 +377,12 @@ fn parse_installation_token_response(
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_PRIVATE_KEY_BYTES, config_from_values, installation_token_request_body,
-        open_private_key_file, parse_installation_token_response, read_private_key,
-        validate_token_expiry, validate_token_permissions,
+        config_from_values, installation_token_request_body, parse_installation_token_response,
+        read_private_key, validate_token_expiry, validate_token_permissions,
     };
+    #[cfg(unix)]
+    use super::{MAX_PRIVATE_KEY_BYTES, open_private_key_file};
+    #[cfg(unix)]
     use std::{
         fs::{self, OpenOptions},
         io::{Read, Write},
@@ -389,8 +391,10 @@ mod tests {
     };
     use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+    #[cfg(unix)]
     static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
+    #[cfg(unix)]
     fn temporary_path(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
             "syntra-guardian-{label}-{}-{}",
@@ -399,6 +403,7 @@ mod tests {
         ))
     }
 
+    #[cfg(unix)]
     fn write_private_key_fixture(path: &Path, bytes: &[u8], mode: u32) {
         let mut file = OpenOptions::new()
             .write(true)
@@ -461,6 +466,7 @@ mod tests {
         assert_eq!(config.private_key_path.to_string_lossy(), "/secure/key.pem");
     }
 
+    #[cfg(unix)]
     #[test]
     fn private_key_reader_accepts_a_restricted_regular_file() {
         let path = temporary_path("private-key");
@@ -541,6 +547,13 @@ mod tests {
         fs::remove_dir(attacker_parent).unwrap();
     }
 
+    #[cfg(not(unix))]
+    #[test]
+    fn private_key_reader_fails_closed_on_non_unix_platforms() {
+        let error = read_private_key(std::path::Path::new("unused-key-path")).unwrap_err();
+        assert!(error.contains("unsupported on this platform"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn private_key_reader_rejects_symlinks() {
@@ -564,6 +577,7 @@ mod tests {
         fs::remove_file(path).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn private_key_reader_rejects_empty_and_oversized_files() {
         let empty = temporary_path("empty-key");
