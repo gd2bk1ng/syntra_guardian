@@ -6,7 +6,7 @@ Syntra Guardian is being built to inspect, review, plan, implement, test, and ex
 
 ## Current implementation
 
-**Current state: bounded, read-only deterministic pull-request review, a tested schema-v2 report model, and initial GitHub App authentication code. The CLI still emits schema v1. G3.0–G3.2 implementation slices are merged; G3.3 evaluation and G3.4 release documentation remain in progress.**
+**Current state: bounded, read-only deterministic pull-request review, a tested schema-v2 report model, and initial GitHub App authentication code. The CLI still emits schema v1. G3.0–G3.2 implementation slices are merged; G3.3 is closed as a bounded evaluation-characterization milestone with explicit deferred gaps; G3.4 documentation and release review remain in progress.**
 
 The guardian CLI retrieves GitHub pull-request metadata and changed-file patches, then runs bounded deterministic checks. It does not execute pull-request code, write to GitHub, approve reviews, or merge pull requests.
 
