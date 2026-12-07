@@ -73,6 +73,42 @@ Initial policy limits:
 
 The rule schema and semantics remain a G2-P0 design item; a path and parser format alone do not authorize policy evaluation behavior.
 
+
+### 3.3 Approved initial target-policy schema — version 1
+
+**Decision: use exact-path review requirements as the only policy directive in the first version.** The conventional path is `.guardian/policy.toml`, selected exclusively by the host-controlled allowlist. The policy file has this minimal shape:
+
+```toml
+version = 1
+review_required_paths = [
+  "src/auth.rs",
+  "crates/guardian/src/policy.rs",
+]
+```
+
+Schema and validation contract:
+
+- `version` is required and must equal integer `1`.
+- `review_required_paths` is required and must be an array of strings. An empty array is valid and means no additional path-specific review requirements.
+- Each entry is an exact, case-sensitive, repository-relative POSIX path compared to the changed-file `filename` supplied by the host adapter. Matching is literal; there are no globs, prefixes, regular expressions, path expansion, case folding, or Unicode normalization.
+- Reject empty paths, absolute paths, leading/trailing whitespace, empty path components, `.` or `..` components, backslashes, NUL/control characters, and duplicate entries. Reject glob metacharacters rather than interpreting them.
+- Bound the list to at most 256 entries and each UTF-8 path to at most 512 bytes. The complete policy remains subject to the 64 KiB default source-byte bound and compiled-in hard ceiling.
+- Reject unknown fields, duplicate TOML keys, unsupported versions, wrong value types, invalid paths, and limit violations. No defaults may silently repair malformed input.
+- No severity override, suppression, allow/deny expression, required-check declaration, arbitrary rule identifier, external reference, or executable content is supported in v1.
+
+Evaluation semantics:
+
+- Add one deterministic check, `GDN-POLICY-001`, to report whether any configured exact path appears in the changed-file list.
+- Each matching path produces a warning finding titled "Configured review-required path changed", with the exact matching path as evidence. This is a request for human review only; it is not a merge block, access-control decision, vulnerability assertion, or proof that the change is unsafe.
+- If no configured path matches and the changed-file listing is complete, the check is `passed`.
+- If no configured path matches but the changed-file listing is incomplete, the check is `not_evaluated`; Guardian must not claim that no required path changed.
+- If one or more configured paths match in an incomplete listing, report the observed warning finding(s) and retain the overall input-incomplete limitation. A positive observed match remains valid evidence even when the listing is incomplete.
+- An empty requirement list passes with an explicit summary that no additional exact-path requirements are configured; it does not disable or weaken Guardian's compiled-in checks.
+- The first version compares the current changed-file path reported by GitHub. Rename-source matching is not claimed because the current snapshot model does not preserve the previous filename. Rename-aware policy matching requires a separately reviewed model change.
+- Policy evaluation is additive. It cannot remove, downgrade, suppress, or alter any compiled-in Guardian finding or security invariant.
+
+This small schema deliberately avoids directives that the current engine cannot substantiate, including CI status requirements, semantic API constraints, dependency allowlists, test-coverage claims, and branch-protection assertions.
+
 ## 4. Trust establishment and exact-revision retrieval
 
 A PR's `base.sha` is the immutable revision selector, but its presence or valid hexadecimal shape alone does not prove that the base is trusted.
@@ -104,6 +140,20 @@ The implementation design must specify:
 
 Do not fetch or interpret policy from changed-file patches. Do not follow repository-provided URLs or references while resolving policy.
 
+
+### 5.1 Exact Git-object retrieval contract
+
+The host adapter must resolve the configured path from the commit object selected by the PR's exact `base.sha`:
+
+1. Fetch the commit object for that exact SHA and obtain its root tree identity. Reject a missing commit, malformed response, or commit response whose SHA does not equal the requested base SHA.
+2. Split the host-configured normalized policy path into validated path components. Walk the Git tree one component at a time using non-recursive tree lookups. At each level require exactly one entry with the exact component name; reject duplicate/ambiguous matches, missing entries, unexpected object types, and malformed tree data.
+3. Every intermediate component must be a tree entry with tree mode/type. The final component must be a regular blob entry. Accept only regular-file modes `100644` and `100755`; reject symlink mode `120000`, submodule mode `160000`, directories, and all unknown modes/types.
+4. Fetch the final blob by the exact blob SHA from the selected tree entry. Require the returned blob SHA to match that tree entry, validate the declared and decoded sizes against the configured limit and compiled-in ceiling, and reject invalid base64 or malformed object metadata.
+5. Compute SHA-256 over the exact decoded bytes that will be parsed. Record the Git blob identity and SHA-256 separately: the Git object identifier and the content digest are different provenance values and must not be conflated.
+6. Parse only those exact bounded bytes. No later fetch, moving ref lookup, PR-head lookup, alternate path search, or cache substitution may change the selected policy source.
+
+All requests retain the existing no-redirect behavior, bounded response handling, and finite connect/read/write timeouts. Each tree/blob response must have its own strict response-size bound; the implementation must not use recursive tree retrieval or accept a response merely because the HTTP status is successful. GitHub API pagination, rate limits, permissions, malformed JSON, and all transport uncertainty must fail closed. Unit tests use deterministic mock responses and must verify the requested commit/tree/blob identities and exact path walk.
+
 ## 6. Failure behavior
 
 The following conditions must block policy-backed evaluation rather than fall back silently:
@@ -127,6 +177,8 @@ A failure report may describe the reason without disclosing credentials or remot
 - For any report format that records policy provenance, include enough information to reproduce the source: repository numeric ID, base ref, immutable commit SHA, configured policy path, Git blob identity, content hash, schema version, and verification state.
 - Distinguish operator allowlist verification, exact policy-source verification, and GitHub branch-protection verification. These are separate claims; the first two do not imply the third.
 - Do not mark policy as verified merely because the SHA is syntactically valid or the file parsed successfully.
+- A required policy-load or policy-validation failure must produce an explicit failed/incomplete policy state and a non-zero CLI outcome; it must not serialize a clean schema-v1 review that implies the required target policy was applied. Preserve schema-v1 compatibility for existing no-policy behavior; the exact CLI error/report transport for a policy-required invocation must be specified before implementation, without mislabeling v1 fields or silently omitting the failure.
+- For successful policy-backed evaluation, the future report contract must distinguish trust-config match, exact base commit/ref verification, regular-blob/path verification, parsed schema version, Git blob ID, SHA-256 digest, and policy evaluation result. Do not retrofit these fields into schema v1; define their schema placement in a separately approved report-version decision.
 - Update baseline fixtures only through an explicitly reviewed compatibility decision.
 
 ## 8. Required adversarial tests
@@ -208,4 +260,4 @@ Do not add telemetry, logging, or data collection solely in the name of complian
 
 The host-controlled local allowlist is approved as Guardian's initial trust anchor. GitHub ruleset/branch-protection verification is deferred. This approval resolves the trust-anchor choice only; it does not authorize production implementation, PR readiness, or merge.
 
-**Next action:** finish the remaining G2-P0 decisions: confirm the proposed `.guardian/policy.toml` location, define the exact initial target-policy rule schema and semantics, and review the retrieval and report-failure contracts. No source-code implementation begins until that design gate is explicitly accepted.
+**Next action:** review this completed G2-P0 design: `.guardian/policy.toml` is the selected conventional path; version 1 supports only exact-path review requirements; retrieval walks the exact base commit's Git tree to a regular blob; and required-policy failures cannot produce a clean policy-backed review. The design remains documentation-only. Production implementation requires a separate explicit approval after this design is reviewed.
