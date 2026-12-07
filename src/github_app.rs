@@ -253,6 +253,17 @@ fn validate_token_permissions(
     Ok(())
 }
 
+fn installation_token_request_body(repository: &str) -> String {
+    serde_json::json!({
+        "repositories": [repository],
+        "permissions": {
+            "contents": "read",
+            "pull_requests": "read"
+        }
+    })
+    .to_string()
+}
+
 fn request_installation_token(
     config: &AppConfig,
     repository: &str,
@@ -262,14 +273,7 @@ fn request_installation_token(
         "https://api.github.com/app/installations/{}/access_tokens",
         config.installation_id
     );
-    let body = serde_json::json!({
-        "repositories": [repository],
-        "permissions": {
-            "contents": "read",
-            "pull_requests": "read"
-        }
-    })
-    .to_string();
+    let body = installation_token_request_body(repository);
 
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
@@ -474,6 +478,16 @@ mod tests {
     }
 
     #[test]
+    fn installation_token_request_is_scoped_to_read_only_repository_permissions() {
+        let body: serde_json::Value =
+            serde_json::from_str(&installation_token_request_body("example/project")).unwrap();
+        assert_eq!(body["repositories"], serde_json::json!(["example/project"]));
+        assert_eq!(body["permissions"]["contents"], "read");
+        assert_eq!(body["permissions"]["pull_requests"], "read");
+        assert_eq!(body["permissions"].as_object().unwrap().len(), 2);
+    }
+
+    #[test]
     fn installation_token_response_accepts_classic_opaque_token() {
         let expected = "ghs_classic_short_fixture";
         let body = installation_token_response(expected);
@@ -526,6 +540,16 @@ mod tests {
             ("administration".to_owned(), "read".to_owned()),
         ]);
         assert!(validate_token_permissions(&permissions).is_err());
+    }
+
+    #[test]
+    fn token_permissions_require_metadata_read() {
+        let permissions = std::collections::BTreeMap::from([
+            ("contents".to_owned(), "read".to_owned()),
+            ("pull_requests".to_owned(), "read".to_owned()),
+        ]);
+        let error = validate_token_permissions(&permissions).unwrap_err();
+        assert!(error.contains("metadata: read"));
     }
 
     #[test]
