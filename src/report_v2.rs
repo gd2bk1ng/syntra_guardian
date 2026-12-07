@@ -1877,4 +1877,35 @@ mod tests {
         );
         assert!(!report.report_complete);
     }
+    #[test]
+    fn target_policy_provenance_rejects_a_different_base_commit() {
+        use crate::{
+            policy::TargetPolicy,
+            policy_evaluation::evaluate_target_policy,
+        };
+
+        let input = snapshot(vec![changed_file("README.md", Some("+changed"))]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let mut report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let target_policy =
+            TargetPolicy::parse("version = 1\nreview_required_paths = []", 64 * 1024).unwrap();
+        let evaluation = evaluate_target_policy(&target_policy, &input);
+        let result = report.apply_verified_target_policy(
+            TargetPolicySourceMetadata {
+                repository_id: 123,
+                repository_full_name: "example/project".to_owned(),
+                base_ref: "refs/heads/main".to_owned(),
+                base_commit_sha: "f".repeat(40),
+                policy_path: ".guardian/policy.toml".to_owned(),
+                git_blob_sha: "c".repeat(40),
+                content_sha256: "d".repeat(64),
+                policy_schema_version: 1,
+            },
+            evaluation,
+        );
+        assert_eq!(result, Err(TargetPolicyReportError::BaseCommitMismatch));
+        assert_eq!(report.policy.source, PolicySourceKind::CompiledIn);
+    }
+
 }
