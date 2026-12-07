@@ -6,7 +6,7 @@
 
 use std::{
     collections::BTreeSet,
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::Read,
     path::{Component, Path, PathBuf},
 };
@@ -180,7 +180,6 @@ impl TargetPolicy {
 pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
     use std::os::unix::{
         fs::{MetadataExt, OpenOptionsExt},
-        process::CommandExt,
     };
 
     if !path.is_absolute() || path.file_name().is_none() {
@@ -196,7 +195,7 @@ pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
     let metadata = file
         .metadata()
         .map_err(|_| "could not inspect opened trust configuration file".to_owned())?;
-    let effective_uid = unsafe { libc::geteuid() };
+    let effective_uid = libc::geteuid();
     if !metadata.is_file() || metadata.uid() != effective_uid {
         return Err("trust configuration must be a regular file owned by the effective user"
             .to_owned());
@@ -224,7 +223,7 @@ pub fn load_trust_config(path: &Path) -> Result<TrustConfig, String> {
 fn validate_parent_directories(path: &Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
 
-    let effective_uid = unsafe { libc::geteuid() };
+    let effective_uid = libc::geteuid();
     let mut current = PathBuf::from("/");
     for component in path
         .parent()
