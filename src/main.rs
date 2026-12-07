@@ -6,7 +6,7 @@ use syntra_guardian::{
     policy_evaluation::evaluate_target_policy,
     policy_loader::{VerifiedPolicySource, VerifiedRepositoryIdentity, load_from_github_base},
     report_v2::{
-        CommitMetadata, PolicyMetadata, PolicySourceKind, PullRequestMetadata, ReviewReportV2,
+        PolicyMetadata, PolicySourceKind, PullRequestMetadata, ReviewReportV2,
         RuleSetMetadata, RuleVersion, TargetPolicySourceMetadata, ToolMetadata,
     },
     review::{
