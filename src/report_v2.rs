@@ -156,6 +156,16 @@ impl TargetPolicyMetadata {
     }
 }
 
+/// Rejected when target-policy provenance cannot be bound to this report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetPolicyReportError {
+    RepositoryMismatch,
+    BaseCommitMismatch,
+    UnsupportedPolicySchema,
+    InvalidSourceDigest,
+    FindingIdentity(FindingIdentityError),
+}
+
 /// Summary of the bounded input actually available to the reviewer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InputCoverage {
@@ -553,7 +563,8 @@ impl ReviewReportV2 {
                 rule_version,
                 finding_key: finding_key.to_owned(),
             };
-            let identifier = finding_id(&identity)?;
+            let identifier = finding_id(&identity)
+                .map_err(TargetPolicyReportError::FindingIdentity)?;
             let evidence = build_finding_evidence(
                 snapshot,
                 &legacy_finding.rule_id,
@@ -670,8 +681,27 @@ impl ReviewReportV2 {
         &mut self,
         source: TargetPolicySourceMetadata,
         evaluation: crate::policy_evaluation::TargetPolicyEvaluation,
-    ) -> Result<(), FindingIdentityError> {
+    ) -> Result<(), TargetPolicyReportError> {
         use crate::policy_evaluation::PolicyEvaluationStatus;
+
+        if source.repository_full_name != self.pull_request.repository {
+            return Err(TargetPolicyReportError::RepositoryMismatch);
+        }
+        if source.base_commit_sha != self.commits.base {
+            return Err(TargetPolicyReportError::BaseCommitMismatch);
+        }
+        if source.policy_schema_version != 1 {
+            return Err(TargetPolicyReportError::UnsupportedPolicySchema);
+        }
+        let valid_hex = |value: &str, lengths: &[usize]| {
+            lengths.contains(&value.len())
+                && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        };
+        if !valid_hex(&source.git_blob_sha, &[40, 64])
+            || !valid_hex(&source.content_sha256, &[64])
+        {
+            return Err(TargetPolicyReportError::InvalidSourceDigest);
+        }
 
         self.policy = PolicyMetadata {
             source: PolicySourceKind::VerifiedBaseRevision,
