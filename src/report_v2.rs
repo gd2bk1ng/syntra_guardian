@@ -743,7 +743,7 @@ impl ReviewReportV2 {
                 })
                 .collect();
             let finding = FindingV2 {
-                finding_id: identifier.clone(),
+                finding_id: identifier,
                 rule_id: "GDN-POLICY-001".to_owned(),
                 rule_version: 1,
                 severity: FindingSeverityV2::Warning,
