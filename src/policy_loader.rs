@@ -101,7 +101,7 @@ where
     let base_url = format!("https://api.github.com/repos/{repository_full_name}/git");
     let commit_url = format!("{base_url}/commits/{base_sha}");
     let commit: CommitObject = decode_response(fetch_json(&commit_url)?)?;
-    if commit.sha != base_sha || !valid_object_id(&commit.tree.sha) {
+    if commit.sha != base_sha || !valid_object_id_for_length(&commit.tree.sha, base_sha.len()) {
         return Err("GitHub commit response does not match the requested base revision"
             .to_owned());
     }
@@ -124,7 +124,7 @@ where
         if matching.next().is_some() {
             return Err("Git tree contains ambiguous duplicate policy path entries".to_owned());
         }
-        if !valid_object_id(&entry.sha) {
+        if !valid_object_id_for_length(&entry.sha, base_sha.len()) {
             return Err("Git tree contains a malformed policy object identifier".to_owned());
         }
 
@@ -201,8 +201,10 @@ fn decode_response<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, Stri
         .map_err(|_| "GitHub returned a malformed Git object response".to_owned())
 }
 
-fn valid_object_id(value: &str) -> bool {
-    matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+fn valid_object_id_for_length(value: &str, expected_length: usize) -> bool {
+    value.len() == expected_length
+        && matches!(value.len(), 40 | 64)
+        && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn validate_repository_full_name(value: &str) -> Result<(), String> {
@@ -327,7 +329,7 @@ max_policy_bytes = 65536
         assert_eq!(source.policy_path(), ".guardian/policy.toml");
         assert_eq!(source.blob_sha(), BLOB_SHA);
         assert_eq!(source.bytes(), POLICY);
-        assert_eq!(source.content_sha256().len(), 64);
+        assert_eq!(source.content_sha256(), "bc98e04090eb70c47499164c3fa7cb897b329c430eb7b1b04a0dfd0e84bcbc2c");
     }
 
     #[test]
