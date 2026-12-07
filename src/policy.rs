@@ -133,6 +133,10 @@ impl TrustedRepository {
     pub fn max_policy_bytes(&self) -> usize {
         self.max_policy_bytes
     }
+
+    pub fn allows_base_ref(&self, base_ref: &str) -> bool {
+        self.allowed_base_refs.iter().any(|allowed| allowed == base_ref)
+    }
 }
 
 /// Version-1 target policy. It can only request human review of exact paths.
