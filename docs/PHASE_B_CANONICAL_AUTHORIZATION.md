@@ -42,7 +42,7 @@ The private Rust model is `AuthorizationDocument` in `src/authorization_document
 | `allowed_paths` | Ordered set of exact repository-relative paths | Empty means no path access; never means unrestricted |
 | `budgets` | Integer-only resource ceilings | Aggregate/per-operation calls, input/output bytes, execution units, retries, patch bytes |
 | `network_egress` | Closed enum | Denied, or exact lowercase DNS allowlist; no wildcard, port, or URL |
-| `secret_visibility` | Closed enum | None=0, MetadataOnly=1, ExplicitReferences=2 |
+| `secret_visibility` | Closed enum | None=0, MetadataOnly=1; v1 cannot authorize secret values or explicit secret references |
 | `trusted_policy` | Base-repository identity, non-zero schema version, raw 32-byte SHA-256 | Must match the base repository exactly |
 | `expires_at_utc_ms` | Non-zero UTC Unix milliseconds | Durable wall-clock representation; never a process-monotonic timestamp |
 | `trust_epoch` | Non-zero u64 | Binds authorization to the host trust generation |
@@ -70,13 +70,13 @@ This intentionally rejects Unicode paths instead of choosing a Unicode normaliza
 
 ### 2.3 Budgets
 
-Budgets use integers only. The per-operation map must contain exactly one entry for every authorized operation and no others. Its keys are enum values and therefore have a canonical order. The checked sum of per-operation limits cannot exceed `total_operations`. `max_patch_bytes` cannot exceed `output_bytes`. Arithmetic overflow is invalid input.
+Budgets use integers only. The per-operation map must contain exactly one entry for every authorized operation and no others. Its keys are enum values and therefore have a canonical order. The checked sum of per-operation limits cannot exceed `total_operations`. Operation counts, input/output bytes, execution units, retries, and patch bytes are aggregate ceilings across the whole grant. `max_patch_bytes` cannot exceed `output_bytes`. Arithmetic overflow is invalid input. Execution units are a host-accounted abstract counter, not a wall-clock guarantee; a future adapter must define and display its charging rule before production use. Schema v1 has no per-operation wall-clock or memory ceiling; the UTC expiry is an authorization deadline, not an execution timeout. Any future untrusted-code execution capability must add and enforce those limits before it is authorized.
 
 ### 2.4 Network and secret policy
 
-Network egress is either denied or an allowlist of 1–256 exact DNS names. Names must be lowercase ASCII DNS labels, with no wildcard, scheme, port, trailing dot, IP literal, or empty label. The schema does not itself enforce egress; a future adapter must enforce the same value at the actual network boundary.
+Network egress is either denied or an allowlist of 1–256 exact DNS names for HTTPS over TCP port 443 only. Names must be lowercase ASCII DNS labels, with no wildcard, scheme, port, trailing dot, IP literal, or empty label. The schema does not itself enforce egress; a future adapter must enforce the same value at the actual network boundary.
 
-Secret visibility is a closed enum and is digest-bound. It is a declared maximum, not evidence that any secret-handling control is already implemented.
+Secret visibility is a closed enum and is digest-bound. `None` permits no secret metadata or values; `MetadataOnly` permits non-secret metadata but no secret values. Schema v1 cannot represent explicit secret-reference access because it carries no exact reference identifiers; that capability requires a future schema version that binds every reference. This is a declared maximum, not evidence that any secret-handling control is already implemented.
 
 ## 3. Canonical binary encoding
 
