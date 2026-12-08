@@ -77,7 +77,14 @@ pub(crate) struct AuthorizationBudgets {
     pub max_patch_bytes: u64,
 }
 
-/// Identity and exact-byte digest of the trusted policy used for this task.
+/// Exact identity of a repository participating in the task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RepositoryIdentity {
+    pub repository_id: u64,
+    pub repository_name: String,
+}
+
+/// Identity and exact-byte digest of the trusted base policy used for this task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TrustedPolicyIdentity {
     pub repository_id: u64,
@@ -102,11 +109,12 @@ pub(crate) struct AuthorizationDocument {
     pub task_id: String,
     pub task_summary: String,
     pub subject_id: String,
-    pub repository_id: u64,
-    pub repository_name: String,
+    pub base_repository: RepositoryIdentity,
+    pub candidate_repository: RepositoryIdentity,
     pub base_commit: String,
     pub candidate_commit: String,
-    pub branch_ref: String,
+    pub base_ref: String,
+    pub candidate_ref: String,
     pub operations: BTreeSet<AuthorizedOperation>,
     pub allowed_paths: BTreeSet<String>,
     pub budgets: AuthorizationBudgets,
@@ -150,14 +158,12 @@ impl AuthorizationDocument {
             validate_identifier(value)?;
         }
         validate_text(&self.task_summary)?;
-        validate_repository_name(&self.repository_name)?;
+        validate_repository_identity(&self.base_repository)?;
+        validate_repository_identity(&self.candidate_repository)?;
         validate_commit(&self.base_commit)?;
         validate_commit(&self.candidate_commit)?;
-        validate_branch_ref(&self.branch_ref)?;
-
-        if self.repository_id == 0 {
-            return Err(DocumentError::InvalidRepository);
-        }
+        validate_branch_ref(&self.base_ref)?;
+        validate_branch_ref(&self.candidate_ref)?;
         if self.operations.is_empty()
             || self
                 .operations
@@ -184,8 +190,8 @@ impl AuthorizationDocument {
         }
 
         validate_repository_name(&self.trusted_policy.repository_name)?;
-        if self.trusted_policy.repository_id != self.repository_id
-            || self.trusted_policy.repository_name != self.repository_name
+        if self.trusted_policy.repository_id != self.base_repository.repository_id
+            || self.trusted_policy.repository_name != self.base_repository.repository_name
             || self.trusted_policy.version == 0
         {
             return Err(DocumentError::InvalidPolicyIdentity);
@@ -219,25 +225,28 @@ impl AuthorizationDocument {
         push_string_field(&mut output, 7, &self.task_id)?;
         push_string_field(&mut output, 8, &self.task_summary)?;
         push_string_field(&mut output, 9, &self.subject_id)?;
-        push_u64_field(&mut output, 10, self.repository_id)?;
-        push_string_field(&mut output, 11, &self.repository_name)?;
-        push_string_field(&mut output, 12, &self.base_commit)?;
-        push_string_field(&mut output, 13, &self.candidate_commit)?;
-        push_string_field(&mut output, 14, &self.branch_ref)?;
+        push_u64_field(&mut output, 10, self.base_repository.repository_id)?;
+        push_string_field(&mut output, 11, &self.base_repository.repository_name)?;
+        push_u64_field(&mut output, 12, self.candidate_repository.repository_id)?;
+        push_string_field(&mut output, 13, &self.candidate_repository.repository_name)?;
+        push_string_field(&mut output, 14, &self.base_commit)?;
+        push_string_field(&mut output, 15, &self.candidate_commit)?;
+        push_string_field(&mut output, 16, &self.base_ref)?;
+        push_string_field(&mut output, 17, &self.candidate_ref)?;
 
         let mut operations = Vec::new();
         push_count(&mut operations, self.operations.len())?;
         for operation in &self.operations {
             operations.extend_from_slice(&operation.code().to_be_bytes());
         }
-        push_field(&mut output, 15, &operations)?;
+        push_field(&mut output, 18, &operations)?;
 
         let mut paths = Vec::new();
         push_count(&mut paths, self.allowed_paths.len())?;
         for path in &self.allowed_paths {
             push_length_prefixed(&mut paths, path.as_bytes())?;
         }
-        push_field(&mut output, 16, &paths)?;
+        push_field(&mut output, 19, &paths)?;
 
         let mut budgets = Vec::new();
         budgets.extend_from_slice(&self.budgets.total_operations.to_be_bytes());
@@ -251,7 +260,7 @@ impl AuthorizationDocument {
         budgets.extend_from_slice(&self.budgets.execution_units.to_be_bytes());
         budgets.extend_from_slice(&self.budgets.max_retries.to_be_bytes());
         budgets.extend_from_slice(&self.budgets.max_patch_bytes.to_be_bytes());
-        push_field(&mut output, 17, &budgets)?;
+        push_field(&mut output, 20, &budgets)?;
 
         let mut network = Vec::new();
         match &self.network_egress {
@@ -264,18 +273,18 @@ impl AuthorizationDocument {
                 }
             }
         }
-        push_field(&mut output, 18, &network)?;
-        push_u16_field(&mut output, 19, self.secret_visibility as u16)?;
+        push_field(&mut output, 21, &network)?;
+        push_u16_field(&mut output, 22, self.secret_visibility as u16)?;
 
         let mut policy = Vec::new();
         policy.extend_from_slice(&self.trusted_policy.repository_id.to_be_bytes());
         push_length_prefixed(&mut policy, self.trusted_policy.repository_name.as_bytes())?;
         policy.extend_from_slice(&self.trusted_policy.version.to_be_bytes());
         policy.extend_from_slice(&self.trusted_policy.sha256);
-        push_field(&mut output, 20, &policy)?;
+        push_field(&mut output, 23, &policy)?;
 
-        push_u64_field(&mut output, 21, self.expires_at_utc_ms)?;
-        push_u64_field(&mut output, 22, self.trust_epoch)?;
+        push_u64_field(&mut output, 24, self.expires_at_utc_ms)?;
+        push_u64_field(&mut output, 25, self.trust_epoch)?;
         Ok(output)
     }
 
@@ -347,6 +356,13 @@ fn validate_text(value: &str) -> Result<(), DocumentError> {
         return Err(DocumentError::InvalidText);
     }
     Ok(())
+}
+
+fn validate_repository_identity(identity: &RepositoryIdentity) -> Result<(), DocumentError> {
+    if identity.repository_id == 0 {
+        return Err(DocumentError::InvalidRepository);
+    }
+    validate_repository_name(&identity.repository_name)
 }
 
 fn validate_repository_name(value: &str) -> Result<(), DocumentError> {
@@ -605,11 +621,18 @@ mod tests {
             task_id: "task-01".into(),
             task_summary: "Prepare a bounded engineering change".into(),
             subject_id: "syntra-guardian".into(),
-            repository_id: 123_456,
-            repository_name: "gd2bk1ng/syntra_guardian".into(),
+            base_repository: RepositoryIdentity {
+                repository_id: 123_456,
+                repository_name: "gd2bk1ng/syntra_guardian".into(),
+            },
+            candidate_repository: RepositoryIdentity {
+                repository_id: 654_321,
+                repository_name: "gd2bk1ng/syntra_guardian-fork".into(),
+            },
             base_commit: "0123456789abcdef0123456789abcdef01234567".into(),
             candidate_commit: "89abcdef0123456789abcdef0123456789abcdef".into(),
-            branch_ref: "refs/heads/implementation/example".into(),
+            base_ref: "refs/heads/main".into(),
+            candidate_ref: "refs/heads/implementation/example".into(),
             operations: BTreeSet::from([
                 AuthorizedOperation::InspectSnapshot,
                 AuthorizedOperation::EvaluatePolicy,
@@ -694,13 +717,13 @@ mod tests {
         changed!(subject_id, "other-subject".into());
         {
             let mut document = fixture();
-            document.repository_id = 123_457;
+            document.base_repository.repository_id = 123_457;
             document.trusted_policy.repository_id = 123_457;
             variants.push(document);
         }
         {
             let mut document = fixture();
-            document.repository_name = "other/repository".into();
+            document.base_repository.repository_name = "other/repository".into();
             document.trusted_policy.repository_name = "other/repository".into();
             variants.push(document);
         }
