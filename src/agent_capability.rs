@@ -1513,7 +1513,10 @@ mod tests {
         assert_eq!(ledger.grants.len(), 1);
         assert_eq!(ledger.consumed_authorizations.len(), 1);
         assert_eq!(
-            ledger.consumed_authorizations.get("auth-1").map(String::as_str),
+            ledger
+                .consumed_authorizations
+                .get("auth-1")
+                .map(String::as_str),
             Some("auth-digest")
         );
         let issued = ledger
@@ -1523,7 +1526,10 @@ mod tests {
             .find(|event| event.kind == "grant_issued")
             .expect("grant issuance evidence");
         assert_eq!(issued.authorization_event_id.as_deref(), Some("auth-1"));
-        assert_eq!(issued.authorization_event_digest.as_deref(), Some("auth-digest"));
+        assert_eq!(
+            issued.authorization_event_digest.as_deref(),
+            Some("auth-digest")
+        );
     }
 
     #[test]
@@ -1548,14 +1554,22 @@ mod tests {
         );
         {
             let ledger = host.ledger.lock().expect("ledger");
-            assert!(!ledger.consumed_authorizations.contains_key("auth-evidence-retry"));
+            assert!(
+                !ledger
+                    .consumed_authorizations
+                    .contains_key("auth-evidence-retry")
+            );
             assert_eq!(ledger.grants.len(), 1);
         }
 
-        host.issue(authorization).expect("retry after evidence recovers");
+        host.issue(authorization)
+            .expect("retry after evidence recovers");
         let ledger = host.ledger.lock().expect("ledger");
         assert_eq!(
-            ledger.consumed_authorizations.get("auth-evidence-retry").map(String::as_str),
+            ledger
+                .consumed_authorizations
+                .get("auth-evidence-retry")
+                .map(String::as_str),
             Some("evidence-retry-digest")
         );
         assert_eq!(ledger.grants.len(), 2);
@@ -1598,7 +1612,9 @@ mod tests {
         assert_eq!(
             results
                 .iter()
-                .filter(|result| result.as_ref().err() == Some(&Denial::AuthorizationAlreadyConsumed))
+                .filter(
+                    |result| result.as_ref().err() == Some(&Denial::AuthorizationAlreadyConsumed)
+                )
                 .count(),
             15
         );
@@ -1645,7 +1661,11 @@ mod tests {
         assert_eq!(ledger.next_sequence, 2);
         assert_eq!(ledger.grants.len(), 1);
         assert_eq!(ledger.evidence.events, before);
-        assert!(!ledger.consumed_authorizations.contains_key("auth-counter-exhaustion"));
+        assert!(
+            !ledger
+                .consumed_authorizations
+                .contains_key("auth-counter-exhaustion")
+        );
         assert!(!ledger.poisoned);
     }
 
@@ -1677,7 +1697,11 @@ mod tests {
         assert_eq!(ledger.next_sequence, u64::MAX);
         assert_eq!(ledger.grants.len(), 1);
         assert_eq!(ledger.evidence.events, before);
-        assert!(!ledger.consumed_authorizations.contains_key("auth-sequence-exhaustion"));
+        assert!(
+            !ledger
+                .consumed_authorizations
+                .contains_key("auth-sequence-exhaustion")
+        );
         assert!(!ledger.poisoned);
     }
 
