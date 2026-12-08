@@ -146,6 +146,8 @@ struct EvidenceEvent {
     sequence: u64,
     kind: &'static str,
     grant_id: u64,
+    authorization_event_id: Option<String>,
+    authorization_event_digest: Option<String>,
     reservation_id: Option<u64>,
     operation: Option<OperationKind>,
     reason: Option<Denial>,
@@ -279,6 +281,8 @@ impl HostAuthority {
             sequence: ledger.next_sequence,
             kind: "grant_issued",
             grant_id: id,
+            authorization_event_id: Some(authorization.event_id.clone()),
+            authorization_event_digest: Some(authorization.event_digest.clone()),
             reservation_id: None,
             operation: None,
             reason: None,
@@ -330,6 +334,8 @@ impl HostAuthority {
             sequence: ledger.next_sequence,
             kind: "grant_revoked",
             grant_id: handle.id,
+            authorization_event_id: None,
+            authorization_event_digest: None,
             reservation_id: None,
             operation: None,
             reason: None,
@@ -377,6 +383,8 @@ impl HostAuthority {
                     sequence: ledger.next_sequence,
                     kind: "operation_rejected",
                     grant_id: handle.id,
+                    authorization_event_id: None,
+                    authorization_event_digest: None,
                     reservation_id: None,
                     operation: Some(operation),
                     reason: Some(reason),
@@ -452,6 +460,8 @@ impl HostAuthority {
             sequence: ledger.next_sequence,
             kind: "operation_reserved",
             grant_id: handle.id,
+            authorization_event_id: None,
+            authorization_event_digest: None,
             reservation_id: Some(reservation_id),
             operation: Some(request.operation),
             reason: None,
@@ -571,6 +581,8 @@ fn settle_reservation(
         sequence: ledger.next_sequence,
         kind: "operation_settled",
         grant_id: reservation.grant_id,
+        authorization_event_id: None,
+        authorization_event_digest: None,
         reservation_id: Some(reservation_id),
         operation: Some(reservation.operation),
         reason: None,
@@ -1483,10 +1495,17 @@ mod tests {
             Some(Denial::AuthorizationAlreadyConsumed)
         );
 
-        let mut altered = authorization;
+        let mut altered = authorization.clone();
         altered.event_digest = "different-digest".into();
         assert_eq!(
             host.issue(altered).err(),
+            Some(Denial::AuthorizationAlreadyConsumed)
+        );
+
+        let mut altered_scope = authorization;
+        altered_scope.scope.task_id = "different-task".into();
+        assert_eq!(
+            host.issue(altered_scope).err(),
             Some(Denial::AuthorizationAlreadyConsumed)
         );
 
@@ -1497,10 +1516,14 @@ mod tests {
             ledger.consumed_authorizations.get("auth-1").map(String::as_str),
             Some("auth-digest")
         );
-        assert_eq!(
-            ledger.evidence.events.iter().filter(|event| event.kind == "grant_issued").count(),
-            1
-        );
+        let issued = ledger
+            .evidence
+            .events
+            .iter()
+            .find(|event| event.kind == "grant_issued")
+            .expect("grant issuance evidence");
+        assert_eq!(issued.authorization_event_id.as_deref(), Some("auth-1"));
+        assert_eq!(issued.authorization_event_digest.as_deref(), Some("auth-digest"));
     }
 
     #[test]
