@@ -1622,6 +1622,7 @@ mod tests {
         assert_eq!(ledger.next_sequence, 2);
         assert_eq!(ledger.grants.len(), 1);
         assert_eq!(ledger.evidence.events, before);
+        assert!(!ledger.consumed_authorizations.contains_key("auth-counter-exhaustion"));
         assert!(!ledger.poisoned);
     }
 
@@ -1653,6 +1654,7 @@ mod tests {
         assert_eq!(ledger.next_sequence, u64::MAX);
         assert_eq!(ledger.grants.len(), 1);
         assert_eq!(ledger.evidence.events, before);
+        assert!(!ledger.consumed_authorizations.contains_key("auth-sequence-exhaustion"));
         assert!(!ledger.poisoned);
     }
 
