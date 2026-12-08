@@ -1575,7 +1575,7 @@ mod tests {
         assert_eq!(
             results
                 .iter()
-                .filter(|result| **result == Err(Denial::AuthorizationAlreadyConsumed))
+                .filter(|result| result.as_ref().err() == Some(&Denial::AuthorizationAlreadyConsumed))
                 .count(),
             15
         );
