@@ -89,6 +89,7 @@ pub(crate) enum Denial {
     InvalidPath,
     OperationDenied,
     Replay,
+    AuthorizationAlreadyConsumed,
     BudgetExhausted,
     EvidenceUnavailable,
     LedgerUnavailable,
@@ -145,6 +146,8 @@ struct EvidenceEvent {
     sequence: u64,
     kind: &'static str,
     grant_id: u64,
+    authorization_event_id: Option<String>,
+    authorization_event_digest: Option<String>,
     reservation_id: Option<u64>,
     operation: Option<OperationKind>,
     reason: Option<Denial>,
@@ -178,6 +181,7 @@ struct Ledger {
     next_reservation_id: u64,
     next_sequence: u64,
     grants: HashMap<u64, GrantState>,
+    consumed_authorizations: BTreeMap<String, String>,
     reservations: HashMap<u64, Reservation>,
     operation_ids: BTreeSet<(u64, String)>,
     idempotency_keys: BTreeSet<(u64, String)>,
@@ -192,6 +196,7 @@ impl Default for Ledger {
             next_reservation_id: 1,
             next_sequence: 1,
             grants: HashMap::new(),
+            consumed_authorizations: BTreeMap::new(),
             reservations: HashMap::new(),
             operation_ids: BTreeSet::new(),
             idempotency_keys: BTreeSet::new(),
@@ -255,6 +260,12 @@ impl HostAuthority {
             return Err(Denial::LedgerUnavailable);
         }
         validate_authorization(&authorization, self.clock.now())?;
+        if ledger
+            .consumed_authorizations
+            .contains_key(&authorization.event_id)
+        {
+            return Err(Denial::AuthorizationAlreadyConsumed);
+        }
         let id = ledger.next_grant_id;
         let generation = 1;
         // Preflight every monotonic identifier before evidence or state mutation.
@@ -270,6 +281,8 @@ impl HostAuthority {
             sequence: ledger.next_sequence,
             kind: "grant_issued",
             grant_id: id,
+            authorization_event_id: Some(authorization.event_id.clone()),
+            authorization_event_digest: Some(authorization.event_digest.clone()),
             reservation_id: None,
             operation: None,
             reason: None,
@@ -277,6 +290,13 @@ impl HostAuthority {
         if ledger.evidence.append(event).is_err() {
             return Err(Denial::EvidenceUnavailable);
         }
+        // The authorization event is consumed only after its grant-issued evidence
+        // append succeeds. The ledger lock makes consumption and grant creation one
+        // indivisible coordinator transition; a failed preflight/append is retryable.
+        ledger.consumed_authorizations.insert(
+            authorization.event_id.clone(),
+            authorization.event_digest.clone(),
+        );
         ledger.next_sequence = next_sequence;
         ledger.next_grant_id = next_grant_id;
         ledger.grants.insert(
@@ -314,6 +334,8 @@ impl HostAuthority {
             sequence: ledger.next_sequence,
             kind: "grant_revoked",
             grant_id: handle.id,
+            authorization_event_id: None,
+            authorization_event_digest: None,
             reservation_id: None,
             operation: None,
             reason: None,
@@ -361,6 +383,8 @@ impl HostAuthority {
                     sequence: ledger.next_sequence,
                     kind: "operation_rejected",
                     grant_id: handle.id,
+                    authorization_event_id: None,
+                    authorization_event_digest: None,
                     reservation_id: None,
                     operation: Some(operation),
                     reason: Some(reason),
@@ -436,6 +460,8 @@ impl HostAuthority {
             sequence: ledger.next_sequence,
             kind: "operation_reserved",
             grant_id: handle.id,
+            authorization_event_id: None,
+            authorization_event_digest: None,
             reservation_id: Some(reservation_id),
             operation: Some(request.operation),
             reason: None,
@@ -555,6 +581,8 @@ fn settle_reservation(
         sequence: ledger.next_sequence,
         kind: "operation_settled",
         grant_id: reservation.grant_id,
+        authorization_event_id: None,
+        authorization_event_digest: None,
         reservation_id: Some(reservation_id),
         operation: Some(reservation.operation),
         reason: None,
@@ -1450,17 +1478,176 @@ mod tests {
     }
 
     #[test]
+    fn authorization_event_can_issue_only_one_grant_even_with_changed_digest() {
+        let (host, _, handle) = fixture();
+        let authorization = host
+            .ledger
+            .lock()
+            .expect("ledger")
+            .grants
+            .get(&handle.id)
+            .expect("grant")
+            .authorization
+            .clone();
+
+        assert_eq!(
+            host.issue(authorization.clone()).err(),
+            Some(Denial::AuthorizationAlreadyConsumed)
+        );
+
+        let mut altered = authorization.clone();
+        altered.event_digest = "different-digest".into();
+        assert_eq!(
+            host.issue(altered).err(),
+            Some(Denial::AuthorizationAlreadyConsumed)
+        );
+
+        let mut altered_scope = authorization;
+        altered_scope.scope.task_id = "different-task".into();
+        assert_eq!(
+            host.issue(altered_scope).err(),
+            Some(Denial::AuthorizationAlreadyConsumed)
+        );
+
+        let ledger = host.ledger.lock().expect("ledger");
+        assert_eq!(ledger.grants.len(), 1);
+        assert_eq!(ledger.consumed_authorizations.len(), 1);
+        assert_eq!(
+            ledger
+                .consumed_authorizations
+                .get("auth-1")
+                .map(String::as_str),
+            Some("auth-digest")
+        );
+        let issued = ledger
+            .evidence
+            .events
+            .iter()
+            .find(|event| event.kind == "grant_issued")
+            .expect("grant issuance evidence");
+        assert_eq!(issued.authorization_event_id.as_deref(), Some("auth-1"));
+        assert_eq!(
+            issued.authorization_event_digest.as_deref(),
+            Some("auth-digest")
+        );
+    }
+
+    #[test]
+    fn authorization_is_not_consumed_when_grant_evidence_append_fails() {
+        let (host, _, handle) = fixture();
+        let mut authorization = host
+            .ledger
+            .lock()
+            .expect("ledger")
+            .grants
+            .get(&handle.id)
+            .expect("grant")
+            .authorization
+            .clone();
+        authorization.event_id = "auth-evidence-retry".into();
+        authorization.event_digest = "evidence-retry-digest".into();
+
+        host.fail_next_evidence_append();
+        assert_eq!(
+            host.issue(authorization.clone()).err(),
+            Some(Denial::EvidenceUnavailable)
+        );
+        {
+            let ledger = host.ledger.lock().expect("ledger");
+            assert!(
+                !ledger
+                    .consumed_authorizations
+                    .contains_key("auth-evidence-retry")
+            );
+            assert_eq!(ledger.grants.len(), 1);
+        }
+
+        host.issue(authorization)
+            .expect("retry after evidence recovers");
+        let ledger = host.ledger.lock().expect("ledger");
+        assert_eq!(
+            ledger
+                .consumed_authorizations
+                .get("auth-evidence-retry")
+                .map(String::as_str),
+            Some("evidence-retry-digest")
+        );
+        assert_eq!(ledger.grants.len(), 2);
+    }
+
+    #[test]
+    fn concurrent_replay_of_one_authorization_creates_exactly_one_grant() {
+        let (host, _, handle) = fixture();
+        let mut authorization = host
+            .ledger
+            .lock()
+            .expect("ledger")
+            .grants
+            .get(&handle.id)
+            .expect("grant")
+            .authorization
+            .clone();
+        authorization.event_id = "auth-concurrent-replay".into();
+        authorization.event_digest = "concurrent-replay-digest".into();
+
+        let host = Arc::new(host);
+        let barrier = Arc::new(std::sync::Barrier::new(17));
+        let mut threads = Vec::new();
+        for _ in 0..16 {
+            let host = Arc::clone(&host);
+            let barrier = Arc::clone(&barrier);
+            let authorization = authorization.clone();
+            threads.push(thread::spawn(move || {
+                barrier.wait();
+                host.issue(authorization)
+            }));
+        }
+        barrier.wait();
+
+        let results = threads
+            .into_iter()
+            .map(|thread| thread.join().expect("authorization thread"))
+            .collect::<Vec<_>>();
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(
+            results
+                .iter()
+                .filter(
+                    |result| result.as_ref().err() == Some(&Denial::AuthorizationAlreadyConsumed)
+                )
+                .count(),
+            15
+        );
+
+        let ledger = host.ledger.lock().expect("ledger");
+        assert_eq!(ledger.grants.len(), 2);
+        assert_eq!(ledger.consumed_authorizations.len(), 2);
+        assert_eq!(
+            ledger
+                .evidence
+                .events
+                .iter()
+                .filter(|event| event.kind == "grant_issued")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
     fn grant_identifier_exhaustion_fails_before_evidence_or_state_mutation() {
         let (host, _, handle) = fixture();
         let authorization = {
             let mut ledger = host.ledger.lock().expect("ledger");
             ledger.next_grant_id = u64::MAX;
-            ledger
+            let mut authorization = ledger
                 .grants
                 .get(&handle.id)
                 .expect("existing grant")
                 .authorization
-                .clone()
+                .clone();
+            authorization.event_id = "auth-counter-exhaustion".into();
+            authorization.event_digest = "counter-exhaustion-digest".into();
+            authorization
         };
         let before = host.evidence();
 
@@ -1474,6 +1661,11 @@ mod tests {
         assert_eq!(ledger.next_sequence, 2);
         assert_eq!(ledger.grants.len(), 1);
         assert_eq!(ledger.evidence.events, before);
+        assert!(
+            !ledger
+                .consumed_authorizations
+                .contains_key("auth-counter-exhaustion")
+        );
         assert!(!ledger.poisoned);
     }
 
@@ -1483,12 +1675,15 @@ mod tests {
         let authorization = {
             let mut ledger = host.ledger.lock().expect("ledger");
             ledger.next_sequence = u64::MAX;
-            ledger
+            let mut authorization = ledger
                 .grants
                 .get(&handle.id)
                 .expect("existing grant")
                 .authorization
-                .clone()
+                .clone();
+            authorization.event_id = "auth-sequence-exhaustion".into();
+            authorization.event_digest = "sequence-exhaustion-digest".into();
+            authorization
         };
         let before = host.evidence();
 
@@ -1502,6 +1697,11 @@ mod tests {
         assert_eq!(ledger.next_sequence, u64::MAX);
         assert_eq!(ledger.grants.len(), 1);
         assert_eq!(ledger.evidence.events, before);
+        assert!(
+            !ledger
+                .consumed_authorizations
+                .contains_key("auth-sequence-exhaustion")
+        );
         assert!(!ledger.poisoned);
     }
 
