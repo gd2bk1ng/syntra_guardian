@@ -1,0 +1,458 @@
+# Phase B Slice B: Authenticator and Approval Ingress Implementation Plan
+
+**Status:** Proposed implementation plan; documentation-only; approval required before implementation
+**Parent design:** PR #42, amended by PR #43
+**Plan branch base:** `architecture/phase-b-slice-b-design-review-amendments`
+**Exact base commit:** `7eb4b4e60226ce5cdae0dc8897c5100a56fd5ee7`
+**Scope:** Host-controlled WebAuthn enrollment and approval ingress, trusted local presentation, and process-local challenge lifecycle
+**Explicit boundary:** No production grant issuance, durable storage, repository operations, or autonomous engineering authority
+
+## 1. Executive decision
+
+Implement Slice B as a narrowly scoped host-side approval ingress around the existing private Slice A `AuthorizationDocument`. The first authenticator protocol is WebAuthn with required user verification. A trusted, host-installed approval client presents the complete immutable document, obtains an explicit maintainer gesture, and completes a fresh WebAuthn ceremony.
+
+A successful ceremony may produce only a crate-private, non-serializable `VerifiedAuthorization` value. That value is evidence that the host ingress verified one credential ceremony against one exact document digest. It is **not** a capability handle, does not authorize an operation by itself, and remains disconnected from the capability coordinator.
+
+Slice B uses process-local challenge and credential state for deterministic development and tests only. It does not claim restart-safe or cross-process replay resistance. Slice C must supply durable state and atomic transactions; Slice D must separately connect verified authorization to durable grant issuance.
+
+The first release target is Debian 13 Trixie on the user's local Linux development environment. Browser support is not inferred from the operating system or user-agent string: exact browser builds and authenticator combinations must be tested and recorded before the platform is declared supported.
+
+## 2. Frozen scope and exclusions
+
+### Included
+
+- One configured maintainer principal; multiple credentials may map to that same principal.
+- Local-console-only initial enrollment, credential addition, replacement, revocation, and recovery workflows.
+- A dedicated host authorization service identity, separated from the agent identity.
+- A narrow root-controlled bootstrap helper and authenticated local IPC handoff.
+- A fixed, host-configured, loopback-only approval origin and RP ID.
+- A host-installed, repository-independent approval UI that renders directly from the immutable Slice A document.
+- A maintained Rust WebAuthn relying-party library behind a small internal adapter.
+- Strict client-data pre-validation, bounded request parsing, and WebAuthn registration/assertion verification.
+- Process-local challenge/session lifecycle, serialized one-time consumption, and revocation ordering.
+- A fake/in-memory store contract, deterministic tests, sanitized outcomes, and bounded evidence events.
+
+### Explicitly excluded
+
+- SQLite, persistent credentials, durable challenge consumption, restart recovery, anti-rollback, backup/restore, or durable evidence.
+- Connecting `VerifiedAuthorization` to `agent_capability`, the production review engine, CLI, or operation adapters.
+- Filesystem write, shell/process execution, network egress, GitHub, model-provider, or repository adapters.
+- Repository edits, commits, pushes, PR reviews/approvals, merges, releases, deployments, or autonomous privilege expansion.
+- Multiple maintainer principals, quorum, delegation, agent identity, or a mandatory second human reviewer.
+- Changes to GitHub App permissions, branch rulesets, required checks, protected branches, or `main`.
+- Real maintainer credential enrollment during automated tests.
+- Any SOC 2 certification or production-security claim.
+
+## 3. Component architecture and trust boundaries
+
+| Component | Runs as / trusts | Responsibility | Prohibited authority |
+|---|---|---|---|
+| Agent / model | Untrusted agent identity | Submit a task request and receive non-sensitive status | Cannot select principal/request/challenge IDs, read credentials, access approval IPC, approve, or mint authority |
+| Host task adapter | Host-controlled caller with authenticated service IPC identity | Freeze the task, obtain host-generated request identity, and submit one frozen document for approval | Cannot treat agent correlation metadata as authority; agent IPC identity is rejected |
+| Authorization document adapter | Host process | Accept one validated Slice A document and retain its exact immutable value, canonical bytes, and digest | Cannot reconstruct scope from display strings or mutable repository data |
+| Authorization service | Dedicated non-login OS identity | Own credentials, sessions, challenges, WebAuthn verification, and revocation | Cannot issue grants or execute repository operations in Slice B |
+| Approval client | Maintainer's browser; host-installed assets only | Display full scope and collect an explicit gesture | Cannot load code/assets from PRs, task text, repositories, models, or remote CDNs |
+| Bootstrap helper | Privileged local-console utility | Create and hand off a one-use enrollment bootstrap authorization | Cannot expose nonce material to agent, browser JavaScript, environment, logs, or command line |
+| WebAuthn adapter | Authorization service | Call the selected library's safe registration/assertion APIs | Cannot trust client-supplied verification booleans or bypass protocol validation |
+| Slice B state store | In-process memory only | Deterministic state transitions and synchronization | Cannot claim persistence, crash recovery, or cross-process exclusivity |
+| Slice C durable store | Not implemented in this slice | Later durable transaction boundary | Must not be simulated or claimed by Slice B |
+
+### 3.1 Process and operating-system boundary
+
+The authorization service must run under a dedicated non-login service account, distinct from the agent process identity. Credential records, challenge state, and service-owned secrets must be inaccessible to the agent by filesystem permissions and IPC policy.
+
+The approval browser runs as the maintainer's desktop user and communicates with the service only through the fixed loopback HTTP origin. The browser does not read service files or bootstrap nonce material. The host task coordinator submits a frozen document through a separate authenticated local IPC channel; the service checks peer credentials and rejects the agent identity. The browser-facing HTTP API cannot create an approval request or choose a document, principal, request ID, or challenge.
+
+A privileged local-console helper performs initial bootstrap. It communicates with the service over a narrowly scoped Unix-domain socket. The service validates peer credentials using Linux kernel-provided peer identity (for example, `SO_PEERCRED`) and accepts only the expected privileged helper identity and protocol version. Socket ownership, mode, parent-directory permissions, and lifecycle are checked. No agent-callable bootstrap endpoint exists.
+
+If the host cannot establish a distinct service identity and enforce the IPC boundary, the service must remain disabled/non-authorizing. Same-UID operation is not an acceptable silent fallback. Root, kernel, compromised host administrator, compromised service, compromised browser, and compromised approval UI remain outside the assurance boundary.
+
+## 4. Browser origin, RP ID, and local transport
+
+### 4.1 Candidate configuration (not yet frozen)
+
+The preferred candidate for the first compatibility spike is:
+
+- Origin: `http://localhost:<fixed-configured-port>`
+- RP ID: `localhost`
+- Service audience: a host-generated, installation-specific opaque identifier.
+- Listener: explicit IPv4 and IPv6 loopback sockets where supported; never wildcard or LAN binding.
+- Host header: exact configured `localhost:<port>` authority.
+- No port randomization. If the configured port is occupied, startup fails closed and reports a sanitized configuration error.
+
+This is a candidate, not a finalized production configuration. The exact port and whether dual-stack loopback binding is reliable must be tested before implementation approval. No origin may be inferred from `Host`, `Origin`, forwarded headers, DNS, or browser input.
+
+The standards permit potentially trustworthy loopback origins, and Chromium documents WebAuthn support for HTTP localhost origins. MDN documents localhost/loopback secure-context behavior and Firefox's localhost support. Those standards and vendor statements do not replace an end-to-end test of the exact Debian package/browser builds and the selected WebAuthn library. See the references in §14.
+
+### 4.2 Required request checks
+
+- Require exact configured `Origin` on state-changing browser requests.
+- Require exact `Host` authority and reject unexpected hostnames, ports, user-info, paths, suffix matches, and alternate loopback spellings.
+- Bind only to loopback addresses; independently verify the accepted local socket destination.
+- Reject requests arriving on non-loopback interfaces.
+- Apply CSRF protections, strict same-origin behavior, restrictive CORS (prefer no CORS), Fetch Metadata checks where available, and secure session-cookie attributes appropriate to the selected local transport.
+- Do not trust forwarded headers or proxy metadata.
+- The HTTP surface is limited to reading an already-created session presentation and submitting a WebAuthn response for that session. It cannot create sessions, select scope or principals, mint challenges, enroll or revoke credentials, or invoke bootstrap.
+- New approval requests and challenge creation are accepted only from the authenticated host task coordinator IPC peer. The service rejects requests from the agent UID and all unrecognized peers.
+- Use a restrictive Content Security Policy; no third-party scripts, styles, fonts, images, or runtime assets.
+- Disable embedding with appropriate response headers and frame policy.
+- Use bounded request bodies and bounded concurrent connections.
+- Do not use browser storage as the authority for challenge state; server-side session/challenge state is authoritative.
+
+### 4.3 Browser compatibility gate
+
+The implementation plan does not assert a browser support matrix yet. Before implementation approval, record exact Debian package versions and exact browser versions for at least:
+- The user's installed Chromium-based browser.
+- Debian's supported Firefox ESR build.
+- Any additional browser only if the user explicitly wants it supported.
+
+For each exact build, test `window.isSecureContext`, `PublicKeyCredential` availability, registration, assertion, required user verification, credential cancellation, and restart/session behavior. Test both supported loopback address families and the exact configured origin/RP ID. A browser failing any required ceremony is unsupported; there is no insecure-origin fallback.
+
+## 5. WebAuthn library and cryptographic policy
+
+### 5.1 Candidate assessment
+
+The initial candidate for a safe high-level relying-party API is `webauthn-rs`, with the current documentation search showing version 0.5.5. Its documentation recommends using the safe high-level crate rather than `webauthn-rs-core` directly, documents server-side registration/authentication state, and describes passkey and security-key flows. It also documents a prior SUSE Product Security audit. This is useful evidence for shortlisting, not a completed dependency approval or proof that the library meets every Guardian-specific requirement.
+
+A newer, less-established pure-Rust crate also appeared in discovery. It is not preferred over the established high-level candidate without a comparative security and compatibility review. Do not implement WebAuthn cryptography manually and do not depend directly on the low-level `webauthn-rs-core` API.
+
+Before adding any dependency, the implementation PR must record:
+- Exact crate version and license review.
+- Current maintenance/release activity and Rust version requirements.
+- Security advisory and known-vulnerability review for the crate and transitive dependency graph.
+- Public API review for registration, assertion, required UV, `attestation=none`, user-handle semantics, backup flags, and credential serialization.
+- Parser limits and exact raw client-data handling.
+- Supported COSE algorithms and cryptographic implementation.
+- Error behavior and whether any error leaks credential or challenge data.
+- Whether the library can enforce the Guardian origin, `crossOrigin`, `topOrigin`, and duplicate-key requirements without weakening its own verification.
+- Test vectors and interoperability results on the supported browser matrix.
+
+Do not enable optional library features that weaken user verification or move authentication state into client-controlled storage. Registration/authentication state must remain host-side.
+
+### 5.2 Provisional algorithm direction
+
+Start the compatibility evaluation with ES256 (COSE `-7`) as the baseline candidate. Consider EdDSA (COSE `-8`) only if the selected library and intended authenticators pass the same interoperability and security tests. Do not enable RS1, SHA-1, unknown algorithms, or arbitrary client-selected algorithms. The final allowlist is an explicit implementation-plan gate and must match the actual selected library configuration; it must not be inferred from browser-supplied values.
+
+Attestation conveyance remains `none`. No hardware-backed, device-unique, or manufacturer identity claim is permitted. Synced passkeys and zero/non-monotonic signature counters must be handled according to WebAuthn semantics, not rejected by a simplistic strictly-increasing counter rule.
+
+### 5.3 Strict client-data parser boundary
+
+The verifier must accept valid unknown members and arbitrary JSON member ordering, reject duplicate member names and malformed/ambiguous input, and preserve the exact received `clientDataJSON` bytes for signature verification.
+
+The implementation must not parse into a generic map that silently discards duplicate keys. Use a bounded duplicate-detecting parser/preflight that:
+- Checks byte length before parsing.
+- Requires one complete JSON object, valid UTF-8, correct required-member types, and no trailing non-whitespace data.
+- Rejects duplicate names at every object depth.
+- Tolerates unknown members and arbitrary order.
+- Enforces exact configured origin, expected ceremony type, exact challenge, `crossOrigin` absent/false only, and no `topOrigin` member for this non-embedded client.
+- Retains the original raw bytes and passes those exact bytes into the library's cryptographic verification path.
+
+A preflight parser must not become an alternate WebAuthn verifier. The selected library remains responsible for protocol and cryptographic validation. Before selecting it, prove that the adapter can apply the stricter Guardian parser policy without reconstructing or changing the signed bytes. If the library API does not expose a safe way to preserve and verify the original bytes, stop and reassess the library rather than bypassing its safe API.
+
+## 6. Internal interfaces and data ownership
+
+All interfaces remain crate-private. No public API, CLI flag, environment-variable configuration, or deserialization entry point is added in Slice B.
+
+Proposed conceptual interfaces (names may change during implementation, semantics may not):
+
+| Interface | Required responsibility | Key invariant |
+|---|---|---|
+| `HostApprovalConfig` | Validated immutable origin, RP ID, audience, service identity, authenticated coordinator peer identity, limits, and one principal | Constructed only from host-controlled configuration |
+| `AuthorizationDocumentInput` | Borrow or own the validated Slice A document | One exact immutable document instance is used throughout |
+| `ApprovalSession` | Bind request ID, principal, document version/digest, session ID, and expiry | Created only from an authenticated host-coordinator IPC request; host-generated identifiers only |
+| `WebAuthnAdapter` | Start/finish registration and assertion through the selected safe library | No caller-supplied “verified” flags |
+| `CredentialRecord` | Credential ID, public key/algorithm, principal mapping, RP ID, status, backup metadata, and bounded provenance | Private key material never stored |
+| `ChallengeRecord` | Random challenge, request/session/principal binding, exact document digest, purpose, host/audience/trust epoch, origin/RP ID, expiry, and lifecycle | One challenge for one frozen document and one ceremony |
+| `ApprovalStore` | Narrow state operations for credentials, challenges, sessions, and revocation | Slice B implementation is memory-only |
+| `VerifiedAuthorization` | Private-constructor result containing minimum verified facts and document digest | Not serializable, forgeable, or usable as a capability |
+| `ApprovalEvidenceSink` | Bounded in-memory event collection for tests and diagnostics | No durable/tamper-resistant audit claim |
+
+The exact Rust trait signatures are to be proposed in the implementation PR after the library API review. Avoid designing a generic plugin framework or public extension API for this one fixed authenticator.
+
+### 6.1 Document and digest identity
+
+The approval ingress accepts a validated Slice A document and obtains its schema version, canonical bytes, and raw 32-byte digest once. The same immutable value is used for:
+1. UI rendering.
+2. Challenge record creation.
+3. WebAuthn challenge issuance.
+4. Assertion verification and challenge consumption.
+5. Construction of the private verified result.
+
+No mutable DTO, display string, agent summary, or independently reconstructed document may replace it. If any authority-bearing field changes, the session and challenge are invalidated and a new document must be presented and approved.
+
+### 6.2 Verified result
+
+The result contains only:
+- Host-generated request ID.
+- Principal ID and credential reference.
+- Document schema version and exact 32-byte digest.
+- Challenge ID and host-generated authorization-event ID.
+- Purpose, host ID, audience, and trust epoch.
+- Verification timestamp and bounded verification provenance.
+
+It has private fields, no public constructor, no `Deserialize` implementation, and no agent-controlled construction path. Its type must not implement or imply a capability handle. Slice B must not pass it to the capability coordinator or production review path.
+
+## 7. State machines and synchronization
+
+### 7.1 Enrollment
+
+`Unenrolled -> BootstrapPending -> RegistrationPending -> CredentialActive -> EnrollmentVerified`
+
+Any malformed response, wrong host/principal, replayed/expired nonce, duplicate credential ID, unsupported algorithm, interrupted transaction, or failed assertion leaves the service non-authorizing. The initial credential must complete a fresh assertion before the in-memory test service reports enrollment verified.
+
+### 7.2 Assertion and challenge
+
+`Created -> AssertionVerified -> InMemoryConsumed`
+
+Alternative terminal transitions from `Created`: `Expired` or `Invalidated`. A failed assertion does not produce a verified result. Repeated attempts follow bounded retry policy; a consumed, expired, invalidated, or replaced challenge can never return a result.
+
+### 7.3 Credential and principal lifecycle
+
+- Credential: `PendingRegistration -> Active -> Revoked`.
+- Principal: `Unenrolled -> Active -> Revoked`.
+- Credential addition/replacement requires an assertion from an existing active credential plus proof of the new credential.
+- Revocation invalidates all challenges and sessions that could use the revoked credential/principal.
+- Lost-credential recovery is local-console-only and remains non-authorizing until fresh enrollment is verified. Durable revocation, trust epoch, grant revocation, and anti-rollback are Slice C/E requirements, not Slice B guarantees.
+
+### 7.4 One serialization boundary
+
+One in-process synchronization boundary must serialize:
+- Challenge lookup and state validation.
+- Credential/principal active-state revalidation.
+- Assertion completion decision.
+- Challenge transition to consumed.
+- Verified-result creation.
+- Credential/principal revocation and challenge invalidation.
+
+The implementation must not hold a global lock while performing unbounded parsing or expensive cryptographic work. Instead, perform bounded parsing and cryptographic verification against immutable snapshots, then reacquire the serialization boundary and revalidate challenge/session/credential/principal state before the single consume transition. Revocation and consume must use the same state lock/version protocol so a stale snapshot cannot authorize after revocation.
+
+For a race, the lock-protected state transition determines the order:
+- If revocation/invalidation wins first, assertion completion returns no result.
+- If consume wins first, the result is the one in-process authorization event; subsequent revocation cannot retroactively erase that already returned result, and Slice B must not imply otherwise.
+
+Poisoned synchronization state, counter exhaustion, inconsistent maps, or inability to record the transition fails closed. No panic recovery may manufacture success or silently refund a consumed challenge.
+
+## 8. Bootstrap, credential replacement, and recovery implementation
+
+### 8.1 Initial bootstrap
+
+1. Service starts stopped or explicitly non-authorizing.
+2. Maintainer uses local console and fresh OS privileged authentication.
+3. Root helper creates a CSPRNG-generated, one-use nonce with a short expiry and binds it to the host and the one configured principal.
+4. Nonce is stored root-owned and unreadable by the agent and service account except through the narrow helper handoff.
+5. Helper authenticates the service peer and transfers a one-time enrollment authorization over the protected local socket. No nonce is passed through command-line arguments, environment, browser JavaScript, agent messages, logs, or remote endpoints.
+6. Service validates host, principal, expiry, and one-use state, then begins WebAuthn registration.
+7. Synthetic/test flow records activation only in the in-memory fake store. It does not enable production authorization.
+8. A fresh assertion with the newly registered credential completes the in-memory test lifecycle.
+
+Because durable nonce consumption and credential activation cannot be made crash-safe in Slice B, the bootstrap implementation must be explicitly test/development-only and must not be exposed as a production enrollment command.
+
+### 8.2 Routine credential change
+
+Require an existing credential assertion and new credential proof, bound to one host-generated enrollment transaction and the same principal. In the Slice B in-memory model, activate the new credential and retire the old one as one serialized transition. Tests must prove failures leave the old credential active and the new one inactive. Durable atomicity remains Slice C.
+
+### 8.3 Lost credential
+
+There is no agent-callable endpoint, email reset, recovery token in a prompt, or silent alternate authenticator. The operational design is local-console-only. Slice B may model the transition with fake state but must not claim it can safely recover a real installation. Production recovery is blocked until durable trust-epoch advancement, credential/grant revocation, key rotation, and anti-rollback are implemented and verified in later slices.
+
+## 9. Trusted approval UI and presentation
+
+The UI is installed and updated as part of the trusted Guardian package, independent of the target repository. It has no dynamic scripts, styles, HTML, links, or assets from repository content, PR descriptions, model output, or remote services.
+
+Render directly from the immutable typed document. Display every field required by the Slice A presentation contract:
+- Request/task identity, purpose, task summary, principal, host, and audience.
+- Numeric IDs and exact names for base and candidate repositories.
+- Full base/candidate commits and refs.
+- Every operation, every exact allowed path, and all per-operation/aggregate budgets.
+- Network egress policy and complete allowlist.
+- Secret-visibility class.
+- Trusted base-policy identity, version, and digest.
+- Expiry, trust epoch, schema version, and full document digest.
+- Explicit statement that this approval does not authorize merge, release, or deployment.
+
+Untrusted text must be inert, visibly distinguished, and protected against bidirectional/invisible-character spoofing. Do not silently normalize or alter digest-bound content. Display suspicious controls visibly or reject the approval presentation; never silently strip characters. No authority-bearing field may be clipped, truncated, hidden, or collapsed-only. If the full scope cannot be displayed, approval is blocked.
+
+The explicit confirmation action must name the task and clearly state that the displayed scope is being approved. Page load, focus, notification, keyboard shortcut from another process, agent request, or successful authentication without the pending explicit gesture is not approval.
+
+## 10. Resource limits, errors, and evidence
+
+All limits are host-configured constants or validated host configuration, not agent-selectable values. Initial values must be justified and recorded in the implementation PR.
+
+At minimum bound:
+- Registration/assertion body bytes and decoded WebAuthn field sizes.
+- JSON/CBOR/COSE parser depth, collection counts, and allocation.
+- Outstanding challenges per host, principal, request, and session.
+- Pending enrollment transactions and active sessions.
+- Concurrent connections and cryptographic verification work.
+- Attempts per session/principal with bounded backoff that cannot be trivially weaponized by the agent into permanent maintainer lockout.
+- Challenge lifetime using a monotonic clock; default target remains two minutes unless compatibility testing justifies another short value.
+
+Sanitized error categories should distinguish configuration unavailable, unsupported browser/origin, malformed input, ceremony rejected, credential inactive, challenge expired/invalidated/consumed, rate limited, and internal state unavailable. Do not reveal whether an unknown credential ID belongs to another principal.
+
+Never log raw assertions, raw client data, attestation objects, private material, challenge secrets, bootstrap nonce, full user handles, or unnecessary identifying metadata. In-memory evidence records may include event type, host-generated opaque IDs, bounded reason code, timestamps, and document digest. This is test/diagnostic evidence only; it is not a durable or tamper-resistant audit log.
+
+## 11. Adversarial verification plan
+
+Tests use synthetic credentials, deterministic clocks, fake host configuration, and an isolated fake store. No real maintainer credential, paid API, live GitHub request, or external service is required.
+
+| Test group | Required cases | Acceptance |
+|---|---|---|
+| Config/origin | Invalid origin, wildcard/suffix matching, wrong scheme/host/port, Host mismatch, user-info/path, trailing dot, alternate loopback spelling, non-loopback bind, port collision | Startup or request fails closed |
+| Secure context | Exact browser build, `isSecureContext`, WebAuthn API presence, localhost origin, RP ID, IPv4/IPv6 | Only explicitly tested combinations supported |
+| Client JSON | Reordered keys, unknown members, duplicate known/unknown keys at nested depths, invalid UTF-8, malformed JSON, wrong types, trailing data, size/depth overflow | Extensible valid JSON accepted; ambiguous/malformed input rejected |
+| Raw signature bytes | Re-serialization attempt, altered clientDataJSON bytes, duplicate-key preflight, library adapter input | Original bytes reach cryptographic verification unchanged |
+| Registration | Wrong type/challenge/origin/RP hash/user handle, duplicate credential ID, invalid attestation, unsupported COSE key/algorithm, malformed CBOR | No credential activation |
+| Assertion | Wrong type/challenge/origin/RP hash/session/principal/digest, invalid signature, missing UP/UV, inactive/revoked credential, mismatched present userHandle | No verified result |
+| Passkey semantics | Absent userHandle where valid, zero/non-monotonic counters, backup-eligible/state combinations | Standards-compatible behavior; no simplistic counter rejection |
+| Document binding | Mutate each authority-bearing field between presentation and assertion: task, repositories, commits, refs, paths, operations, budgets, egress, secret visibility, policy identity/digest, expiry, trust epoch | Old challenge invalidated; fresh presentation/approval required |
+| UI integrity | HTML/Markdown/script injection, bidi controls, zero-width/invisible formatting, long strings, clipping, truncation, collapsed content | Inert and faithful display or approval blocked |
+| Bootstrap/IPC | Wrong peer UID, wrong socket owner/mode, nonce replay/expiry/wrong host/principal, agent access, interrupted helper/service | No credential activation |
+| Session/CSRF | Cross-origin POST, absent/wrong Origin, hostile Host, CSRF, session replacement, browser navigation | No approval |
+| Concurrency | Two assertions on one challenge, assertion racing revocation, scope invalidation racing assertion, duplicate enrollment | At most one verified result; deterministic ordering |
+| Failure | Parser/library/clock/store failure, poisoned lock, counter exhaustion, inconsistent state, process restart | No result; no claim of restart-safe replay protection |
+| Privacy | Error/log capture for malformed and valid flows | No raw credential/challenge/bootstrap secrets emitted |
+
+Where browser-native authenticator automation is available, use a virtual authenticator in an isolated test browser profile. Never automate against or record a real maintainer credential. If the selected browser has no safe virtual-authenticator test facility, separate protocol unit tests from a documented manual compatibility check; do not weaken production checks to make tests pass.
+
+Every acceptance-matrix row in PR #43 must map to one or more named tests. Any untested row remains explicitly open; test count alone is not the acceptance criterion.
+
+## 12. Implementation sequence and review gates
+
+The implementation PR must follow these ordered stages. Each stage has a stop condition; later stages do not begin when an earlier gate fails.
+
+### B0 — Compatibility and dependency preflight
+
+- Record Debian package versions and exact Chromium/Firefox builds.
+- Run a no-secret localhost secure-context/WebAuthn capability probe.
+- Test candidate origin/RP behavior using a browser virtual authenticator.
+- Complete `webauthn-rs` API, license, advisory, parser, algorithm, and transitive dependency review.
+- Freeze origin, RP ID, port, service audience, library version, and algorithm allowlist.
+
+**Gate:** written evidence and explicit approval of all frozen values. No source/dependency changes before this gate.
+
+### B1 — Private host configuration and protocol types
+
+- Add crate-private validated host configuration and closed error/state types.
+- Add host-generated opaque identifier and CSPRNG challenge handling.
+- Define internal interfaces and fake-store contract.
+- Keep all types disconnected from CLI, review engine, and capability coordinator.
+
+**Gate:** unit tests prove invalid config, agent-controlled identifiers, invalid state transitions, and malformed scope fail closed.
+
+### B2 — WebAuthn adapter and strict client-data gate
+
+- Add the selected WebAuthn dependency only after B0 approval.
+- Implement the safe high-level adapter for registration and assertion.
+- Add duplicate-detecting, bounded client-data preflight preserving raw bytes.
+- Enforce exact origin, challenge, ceremony, `crossOrigin`, and `topOrigin` policy.
+- Enforce required UV and explicit algorithm allowlist.
+
+**Gate:** protocol vectors, malformed-input corpus, and adapter tests prove the exact original signed bytes reach verification; no custom cryptography.
+
+### B3 — In-memory challenge, credential, and revocation lifecycle
+
+- Implement fake/in-memory store with one serialization boundary.
+- Implement enrollment, assertion completion, one-use challenge consumption, invalidation, credential replacement, and revocation.
+- Construct the non-serializable verified result only after the final locked revalidation/consume transition.
+- Fail closed on poisoned state, counter exhaustion, and inconsistent records.
+
+**Gate:** adversarial race tests prove at most one result and deterministic revocation ordering. Explicitly test process-local limitation.
+
+### B4 — Trusted local approval client and loopback service
+
+- Package repository-independent UI assets.
+- Implement fixed loopback listener, Host/Origin/CSRF checks, CSP, frame policy, bounded bodies, and session binding.
+- Render the immutable document and require an explicit gesture before assertion completion.
+- Keep agent IPC unable to complete or approve a ceremony.
+
+**Gate:** UI injection/display tests and hostile-origin/Host/loopback tests pass; no scope field can be hidden.
+
+### B5 — Bootstrap and credential lifecycle test harness
+
+- Implement test-only host helper/IPC boundary or a narrowly isolated harness that validates peer credentials and one-use bootstrap semantics.
+- Test initial enrollment, fresh assertion, credential addition/replacement, revocation, and lost-credential blocked state.
+- Do not expose production enrollment or recovery commands while durable state is absent.
+
+**Gate:** wrong UID, nonce replay/expiry, interruption, and agent access tests all fail closed.
+
+### B6 — Full adversarial matrix and platform verification
+
+- Map every PR #43 acceptance row to named tests.
+- Run all existing project gates plus the new targeted suites.
+- Run virtual-authenticator browser tests on the exact supported Debian/browser builds.
+- Review dependency tree, licenses, advisories, binary/package contents, and logs for sensitive data.
+
+**Gate:** all required cases pass or are explicitly listed as blocked; no unsupported platform claim.
+
+### B7 — Isolation and non-authority proof
+
+- Demonstrate by code structure and tests that no call path exists from the verified result to grant issuance or repository operations.
+- Confirm no new CLI flags, environment switches, production credentials, GitHub calls, model calls, or side effects.
+- Confirm Slice B state is process-local and the service cannot enable production authorization.
+
+**Gate:** final review confirms the implementation remains a non-authorizing prototype. Slice C design/implementation and separate approval are still required before durable enrollment or production operation.
+
+## 13. Resource, build, and change-management constraints
+
+- Keep the dependency footprint minimal; no web framework or async runtime is added solely for convenience without a documented need and review.
+- Prefer a small synchronous loopback server or the smallest already-supported HTTP component if it meets the threat model. Do not add a large framework stack without measured justification.
+- No telemetry or external service dependency.
+- Tests are offline and deterministic by default.
+- Use `CARGO_BUILD_JOBS=2` for local verification on the 8 GB development machine.
+- Required Rust gates: `cargo fmt --all -- --check`, `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked`, `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked`, and `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features -- -D warnings`.
+- Run `git diff --check` and any repository-configured documentation checks. Do not invent a Markdown lint command if the repository has no configured tool.
+- Preserve unrelated local/untracked evidence. No clean/reset/stash-pop or broad formatting outside the changed files.
+- Work on a dedicated implementation branch stacked on the approved plan only after explicit implementation approval. Draft PR; no merge without separate authorization.
+
+## 14. Dependencies and downstream contract
+
+| Slice | Responsibility | Slice B dependency |
+|---|---|---|
+| A | Typed canonical authorization document, validation, encoding, digest | Existing private `AuthorizationDocument`; no reimplementation |
+| B | Host WebAuthn enrollment/approval ingress and process-local challenge lifecycle | Produces only a verified, non-capability result |
+| C | Durable SQLite state, schema/migrations, atomic challenge/event consumption, durable evidence, anti-rollback | Must preserve Slice B semantics and make replay/revocation crash-safe |
+| D | Durable grant issuance and opaque capability handle return | Consumes verified authorization only inside one durable transaction |
+| E | Operational recovery, backups, key rotation, anti-rollback, runbooks | Must define production recovery and fail-closed operations |
+
+Slice B completion does not close Slice C/D/E, authorize real repository operations, or grant the autonomous agent shell, filesystem, network, GitHub, commit, push, review, merge, release, or deployment authority.
+
+## 15. Approval checklist and unresolved gates
+
+Before Slice B implementation begins, the maintainer must explicitly approve:
+- [ ] Exact Debian and browser support matrix, with exact build identifiers.
+- [ ] Exact origin, RP ID, listener addresses, fixed port, Host policy, and service audience.
+- [ ] Selected WebAuthn crate/version, license, advisory review, API review, parser strategy, and dependency tree.
+- [ ] Exact COSE algorithm allowlist and attestation policy.
+- [ ] Service account, helper identity, Unix socket path/ownership/mode, peer-credential checks, and bootstrap protocol.
+- [ ] Approval UI packaging/update-integrity boundary and full-document rendering contract.
+- [ ] Internal Rust interface signatures and fake-store state semantics.
+- [ ] Resource limits, error taxonomy, evidence fields, and privacy review.
+- [ ] Named tests covering every PR #43 adversarial acceptance row.
+- [ ] Confirmation that no durable replay resistance, production grant issuance, or repository operation is included.
+
+The following remain intentionally unresolved until B0 evidence is collected: exact browser versions, exact port/origin configuration, final library version, final algorithm set, exact HTTP server implementation, exact IPC socket path/protocol, package paths, and concrete Rust interface signatures. They are not guessed in this plan.
+
+**This plan does not authorize Slice B implementation.** It authorizes design review of the plan only. Source changes, dependency additions, credential handling, UI/service implementation, and runtime integration require a separate explicit maintainer approval after the unresolved gates are answered.
+
+## 16. References
+
+- [W3C Web Authentication: An API for accessing Public Key Credentials, Level 3](https://www.w3.org/TR/webauthn-3/) — protocol, client data, origin, registration, assertion, and authenticator data requirements.
+- [W3C Secure Contexts](https://www.w3.org/TR/secure-contexts/) — potentially trustworthy loopback origins and secure-context requirements.
+- [MDN Secure Contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts) — localhost/loopback behavior and `isSecureContext` feature detection.
+- [Chromium: Origins that support WebAuthn](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/webauth/origins.md) — Chromium's documented localhost WebAuthn origin handling.
+- [webauthn-rs documentation](https://docs.rs/webauthn-rs/latest/webauthn_rs/) and [crate release page](https://docs.rs/crate/webauthn-rs/latest) — candidate high-level Rust relying-party implementation; version and suitability must be revalidated at B0.
+- [Debian 13 Trixie release notes](https://www.debian.org/releases/trixie/release-notes) — Debian browser support context; exact installed package versions still require local verification.
+
+## 17. Design acceptance criteria
+
+The plan is ready for implementation approval only when:
+- Architecture preserves the one-maintainer model and host-only authorization provenance.
+- WebAuthn is delegated to a reviewed safe library; no custom cryptographic implementation is proposed.
+- Exact signed client-data bytes, duplicate-key rejection, origin rules, required UV, and passkey semantics are testable.
+- The trusted UI presents the exact immutable Slice A document and cannot load repository-controlled code.
+- Bootstrap and service identity boundaries are explicit and do not silently downgrade.
+- Challenge consumption and revocation have one defined process-local serialization boundary.
+- The verified result cannot be forged, deserialized from agent input, or used as a capability.
+- Every adversarial acceptance case maps to a test.
+- Process-local limitations and Slice C/D/E dependencies remain explicit.
+- No implementation, production authority, merge, or release permission is inferred from plan acceptance.
