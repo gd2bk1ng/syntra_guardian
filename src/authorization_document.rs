@@ -862,7 +862,10 @@ mod tests {
             (AuthorizedOperation::EvaluatePolicy, 2),
             (AuthorizedOperation::InspectSnapshot, 3),
         ]);
-        assert_eq!(map_order_a.canonical_bytes().expect("map A"), map_order_b.canonical_bytes().expect("map B"));
+        assert_eq!(
+            map_order_a.canonical_bytes().expect("map A"),
+            map_order_b.canonical_bytes().expect("map B")
+        );
     }
 
     #[test]
