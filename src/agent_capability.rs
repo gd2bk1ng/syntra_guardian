@@ -331,6 +331,45 @@ impl HostAuthority {
         handle: &GrantHandle,
         request: OperationRequest,
     ) -> Result<OperationPermit, Denial> {
+        let operation = request.operation;
+        let result = self.reserve_inner(handle, request);
+        if let Err(reason) = result {
+            if matches!(reason, Denial::EvidenceUnavailable | Denial::LedgerUnavailable) {
+                return Err(reason);
+            }
+            let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
+            if ledger.poisoned {
+                return Err(Denial::LedgerUnavailable);
+            }
+            let event = EvidenceEvent {
+                sequence: ledger.next_sequence,
+                kind: "operation_rejected",
+                grant_id: handle.id,
+                reservation_id: None,
+                operation: Some(operation),
+                reason: Some(reason),
+            };
+            if ledger.evidence.append(event).is_err() {
+                ledger.poisoned = true;
+                return Err(Denial::EvidenceUnavailable);
+            }
+            ledger.next_sequence = match ledger.next_sequence.checked_add(1) {
+                Some(sequence) => sequence,
+                None => {
+                    ledger.poisoned = true;
+                    return Err(Denial::LedgerUnavailable);
+                }
+            };
+            return Err(reason);
+        }
+        result
+    }
+
+    fn reserve_inner(
+        &self,
+        handle: &GrantHandle,
+        request: OperationRequest,
+    ) -> Result<OperationPermit, Denial> {
         let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
         if ledger.poisoned {
             return Err(Denial::LedgerUnavailable);
@@ -564,22 +603,29 @@ fn decrement(map: &mut BTreeMap<OperationKind, u64>, operation: OperationKind) {
 }
 
 fn add_usage(target: &mut Usage, amount: Usage) -> Result<(), Denial> {
-    target.operations = target
+    // Calculate every dimension before mutating any counter. This preserves
+    // all-or-nothing accounting even if an unexpected overflow is encountered.
+    let operations = target
         .operations
         .checked_add(amount.operations)
         .ok_or(Denial::BudgetExhausted)?;
-    target.input_bytes = target
+    let input_bytes = target
         .input_bytes
         .checked_add(amount.input_bytes)
         .ok_or(Denial::BudgetExhausted)?;
-    target.output_bytes = target
+    let output_bytes = target
         .output_bytes
         .checked_add(amount.output_bytes)
         .ok_or(Denial::BudgetExhausted)?;
-    target.execution_units = target
+    let execution_units = target
         .execution_units
         .checked_add(amount.execution_units)
         .ok_or(Denial::BudgetExhausted)?;
+
+    target.operations = operations;
+    target.input_bytes = input_bytes;
+    target.output_bytes = output_bytes;
+    target.execution_units = execution_units;
     Ok(())
 }
 
@@ -954,6 +1000,132 @@ mod tests {
             host.reserve(&handle, request("after-poison")).err(),
             Some(Denial::LedgerUnavailable)
         );
+    }
+
+    #[test]
+    fn rejected_operations_emit_sanitized_reason_evidence() {
+        let (host, _, handle) = fixture();
+        let mut denied = request("wrong-repository");
+        denied.repository_id = 999;
+        assert_eq!(
+            host.reserve(&handle, denied).err(),
+            Some(Denial::ScopeMismatch)
+        );
+        let events = host.evidence();
+        let rejection = events.last().expect("rejection event");
+        assert_eq!(rejection.kind, "operation_rejected");
+        assert_eq!(rejection.reason, Some(Denial::ScopeMismatch));
+        assert_eq!(rejection.operation, Some(OperationKind::InspectSnapshot));
+        assert_eq!(rejection.reservation_id, None);
+    }
+
+    #[test]
+    fn rejection_evidence_failure_poison_fails_closed() {
+        let (host, _, handle) = fixture();
+        host.fail_next_evidence_append();
+        assert_eq!(
+            host.reserve(&handle, request("invalid-but-no-reservation")).err(),
+            Some(Denial::EvidenceUnavailable)
+        );
+        assert_eq!(
+            host.reserve(&handle, request("after-rejection-log-failure")).err(),
+            Some(Denial::LedgerUnavailable)
+        );
+    }
+
+    #[test]
+    fn revocation_race_has_one_serialized_reservation_boundary() {
+        let (host, _, handle) = fixture();
+        let host = Arc::new(host);
+        let handle = Arc::new(handle);
+        let barrier = Arc::new(std::sync::Barrier::new(3));
+
+        let reserve_host = Arc::clone(&host);
+        let reserve_handle = Arc::clone(&handle);
+        let reserve_barrier = Arc::clone(&barrier);
+        let reserve_thread = thread::spawn(move || {
+            reserve_barrier.wait();
+            reserve_host.reserve(&reserve_handle, request("race-reservation"))
+        });
+
+        let revoke_host = Arc::clone(&host);
+        let revoke_handle = Arc::clone(&handle);
+        let revoke_barrier = Arc::clone(&barrier);
+        let revoke_thread = thread::spawn(move || {
+            revoke_barrier.wait();
+            revoke_host.revoke(&revoke_handle)
+        });
+
+        barrier.wait();
+        let reservation = reserve_thread.join().expect("reservation thread");
+        revoke_thread.join().expect("revocation thread").expect("revoke");
+
+        let events = host.evidence();
+        let reserved_at = events.iter().position(|event| event.kind == "operation_reserved");
+        let revoked_at = events.iter().position(|event| event.kind == "grant_revoked");
+        let rejected_at = events.iter().position(|event| {
+            event.kind == "operation_rejected" && event.reason == Some(Denial::Revoked)
+        });
+
+        match reservation {
+            Ok(permit) => {
+                assert!(reserved_at.is_some());
+                assert!(revoked_at.is_some());
+                assert!(reserved_at < revoked_at);
+                permit.settle(Settlement::ConsumedCompleted).expect("in-flight settle");
+            }
+            Err(Denial::Revoked) => {
+                assert!(revoked_at.is_some());
+                assert!(rejected_at.is_some());
+                assert!(revoked_at < rejected_at);
+            }
+            Err(other) => panic!("unexpected race result: {other:?}"),
+        }
+
+        assert_eq!(
+            host.reserve(&handle, request("after-revocation")).err(),
+            Some(Denial::Revoked)
+        );
+    }
+
+    #[test]
+    fn each_budget_dimension_rejects_without_partial_reservation() {
+        for dimension in ["input", "output", "execution"] {
+            let (host, _, handle) = fixture();
+            {
+                let mut ledger = host.ledger.lock().expect("ledger");
+                let grant = ledger.grants.get_mut(&handle.id).expect("grant");
+                match dimension {
+                    "input" => grant.authorization.limits.input_bytes = 4,
+                    "output" => grant.authorization.limits.output_bytes = 6,
+                    "execution" => grant.authorization.limits.execution_units = 0,
+                    _ => unreachable!(),
+                }
+            }
+
+            let mut over_limit = request(&format!("over-{dimension}"));
+            match dimension {
+                "input" => over_limit.input_bytes = 5,
+                "output" => over_limit.output_bytes = 7,
+                "execution" => over_limit.execution_units = 1,
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                host.reserve(&handle, over_limit).err(),
+                Some(Denial::BudgetExhausted),
+                "{dimension} budget should reject"
+            );
+
+            let mut within_limit = request(&format!("within-{dimension}"));
+            match dimension {
+                "input" => within_limit.input_bytes = 4,
+                "output" => within_limit.output_bytes = 6,
+                "execution" => within_limit.execution_units = 0,
+                _ => unreachable!(),
+            }
+            host.reserve(&handle, within_limit)
+                .expect("failed preflight must not partially reserve other dimensions");
+        }
     }
 
     #[test]
