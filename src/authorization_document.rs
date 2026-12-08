@@ -62,7 +62,6 @@ pub(crate) enum NetworkEgress {
 pub(crate) enum SecretVisibility {
     None = 0,
     MetadataOnly = 1,
-    ExplicitReferences = 2,
 }
 
 /// Immutable resource ceilings included in the authorization digest.
