@@ -335,7 +335,10 @@ impl HostAuthority {
         let result = self.reserve_inner(handle, request);
         if let Err(reason) = result.as_ref() {
             let reason = *reason;
-            if matches!(reason, Denial::EvidenceUnavailable | Denial::LedgerUnavailable) {
+            if matches!(
+                reason,
+                Denial::EvidenceUnavailable | Denial::LedgerUnavailable
+            ) {
                 return Err(reason);
             }
             let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
@@ -1031,7 +1034,8 @@ mod tests {
             Some(Denial::EvidenceUnavailable)
         );
         assert_eq!(
-            host.reserve(&handle, request("after-rejection-log-failure")).err(),
+            host.reserve(&handle, request("after-rejection-log-failure"))
+                .err(),
             Some(Denial::LedgerUnavailable)
         );
     }
@@ -1061,11 +1065,18 @@ mod tests {
 
         barrier.wait();
         let reservation = reserve_thread.join().expect("reservation thread");
-        revoke_thread.join().expect("revocation thread").expect("revoke");
+        revoke_thread
+            .join()
+            .expect("revocation thread")
+            .expect("revoke");
 
         let events = host.evidence();
-        let reserved_at = events.iter().position(|event| event.kind == "operation_reserved");
-        let revoked_at = events.iter().position(|event| event.kind == "grant_revoked");
+        let reserved_at = events
+            .iter()
+            .position(|event| event.kind == "operation_reserved");
+        let revoked_at = events
+            .iter()
+            .position(|event| event.kind == "grant_revoked");
         let rejected_at = events.iter().position(|event| {
             event.kind == "operation_rejected" && event.reason == Some(Denial::Revoked)
         });
@@ -1075,7 +1086,9 @@ mod tests {
                 assert!(reserved_at.is_some());
                 assert!(revoked_at.is_some());
                 assert!(reserved_at < revoked_at);
-                permit.settle(Settlement::ConsumedCompleted).expect("in-flight settle");
+                permit
+                    .settle(Settlement::ConsumedCompleted)
+                    .expect("in-flight settle");
             }
             Err(Denial::Revoked) => {
                 assert!(revoked_at.is_some());
