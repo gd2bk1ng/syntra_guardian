@@ -1448,4 +1448,169 @@ mod tests {
                 .all(|event| event.kind == "operation_rejected")
         );
     }
+
+    #[test]
+    fn grant_identifier_exhaustion_fails_before_evidence_or_state_mutation() {
+        let (host, _, handle) = fixture();
+        let authorization = {
+            let mut ledger = host.ledger.lock().expect("ledger");
+            ledger.next_grant_id = u64::MAX;
+            ledger
+                .grants
+                .get(&handle.id)
+                .expect("existing grant")
+                .authorization
+                .clone()
+        };
+        let before = host.evidence();
+
+        assert_eq!(
+            host.issue(authorization).err(),
+            Some(Denial::LedgerUnavailable)
+        );
+
+        let ledger = host.ledger.lock().expect("ledger");
+        assert_eq!(ledger.next_grant_id, u64::MAX);
+        assert_eq!(ledger.next_sequence, 2);
+        assert_eq!(ledger.grants.len(), 1);
+        assert_eq!(ledger.evidence.events, before);
+        assert!(!ledger.poisoned);
+    }
+
+    #[test]
+    fn grant_issuance_sequence_exhaustion_fails_without_issuing_grant() {
+        let (host, _, handle) = fixture();
+        let authorization = {
+            let mut ledger = host.ledger.lock().expect("ledger");
+            ledger.next_sequence = u64::MAX;
+            ledger
+                .grants
+                .get(&handle.id)
+                .expect("existing grant")
+                .authorization
+                .clone()
+        };
+        let before = host.evidence();
+
+        assert_eq!(
+            host.issue(authorization).err(),
+            Some(Denial::LedgerUnavailable)
+        );
+
+        let ledger = host.ledger.lock().expect("ledger");
+        assert_eq!(ledger.next_grant_id, 2);
+        assert_eq!(ledger.next_sequence, u64::MAX);
+        assert_eq!(ledger.grants.len(), 1);
+        assert_eq!(ledger.evidence.events, before);
+        assert!(!ledger.poisoned);
+    }
+
+    #[test]
+    fn revocation_sequence_exhaustion_preserves_grant_and_evidence() {
+        let (host, _, handle) = fixture();
+        {
+            let mut ledger = host.ledger.lock().expect("ledger");
+            ledger.next_sequence = u64::MAX;
+        }
+        let before = host.evidence();
+
+        assert_eq!(host.revoke(&handle), Err(Denial::LedgerUnavailable));
+
+        let ledger = host.ledger.lock().expect("ledger");
+        assert_eq!(ledger.next_sequence, u64::MAX);
+        assert!(!ledger.grants.get(&handle.id).expect("grant").revoked);
+        assert_eq!(ledger.evidence.events, before);
+        assert!(!ledger.poisoned);
+    }
+
+    #[test]
+    fn reservation_identifier_and_sequence_exhaustion_are_atomic() {
+        // Reservation-ID exhaustion must not consume the operation, idempotency
+        // key, budget, evidence sequence, or append a reservation event.
+        let (host, _, handle) = fixture();
+        {
+            let mut ledger = host.ledger.lock().expect("ledger");
+            ledger.next_reservation_id = u64::MAX;
+        }
+        let before = host.evidence();
+        assert_eq!(
+            host.reserve(&handle, request("reservation-id-exhausted"))
+                .err(),
+            Some(Denial::LedgerUnavailable)
+        );
+        {
+            let ledger = host.ledger.lock().expect("ledger");
+            let grant = ledger.grants.get(&handle.id).expect("grant");
+            assert_eq!(ledger.next_reservation_id, u64::MAX);
+            assert_eq!(ledger.next_sequence, 2);
+            assert!(ledger.reservations.is_empty());
+            assert!(ledger.operation_ids.is_empty());
+            assert!(ledger.idempotency_keys.is_empty());
+            assert_eq!(grant.reserved, Usage::ZERO);
+            assert_eq!(grant.spent, Usage::ZERO);
+            assert_eq!(ledger.evidence.events, before);
+            assert!(!ledger.poisoned);
+        }
+
+        // Evidence-sequence exhaustion has the same no-partial-reservation
+        // guarantee, even though the reservation identifier itself is available.
+        let (host, _, handle) = fixture();
+        {
+            let mut ledger = host.ledger.lock().expect("ledger");
+            ledger.next_sequence = u64::MAX;
+        }
+        let before = host.evidence();
+        assert_eq!(
+            host.reserve(&handle, request("reservation-sequence-exhausted"))
+                .err(),
+            Some(Denial::LedgerUnavailable)
+        );
+        let ledger = host.ledger.lock().expect("ledger");
+        let grant = ledger.grants.get(&handle.id).expect("grant");
+        assert_eq!(ledger.next_reservation_id, 1);
+        assert_eq!(ledger.next_sequence, u64::MAX);
+        assert!(ledger.reservations.is_empty());
+        assert!(ledger.operation_ids.is_empty());
+        assert!(ledger.idempotency_keys.is_empty());
+        assert_eq!(grant.reserved, Usage::ZERO);
+        assert_eq!(grant.spent, Usage::ZERO);
+        assert_eq!(ledger.evidence.events, before);
+        assert!(!ledger.poisoned);
+    }
+
+    #[test]
+    fn settlement_sequence_exhaustion_poisons_without_refunding_or_falsely_settling() {
+        let (host, _, handle) = fixture();
+        let permit = host
+            .reserve(&handle, request("settlement-sequence-exhausted"))
+            .expect("reserve");
+        let before = host.evidence();
+        {
+            let mut ledger = host.ledger.lock().expect("ledger");
+            ledger.next_sequence = u64::MAX;
+        }
+
+        assert_eq!(
+            permit.settle(Settlement::ConsumedCompleted),
+            Err(Denial::LedgerUnavailable)
+        );
+
+        let ledger = host.ledger.lock().expect("ledger");
+        let grant = ledger.grants.get(&handle.id).expect("grant");
+        let reservation = ledger.reservations.values().next().expect("reservation");
+        assert_eq!(ledger.next_sequence, u64::MAX);
+        assert_eq!(reservation.state, ReservationState::Reserved);
+        assert_eq!(
+            grant.reserved,
+            Usage {
+                operations: 1,
+                input_bytes: 5,
+                output_bytes: 7,
+                execution_units: 1,
+            }
+        );
+        assert_eq!(grant.spent, Usage::ZERO);
+        assert_eq!(ledger.evidence.events, before);
+        assert!(ledger.poisoned);
+    }
 }
