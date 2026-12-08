@@ -185,7 +185,6 @@ impl AuthorizationDocument {
         if self.trusted_policy.repository_id != self.repository_id
             || self.trusted_policy.repository_name != self.repository_name
             || self.trusted_policy.version == 0
-
         {
             return Err(DocumentError::InvalidPolicyIdentity);
         }
@@ -323,6 +322,8 @@ fn validate_identifier(value: &str) -> Result<(), DocumentError> {
         || !value.bytes().all(|byte| {
             byte.is_ascii_alphanumeric() || b"-_.:/@".contains(&byte)
         })
+        || value == "."
+        || value == ".."
         || value.starts_with('/')
         || value.ends_with('/')
         || value.contains("//")
@@ -552,6 +553,9 @@ transitions!(GrantState, GrantState, |current, next| matches!(
 ));
 
 pub(crate) fn next_trust_epoch(current: u64) -> Option<u64> {
+    if current == 0 {
+        return None;
+    }
     current.checked_add(1)
 }
 
@@ -645,12 +649,28 @@ mod tests {
         changed!(task_id, "task-02".into());
         changed!(task_summary, "Different displayed task summary".into());
         changed!(subject_id, "other-subject".into());
-        changed!(repository_id, 123_457);
-        changed!(repository_name, "other/repository".into());
+        {
+            let mut document = fixture();
+            document.repository_id = 123_457;
+            document.trusted_policy.repository_id = 123_457;
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.repository_name = "other/repository".into();
+            document.trusted_policy.repository_name = "other/repository".into();
+            variants.push(document);
+        }
         changed!(base_commit, "1123456789abcdef0123456789abcdef01234567".into());
         changed!(candidate_commit, "99abcdef0123456789abcdef0123456789abcdef".into());
         changed!(branch_ref, "refs/heads/other".into());
-        changed!(operations, BTreeSet::from([AuthorizedOperation::InspectSnapshot]));
+        {
+            let mut document = fixture();
+            document.operations = BTreeSet::from([AuthorizedOperation::InspectSnapshot]);
+            document.budgets.per_operation =
+                std::collections::BTreeMap::from([(AuthorizedOperation::InspectSnapshot, 3)]);
+            variants.push(document);
+        }
         changed!(allowed_paths, BTreeSet::from(["src/main.rs".into()]));
         changed!(budgets, AuthorizationBudgets {
             total_operations: 4,
@@ -666,16 +686,63 @@ mod tests {
         });
         changed!(network_egress, NetworkEgress::Denied);
         changed!(secret_visibility, SecretVisibility::None);
-        changed!(trusted_policy, TrustedPolicyIdentity {
-            repository_id: 123_456,
-            repository_name: "gd2bk1ng/syntra_guardian".into(),
-            version: 2,
-            sha256: [0x5b; 32],
-        });
+        {
+            let mut document = fixture();
+            document.trusted_policy.version = 2;
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.trusted_policy.sha256 = [0x5b; 32];
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.budgets.total_operations += 1;
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.budgets.per_operation.insert(AuthorizedOperation::InspectSnapshot, 4);
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.budgets.input_bytes += 1;
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.budgets.output_bytes += 1;
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.budgets.execution_units += 1;
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.budgets.max_retries += 1;
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.budgets.max_patch_bytes += 1;
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.network_egress = NetworkEgress::AllowListed(BTreeSet::from([
+                "api.github.com".into(),
+                "other.example".into(),
+            ]));
+            variants.push(document);
+        }
         changed!(expires_at_utc_ms, 1_800_000_000_001);
         changed!(trust_epoch, 8);
 
-        assert_eq!(variants.len(), 22);
+        assert_eq!(variants.len(), 32);
         for variant in variants {
             assert_ne!(baseline, variant.digest().expect("variant digest"));
         }
@@ -790,6 +857,7 @@ mod tests {
     #[test]
     fn trust_epoch_advances_once_and_never_wraps() {
         assert_eq!(next_trust_epoch(7), Some(8));
+        assert_eq!(next_trust_epoch(0), None);
         assert_eq!(next_trust_epoch(u64::MAX), None);
     }
 }
