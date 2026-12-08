@@ -270,7 +270,7 @@ The exact SQL schema is an implementation deliverable, but it must preserve thes
 | `authenticator_credentials` | Credential ID unique, principal ID, public key, status/revocation version, registration provenance |
 | `approval_challenges` | Challenge ID unique, nonce or protected nonce representation, request ID, principal ID, scope digest, purpose, origin/RP binding, expiry, consumed state |
 | `authorization_events` | Event ID primary key, unique challenge ID, principal ID, scope digest, assertion provenance digest, accepted time, trust epoch |
-| `grants` | Grant ID primary key, unique authorization event ID, exact canonical scope, scope digest, state, generation, expiry, budget state |
+| `grants` | Grant ID primary key, host-generated request ID with a database-enforced unique constraint, unique authorization event ID, exact canonical scope, scope digest, state, generation, expiry, budget state |
 | `reservations` | Unique reservation/operation IDs and idempotency keys within grant scope, immutable request digest, state and accounting |
 | `evidence_events` | Monotonic sequence, event type, principal/event/grant references, minimal sanitized payload, previous digest, event digest or MAC |
 | `store_metadata` | Schema version, trust epoch, key identifiers, last trusted time, migration/recovery state |
@@ -280,6 +280,7 @@ Enforce uniqueness and referential integrity in the database, not only in Rust m
 - one authorization event ID can exist at most once;
 - one challenge can create at most one authorization event;
 - one authorization event can create at most one grant;
+- one host-generated request ID can create at most one grant across all challenges, processes, and restarts; a retry with a different challenge cannot create a second grant;
 - one operation/idempotency key can reserve at most once in its defined grant scope;
 - evidence sequence allocation and state transitions occur in the same transaction.
 
@@ -297,7 +298,7 @@ The issuance sequence is:
 4. Re-read credential/principal status and revocation version. Reject if the credential or principal was revoked or changed after assertion verification.
 5. Verify the request is still active and its frozen canonical scope digest is unchanged.
 6. Insert the unique authorization-event record. A uniqueness conflict is a replay/reconciliation case, never permission to create another grant.
-7. Insert exactly one grant referencing that authorization event.
+7. Insert exactly one grant referencing that authorization event and the host-generated request ID; the database-enforced unique request-ID constraint is the final cross-challenge/cross-process guard against a second grant for the same task request.
 8. Append the `grant_issued` evidence event, including the event/grant IDs, principal, scope digest, credential identifier or privacy-preserving reference, policy digest, and trust epoch. Do not include raw assertions, private keys, tokens, or secret values.
 9. Mark the challenge consumed and update any required monotonic metadata.
 10. Commit with the configured durable-commit semantics.
@@ -305,7 +306,7 @@ The issuance sequence is:
 
 The challenge consumption, authorization-event insertion, grant creation, and evidence append must be one all-or-nothing transaction. Any constraint violation, evidence append failure, arithmetic overflow, storage error, or validation mismatch aborts issuance.
 
-The transaction must be idempotent by stable request/challenge identity. A duplicate request with the same principal and exact scope may reconcile to the already-created grant; a duplicate with a different principal or scope is denied and audited. It must never mint a second grant.
+The transaction must be idempotent by stable host-generated request identity, with challenge identity used to reject assertion replay. The database must enforce at most one grant row per `request_id`; application-level prechecks are not sufficient. If a retry arrives with the same request ID, principal, and exact canonical scope, the host reconciles to the existing grant and returns a handle only to the same authenticated host task after revalidating grant state, expiry, revocation, trust epoch, and scope. A retry with a different principal or scope is denied and audited. A retry carrying a different challenge must not create another authorization event/grant pair for that request. Renewal or materially changed work requires a new host-generated request ID and a fresh approval. It must never mint a second grant for one request.
 
 ## 9. Crash, restart, and ambiguous-outcome recovery
 
