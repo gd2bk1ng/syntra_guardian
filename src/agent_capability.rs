@@ -1,0 +1,1251 @@
+//! Crate-internal capability-coordinator prototype.
+//!
+//! This module is deliberately disconnected from the CLI and all real
+//! side-effect adapters. Its operations are authorization test vocabulary only.
+//! The host must keep `HostAuthority` inside trusted host code; agent-facing
+//! components receive only opaque grant handles and one-shot permits.
+//!
+//! This in-memory prototype is not durable across process termination and does
+//! not defend against a compromised process, same-user code, root, or kernel.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Instant;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum OperationKind {
+    InspectSnapshot,
+    EvaluatePolicy,
+    RunVerificationSimulation,
+    PreparePatchSimulation,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct GrantScope {
+    pub task_id: String,
+    pub subject_id: String,
+    pub repository_id: u64,
+    pub repository_name: String,
+    pub base_commit: String,
+    pub candidate_commit: String,
+    pub branch_ref: String,
+    pub operations: BTreeSet<OperationKind>,
+    pub allowed_paths: BTreeSet<String>,
+    pub policy_digest: String,
+    pub policy_version: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BudgetLimits {
+    pub total_operations: u64,
+    pub per_operation: BTreeMap<OperationKind, u64>,
+    pub input_bytes: u64,
+    pub output_bytes: u64,
+    pub execution_units: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AuthorizationRecord {
+    pub event_id: String,
+    pub event_digest: String,
+    pub scope: GrantScope,
+    pub limits: BudgetLimits,
+    pub expires_at_monotonic: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OperationRequest {
+    pub operation_id: String,
+    pub idempotency_key: String,
+    pub task_id: String,
+    pub subject_id: String,
+    pub repository_id: u64,
+    pub repository_name: String,
+    pub base_commit: String,
+    pub candidate_commit: String,
+    pub branch_ref: String,
+    pub operation: OperationKind,
+    pub path: Option<String>,
+    pub policy_digest: String,
+    pub input_bytes: u64,
+    pub output_bytes: u64,
+    pub execution_units: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Settlement {
+    ReleasedNotStarted,
+    ConsumedCompleted,
+    ConsumedOutcomeUnknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Denial {
+    InvalidAuthorization,
+    UnknownGrant,
+    Revoked,
+    Expired,
+    ScopeMismatch,
+    InvalidPath,
+    OperationDenied,
+    Replay,
+    BudgetExhausted,
+    EvidenceUnavailable,
+    LedgerUnavailable,
+    PermitMismatch,
+    AlreadySettled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReservationState {
+    Reserved,
+    ReleasedNotStarted,
+    ConsumedCompleted,
+    ConsumedOutcomeUnknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Usage {
+    operations: u64,
+    input_bytes: u64,
+    output_bytes: u64,
+    execution_units: u64,
+}
+
+impl Usage {
+    const ZERO: Self = Self {
+        operations: 0,
+        input_bytes: 0,
+        output_bytes: 0,
+        execution_units: 0,
+    };
+}
+
+#[derive(Debug)]
+struct GrantState {
+    generation: u64,
+    authorization: AuthorizationRecord,
+    revoked: bool,
+    spent: Usage,
+    reserved: Usage,
+    spent_per_operation: BTreeMap<OperationKind, u64>,
+    reserved_per_operation: BTreeMap<OperationKind, u64>,
+}
+
+#[derive(Debug)]
+struct Reservation {
+    grant_id: u64,
+    operation: OperationKind,
+    usage: Usage,
+    state: ReservationState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EvidenceEvent {
+    sequence: u64,
+    kind: &'static str,
+    grant_id: u64,
+    reservation_id: Option<u64>,
+    operation: Option<OperationKind>,
+    reason: Option<Denial>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EvidenceAppendError {
+    Unavailable,
+}
+
+#[derive(Debug, Default)]
+struct EvidenceLog {
+    events: Vec<EvidenceEvent>,
+    fail_next_append: bool,
+}
+
+impl EvidenceLog {
+    fn append(&mut self, event: EvidenceEvent) -> Result<(), EvidenceAppendError> {
+        if self.fail_next_append {
+            self.fail_next_append = false;
+            return Err(EvidenceAppendError::Unavailable);
+        }
+        self.events.push(event);
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct Ledger {
+    next_grant_id: u64,
+    next_reservation_id: u64,
+    next_sequence: u64,
+    grants: HashMap<u64, GrantState>,
+    reservations: HashMap<u64, Reservation>,
+    operation_ids: BTreeSet<(u64, String)>,
+    idempotency_keys: BTreeSet<(u64, String)>,
+    evidence: EvidenceLog,
+    poisoned: bool,
+}
+
+impl Default for Ledger {
+    fn default() -> Self {
+        Self {
+            next_grant_id: 1,
+            next_reservation_id: 1,
+            next_sequence: 1,
+            grants: HashMap::new(),
+            reservations: HashMap::new(),
+            operation_ids: BTreeSet::new(),
+            idempotency_keys: BTreeSet::new(),
+            evidence: EvidenceLog::default(),
+            poisoned: false,
+        }
+    }
+}
+
+trait MonotonicClock: Send + Sync {
+    fn now(&self) -> u64;
+}
+
+struct ProcessClock {
+    start: Instant,
+}
+
+impl ProcessClock {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+        }
+    }
+}
+
+impl MonotonicClock for ProcessClock {
+    fn now(&self) -> u64 {
+        self.start.elapsed().as_nanos().min(u64::MAX as u128) as u64
+    }
+}
+
+/// Opaque, non-cloneable in-process reference. Its fields are never exposed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct GrantHandle {
+    id: u64,
+    generation: u64,
+}
+
+/// Trusted host-side entry point. Keep this value inside host-controlled code;
+/// do not expose it to models, tools, or untrusted plugins.
+pub(crate) struct HostAuthority {
+    ledger: Arc<Mutex<Ledger>>,
+    clock: Arc<dyn MonotonicClock>,
+}
+
+impl HostAuthority {
+    pub(crate) fn new() -> Self {
+        Self::with_clock(Arc::new(ProcessClock::new()))
+    }
+
+    fn with_clock(clock: Arc<dyn MonotonicClock>) -> Self {
+        Self {
+            ledger: Arc::new(Mutex::new(Ledger::default())),
+            clock,
+        }
+    }
+
+    pub(crate) fn issue(&self, authorization: AuthorizationRecord) -> Result<GrantHandle, Denial> {
+        let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
+        if ledger.poisoned {
+            return Err(Denial::LedgerUnavailable);
+        }
+        validate_authorization(&authorization, self.clock.now())?;
+        let id = ledger.next_grant_id;
+        let generation = 1;
+        let event = EvidenceEvent {
+            sequence: ledger.next_sequence,
+            kind: "grant_issued",
+            grant_id: id,
+            reservation_id: None,
+            operation: None,
+            reason: None,
+        };
+        if ledger.evidence.append(event).is_err() {
+            return Err(Denial::EvidenceUnavailable);
+        }
+        ledger.next_sequence = ledger
+            .next_sequence
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        ledger.next_grant_id = ledger
+            .next_grant_id
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        ledger.grants.insert(
+            id,
+            GrantState {
+                generation,
+                authorization,
+                revoked: false,
+                spent: Usage::ZERO,
+                reserved: Usage::ZERO,
+                spent_per_operation: BTreeMap::new(),
+                reserved_per_operation: BTreeMap::new(),
+            },
+        );
+        Ok(GrantHandle { id, generation })
+    }
+
+    pub(crate) fn revoke(&self, handle: &GrantHandle) -> Result<(), Denial> {
+        let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
+        if ledger.poisoned {
+            return Err(Denial::LedgerUnavailable);
+        }
+        let grant = ledger.grants.get(&handle.id).ok_or(Denial::UnknownGrant)?;
+        if grant.generation != handle.generation {
+            return Err(Denial::UnknownGrant);
+        }
+        if grant.revoked {
+            return Ok(());
+        }
+        let event = EvidenceEvent {
+            sequence: ledger.next_sequence,
+            kind: "grant_revoked",
+            grant_id: handle.id,
+            reservation_id: None,
+            operation: None,
+            reason: None,
+        };
+        if ledger.evidence.append(event).is_err() {
+            return Err(Denial::EvidenceUnavailable);
+        }
+        ledger.next_sequence = ledger
+            .next_sequence
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        ledger
+            .grants
+            .get_mut(&handle.id)
+            .ok_or(Denial::UnknownGrant)?
+            .revoked = true;
+        Ok(())
+    }
+
+    pub(crate) fn reserve(
+        &self,
+        handle: &GrantHandle,
+        request: OperationRequest,
+    ) -> Result<OperationPermit, Denial> {
+        let operation = request.operation;
+        let result = self.reserve_inner(handle, request);
+        if let Err(reason) = result.as_ref() {
+            let reason = *reason;
+            if matches!(
+                reason,
+                Denial::EvidenceUnavailable | Denial::LedgerUnavailable
+            ) {
+                return Err(reason);
+            }
+            let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
+            if ledger.poisoned {
+                return Err(Denial::LedgerUnavailable);
+            }
+            let event = EvidenceEvent {
+                sequence: ledger.next_sequence,
+                kind: "operation_rejected",
+                grant_id: handle.id,
+                reservation_id: None,
+                operation: Some(operation),
+                reason: Some(reason),
+            };
+            if ledger.evidence.append(event).is_err() {
+                ledger.poisoned = true;
+                return Err(Denial::EvidenceUnavailable);
+            }
+            ledger.next_sequence = match ledger.next_sequence.checked_add(1) {
+                Some(sequence) => sequence,
+                None => {
+                    ledger.poisoned = true;
+                    return Err(Denial::LedgerUnavailable);
+                }
+            };
+            return Err(reason);
+        }
+        result
+    }
+
+    fn reserve_inner(
+        &self,
+        handle: &GrantHandle,
+        request: OperationRequest,
+    ) -> Result<OperationPermit, Denial> {
+        let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
+        if ledger.poisoned {
+            return Err(Denial::LedgerUnavailable);
+        }
+        let now = self.clock.now();
+        let grant = ledger.grants.get(&handle.id).ok_or(Denial::UnknownGrant)?;
+        if grant.generation != handle.generation {
+            return Err(Denial::UnknownGrant);
+        }
+        if grant.revoked {
+            return Err(Denial::Revoked);
+        }
+        if now >= grant.authorization.expires_at_monotonic {
+            return Err(Denial::Expired);
+        }
+        validate_request(&grant.authorization.scope, &request)?;
+        if !grant
+            .authorization
+            .scope
+            .operations
+            .contains(&request.operation)
+        {
+            return Err(Denial::OperationDenied);
+        }
+        if ledger
+            .operation_ids
+            .contains(&(handle.id, request.operation_id.clone()))
+            || ledger
+                .idempotency_keys
+                .contains(&(handle.id, request.idempotency_key.clone()))
+        {
+            return Err(Denial::Replay);
+        }
+
+        let usage = Usage {
+            operations: 1,
+            input_bytes: request.input_bytes,
+            output_bytes: request.output_bytes,
+            execution_units: request.execution_units,
+        };
+        ensure_budget(grant, request.operation, usage)?;
+        let reservation_id = ledger.next_reservation_id;
+        let event = EvidenceEvent {
+            sequence: ledger.next_sequence,
+            kind: "operation_reserved",
+            grant_id: handle.id,
+            reservation_id: Some(reservation_id),
+            operation: Some(request.operation),
+            reason: None,
+        };
+        if ledger.evidence.append(event).is_err() {
+            return Err(Denial::EvidenceUnavailable);
+        }
+        ledger.next_sequence = ledger
+            .next_sequence
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        ledger.next_reservation_id = ledger
+            .next_reservation_id
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        ledger
+            .operation_ids
+            .insert((handle.id, request.operation_id.clone()));
+        ledger
+            .idempotency_keys
+            .insert((handle.id, request.idempotency_key.clone()));
+        let grant = ledger
+            .grants
+            .get_mut(&handle.id)
+            .ok_or(Denial::UnknownGrant)?;
+        add_usage(&mut grant.reserved, usage)?;
+        *grant
+            .reserved_per_operation
+            .entry(request.operation)
+            .or_default() += 1;
+        ledger.reservations.insert(
+            reservation_id,
+            Reservation {
+                grant_id: handle.id,
+                operation: request.operation,
+                usage,
+                state: ReservationState::Reserved,
+            },
+        );
+        Ok(OperationPermit {
+            ledger: Arc::downgrade(&self.ledger),
+            reservation_id,
+            settled: false,
+        })
+    }
+
+    #[cfg(test)]
+    fn fail_next_evidence_append(&self) {
+        if let Ok(mut ledger) = self.ledger.lock() {
+            ledger.evidence.fail_next_append = true;
+        }
+    }
+
+    #[cfg(test)]
+    fn evidence(&self) -> Vec<EvidenceEvent> {
+        self.ledger
+            .lock()
+            .expect("test ledger lock")
+            .evidence
+            .events
+            .clone()
+    }
+}
+
+pub(crate) struct OperationPermit {
+    ledger: Weak<Mutex<Ledger>>,
+    reservation_id: u64,
+    settled: bool,
+}
+
+impl OperationPermit {
+    /// Settle the simulation exactly once. Unknown outcomes consume budget.
+    pub(crate) fn settle(mut self, outcome: Settlement) -> Result<(), Denial> {
+        let ledger = self.ledger.upgrade().ok_or(Denial::LedgerUnavailable)?;
+        let result = settle_reservation(&ledger, self.reservation_id, outcome);
+        if result.is_ok() {
+            self.settled = true;
+        }
+        result
+    }
+}
+
+impl Drop for OperationPermit {
+    fn drop(&mut self) {
+        if self.settled {
+            return;
+        }
+        if let Some(ledger) = self.ledger.upgrade() {
+            // A dropped permit may have started; consume conservatively.
+            let _ = settle_reservation(
+                &ledger,
+                self.reservation_id,
+                Settlement::ConsumedOutcomeUnknown,
+            );
+        }
+    }
+}
+
+fn settle_reservation(
+    shared: &Arc<Mutex<Ledger>>,
+    reservation_id: u64,
+    outcome: Settlement,
+) -> Result<(), Denial> {
+    let mut ledger = shared.lock().map_err(|_| Denial::LedgerUnavailable)?;
+    if ledger.poisoned {
+        return Err(Denial::LedgerUnavailable);
+    }
+    let reservation = ledger
+        .reservations
+        .get(&reservation_id)
+        .ok_or(Denial::PermitMismatch)?;
+    if reservation.state != ReservationState::Reserved {
+        return Err(Denial::AlreadySettled);
+    }
+    let event = EvidenceEvent {
+        sequence: ledger.next_sequence,
+        kind: "operation_settled",
+        grant_id: reservation.grant_id,
+        reservation_id: Some(reservation_id),
+        operation: Some(reservation.operation),
+        reason: None,
+    };
+    if ledger.evidence.append(event).is_err() {
+        // The outcome cannot safely be refunded or retried when evidence fails.
+        let (grant_id, operation, usage) = {
+            let reservation = ledger
+                .reservations
+                .get_mut(&reservation_id)
+                .ok_or(Denial::PermitMismatch)?;
+            reservation.state = ReservationState::ConsumedOutcomeUnknown;
+            (
+                reservation.grant_id,
+                reservation.operation,
+                reservation.usage,
+            )
+        };
+        let grant = ledger
+            .grants
+            .get_mut(&grant_id)
+            .ok_or(Denial::UnknownGrant)?;
+        subtract_usage(&mut grant.reserved, usage);
+        add_usage(&mut grant.spent, usage)?;
+        decrement(&mut grant.reserved_per_operation, operation);
+        *grant.spent_per_operation.entry(operation).or_default() += 1;
+        ledger.poisoned = true;
+        return Err(Denial::EvidenceUnavailable);
+    }
+    ledger.next_sequence = ledger
+        .next_sequence
+        .checked_add(1)
+        .ok_or(Denial::LedgerUnavailable)?;
+    let (grant_id, operation, usage) = {
+        let reservation = ledger
+            .reservations
+            .get_mut(&reservation_id)
+            .ok_or(Denial::PermitMismatch)?;
+        reservation.state = match outcome {
+            Settlement::ReleasedNotStarted => ReservationState::ReleasedNotStarted,
+            Settlement::ConsumedCompleted => ReservationState::ConsumedCompleted,
+            Settlement::ConsumedOutcomeUnknown => ReservationState::ConsumedOutcomeUnknown,
+        };
+        (
+            reservation.grant_id,
+            reservation.operation,
+            reservation.usage,
+        )
+    };
+    let grant = ledger
+        .grants
+        .get_mut(&grant_id)
+        .ok_or(Denial::UnknownGrant)?;
+    subtract_usage(&mut grant.reserved, usage);
+    decrement(&mut grant.reserved_per_operation, operation);
+    if outcome != Settlement::ReleasedNotStarted {
+        add_usage(&mut grant.spent, usage)?;
+        *grant.spent_per_operation.entry(operation).or_default() += 1;
+    }
+    Ok(())
+}
+
+fn decrement(map: &mut BTreeMap<OperationKind, u64>, operation: OperationKind) {
+    if let Some(value) = map.get_mut(&operation) {
+        *value = value.saturating_sub(1);
+    }
+}
+
+fn add_usage(target: &mut Usage, amount: Usage) -> Result<(), Denial> {
+    // Calculate every dimension before mutating any counter. This preserves
+    // all-or-nothing accounting even if an unexpected overflow is encountered.
+    let operations = target
+        .operations
+        .checked_add(amount.operations)
+        .ok_or(Denial::BudgetExhausted)?;
+    let input_bytes = target
+        .input_bytes
+        .checked_add(amount.input_bytes)
+        .ok_or(Denial::BudgetExhausted)?;
+    let output_bytes = target
+        .output_bytes
+        .checked_add(amount.output_bytes)
+        .ok_or(Denial::BudgetExhausted)?;
+    let execution_units = target
+        .execution_units
+        .checked_add(amount.execution_units)
+        .ok_or(Denial::BudgetExhausted)?;
+
+    target.operations = operations;
+    target.input_bytes = input_bytes;
+    target.output_bytes = output_bytes;
+    target.execution_units = execution_units;
+    Ok(())
+}
+
+fn subtract_usage(target: &mut Usage, amount: Usage) {
+    target.operations = target.operations.saturating_sub(amount.operations);
+    target.input_bytes = target.input_bytes.saturating_sub(amount.input_bytes);
+    target.output_bytes = target.output_bytes.saturating_sub(amount.output_bytes);
+    target.execution_units = target
+        .execution_units
+        .saturating_sub(amount.execution_units);
+}
+
+fn ensure_budget(
+    grant: &GrantState,
+    operation: OperationKind,
+    amount: Usage,
+) -> Result<(), Denial> {
+    let limits = &grant.authorization.limits;
+    let within = |spent: u64, reserved: u64, requested: u64, limit: u64| {
+        spent
+            .checked_add(reserved)
+            .and_then(|v| v.checked_add(requested))
+            .is_some_and(|v| v <= limit)
+    };
+    if !within(
+        grant.spent.operations,
+        grant.reserved.operations,
+        amount.operations,
+        limits.total_operations,
+    ) || !within(
+        grant.spent.input_bytes,
+        grant.reserved.input_bytes,
+        amount.input_bytes,
+        limits.input_bytes,
+    ) || !within(
+        grant.spent.output_bytes,
+        grant.reserved.output_bytes,
+        amount.output_bytes,
+        limits.output_bytes,
+    ) || !within(
+        grant.spent.execution_units,
+        grant.reserved.execution_units,
+        amount.execution_units,
+        limits.execution_units,
+    ) {
+        return Err(Denial::BudgetExhausted);
+    }
+    let op_limit = limits.per_operation.get(&operation).copied().unwrap_or(0);
+    let op_spent = grant
+        .spent_per_operation
+        .get(&operation)
+        .copied()
+        .unwrap_or(0);
+    let op_reserved = grant
+        .reserved_per_operation
+        .get(&operation)
+        .copied()
+        .unwrap_or(0);
+    if !within(op_spent, op_reserved, 1, op_limit) {
+        return Err(Denial::BudgetExhausted);
+    }
+    Ok(())
+}
+
+fn validate_authorization(record: &AuthorizationRecord, now: u64) -> Result<(), Denial> {
+    let scope = &record.scope;
+    if record.event_id.is_empty()
+        || record.event_digest.is_empty()
+        || scope.task_id.is_empty()
+        || scope.subject_id.is_empty()
+        || scope.repository_id == 0
+        || scope.repository_name.is_empty()
+        || !valid_object_id(&scope.base_commit)
+        || !valid_object_id(&scope.candidate_commit)
+        || !scope.branch_ref.starts_with("refs/heads/")
+        || scope.policy_digest.is_empty()
+        || scope.policy_version == 0
+        || scope.operations.is_empty()
+        || record.expires_at_monotonic <= now
+        || record.limits.total_operations == 0
+    {
+        return Err(Denial::InvalidAuthorization);
+    }
+    if scope
+        .allowed_paths
+        .iter()
+        .any(|path| !valid_relative_path(path))
+    {
+        return Err(Denial::InvalidAuthorization);
+    }
+    if scope
+        .operations
+        .iter()
+        .any(|operation| !record.limits.per_operation.contains_key(operation))
+    {
+        return Err(Denial::InvalidAuthorization);
+    }
+    Ok(())
+}
+
+fn valid_identifier(value: &str, max_len: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= max_len
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
+}
+
+fn valid_object_id(value: &str) -> bool {
+    matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn valid_relative_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && !path.contains(':')
+        && !path.contains('\0')
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+fn validate_request(scope: &GrantScope, request: &OperationRequest) -> Result<(), Denial> {
+    if !valid_identifier(&request.operation_id, 128)
+        || !valid_identifier(&request.idempotency_key, 128)
+    {
+        return Err(Denial::ScopeMismatch);
+    }
+    if request.task_id != scope.task_id
+        || request.subject_id != scope.subject_id
+        || request.repository_id != scope.repository_id
+        || request.repository_name != scope.repository_name
+        || request.base_commit != scope.base_commit
+        || request.candidate_commit != scope.candidate_commit
+        || request.branch_ref != scope.branch_ref
+        || request.policy_digest != scope.policy_digest
+    {
+        return Err(Denial::ScopeMismatch);
+    }
+    match &request.path {
+        Some(path) if valid_relative_path(path) && scope.allowed_paths.contains(path) => {}
+        Some(_) => return Err(Denial::InvalidPath),
+        None if !scope.allowed_paths.is_empty() => return Err(Denial::InvalidPath),
+        None => {}
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::thread;
+
+    struct TestClock(AtomicU64);
+
+    impl TestClock {
+        fn new(now: u64) -> Self {
+            Self(AtomicU64::new(now))
+        }
+        fn set(&self, now: u64) {
+            self.0.store(now, Ordering::SeqCst);
+        }
+    }
+
+    impl MonotonicClock for TestClock {
+        fn now(&self) -> u64 {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+
+    fn fixture() -> (HostAuthority, Arc<TestClock>, GrantHandle) {
+        let clock = Arc::new(TestClock::new(10));
+        let host = HostAuthority::with_clock(clock.clone());
+        let mut operations = BTreeSet::new();
+        operations.insert(OperationKind::InspectSnapshot);
+        operations.insert(OperationKind::RunVerificationSimulation);
+        let scope = GrantScope {
+            task_id: "task-1".into(),
+            subject_id: "agent-1".into(),
+            repository_id: 42,
+            repository_name: "owner/repo".into(),
+            base_commit: "a".repeat(40),
+            candidate_commit: "b".repeat(40),
+            branch_ref: "refs/heads/feature".into(),
+            operations,
+            allowed_paths: ["src/lib.rs".to_string()].into_iter().collect(),
+            policy_digest: "policy-digest".into(),
+            policy_version: 1,
+        };
+        let limits = BudgetLimits {
+            total_operations: 4,
+            per_operation: [
+                (OperationKind::InspectSnapshot, 3),
+                (OperationKind::RunVerificationSimulation, 1),
+            ]
+            .into_iter()
+            .collect(),
+            input_bytes: 100,
+            output_bytes: 100,
+            execution_units: 100,
+        };
+        let handle = host
+            .issue(AuthorizationRecord {
+                event_id: "auth-1".into(),
+                event_digest: "auth-digest".into(),
+                scope,
+                limits,
+                expires_at_monotonic: 100,
+            })
+            .expect("issue grant");
+        (host, clock, handle)
+    }
+
+    fn request(id: &str) -> OperationRequest {
+        OperationRequest {
+            operation_id: id.into(),
+            idempotency_key: format!("idem-{id}"),
+            task_id: "task-1".into(),
+            subject_id: "agent-1".into(),
+            repository_id: 42,
+            repository_name: "owner/repo".into(),
+            base_commit: "a".repeat(40),
+            candidate_commit: "b".repeat(40),
+            branch_ref: "refs/heads/feature".into(),
+            operation: OperationKind::InspectSnapshot,
+            path: Some("src/lib.rs".into()),
+            policy_digest: "policy-digest".into(),
+            input_bytes: 5,
+            output_bytes: 7,
+            execution_units: 1,
+        }
+    }
+
+    #[test]
+    fn valid_request_reserves_and_consumes_budget() {
+        let (host, _, handle) = fixture();
+        host.reserve(&handle, request("op-1"))
+            .expect("reserve")
+            .settle(Settlement::ConsumedCompleted)
+            .expect("settle");
+        let events = host.evidence();
+        assert_eq!(
+            events.iter().map(|event| event.kind).collect::<Vec<_>>(),
+            ["grant_issued", "operation_reserved", "operation_settled"]
+        );
+    }
+
+    #[test]
+    fn dropped_permit_consumes_as_unknown_and_does_not_refund() {
+        let (host, _, handle) = fixture();
+        drop(host.reserve(&handle, request("op-1")).expect("reserve"));
+        for index in 0..2 {
+            let mut next = request(&format!("op-{}", index + 2));
+            next.operation = OperationKind::RunVerificationSimulation;
+            if index == 0 {
+                host.reserve(&handle, next)
+                    .expect("remaining op slot")
+                    .settle(Settlement::ConsumedCompleted)
+                    .expect("settle");
+            } else {
+                // The per-operation limit for verification is one.
+                assert_eq!(
+                    host.reserve(&handle, next).err(),
+                    Some(Denial::BudgetExhausted)
+                );
+            }
+        }
+        let events = host.evidence();
+        assert!(
+            events.iter().any(|event| {
+                event.kind == "operation_settled" && event.reservation_id.is_some()
+            })
+        );
+        assert_eq!(
+            events.last().map(|event| (event.kind, event.reason)),
+            Some(("operation_rejected", Some(Denial::BudgetExhausted)))
+        );
+    }
+
+    #[test]
+    fn released_not_started_refunds_all_dimensions() {
+        let (host, _, handle) = fixture();
+        host.reserve(&handle, request("op-1"))
+            .expect("reserve")
+            .settle(Settlement::ReleasedNotStarted)
+            .expect("release");
+        host.reserve(&handle, request("op-2"))
+            .expect("same budget remains")
+            .settle(Settlement::ConsumedCompleted)
+            .expect("settle");
+    }
+
+    #[test]
+    fn expiry_and_revocation_are_checked_before_reservation() {
+        let (host, clock, handle) = fixture();
+        clock.set(100);
+        assert_eq!(
+            host.reserve(&handle, request("expired")).err(),
+            Some(Denial::Expired)
+        );
+        let (host, _, handle) = fixture();
+        host.revoke(&handle).expect("revoke");
+        assert_eq!(
+            host.reserve(&handle, request("revoked")).err(),
+            Some(Denial::Revoked)
+        );
+    }
+
+    #[test]
+    fn scope_and_path_mismatches_fail_closed() {
+        let (host, _, handle) = fixture();
+        let mut wrong_repo = request("repo");
+        wrong_repo.repository_id = 99;
+        assert_eq!(
+            host.reserve(&handle, wrong_repo).err(),
+            Some(Denial::ScopeMismatch)
+        );
+        let mut traversal = request("path");
+        traversal.path = Some("src/../secret".into());
+        assert_eq!(
+            host.reserve(&handle, traversal).err(),
+            Some(Denial::InvalidPath)
+        );
+        let mut unlisted = request("unlisted");
+        unlisted.path = Some("Cargo.toml".into());
+        assert_eq!(
+            host.reserve(&handle, unlisted).err(),
+            Some(Denial::InvalidPath)
+        );
+        let mut missing = request("missing-path");
+        missing.path = None;
+        assert_eq!(
+            host.reserve(&handle, missing).err(),
+            Some(Denial::InvalidPath)
+        );
+    }
+
+    #[test]
+    fn duplicate_operation_or_idempotency_key_is_rejected() {
+        let (host, _, handle) = fixture();
+        let first = request("same");
+        host.reserve(&handle, first.clone()).expect("first");
+        let mut duplicate = first;
+        duplicate.idempotency_key = "different".into();
+        assert_eq!(host.reserve(&handle, duplicate).err(), Some(Denial::Replay));
+        let mut duplicate_key = request("other");
+        duplicate_key.idempotency_key = "idem-same".into();
+        assert_eq!(
+            host.reserve(&handle, duplicate_key).err(),
+            Some(Denial::Replay)
+        );
+    }
+
+    #[test]
+    fn evidence_failure_prevents_grant_or_permit_issuance() {
+        let (host, _, handle) = fixture();
+        host.fail_next_evidence_append();
+        assert_eq!(
+            host.reserve(&handle, request("no-evidence")).err(),
+            Some(Denial::EvidenceUnavailable)
+        );
+    }
+
+    #[test]
+    fn settlement_evidence_failure_consumes_unknown_and_poison_fails_closed() {
+        let (host, _, handle) = fixture();
+        let permit = host
+            .reserve(&handle, request("settlement-failure"))
+            .expect("reserve");
+        host.fail_next_evidence_append();
+        assert_eq!(
+            permit.settle(Settlement::ConsumedCompleted),
+            Err(Denial::EvidenceUnavailable)
+        );
+        assert_eq!(
+            host.reserve(&handle, request("after-poison")).err(),
+            Some(Denial::LedgerUnavailable)
+        );
+    }
+
+    #[test]
+    fn rejected_operations_emit_sanitized_reason_evidence() {
+        let (host, _, handle) = fixture();
+        let mut denied = request("wrong-repository");
+        denied.repository_id = 999;
+        assert_eq!(
+            host.reserve(&handle, denied).err(),
+            Some(Denial::ScopeMismatch)
+        );
+        let events = host.evidence();
+        let rejection = events.last().expect("rejection event");
+        assert_eq!(rejection.kind, "operation_rejected");
+        assert_eq!(rejection.reason, Some(Denial::ScopeMismatch));
+        assert_eq!(rejection.operation, Some(OperationKind::InspectSnapshot));
+        assert_eq!(rejection.reservation_id, None);
+    }
+
+    #[test]
+    fn rejection_evidence_failure_poison_fails_closed() {
+        let (host, _, handle) = fixture();
+        host.fail_next_evidence_append();
+        let mut invalid = request("invalid-but-no-reservation");
+        invalid.repository_id = 999;
+        assert_eq!(
+            host.reserve(&handle, invalid).err(),
+            Some(Denial::EvidenceUnavailable)
+        );
+        assert_eq!(
+            host.reserve(&handle, request("after-rejection-log-failure"))
+                .err(),
+            Some(Denial::LedgerUnavailable)
+        );
+    }
+
+    #[test]
+    fn revocation_race_has_one_serialized_reservation_boundary() {
+        let (host, _, handle) = fixture();
+        let host = Arc::new(host);
+        let handle = Arc::new(handle);
+        let barrier = Arc::new(std::sync::Barrier::new(3));
+
+        let reserve_host = Arc::clone(&host);
+        let reserve_handle = Arc::clone(&handle);
+        let reserve_barrier = Arc::clone(&barrier);
+        let reserve_thread = thread::spawn(move || {
+            reserve_barrier.wait();
+            reserve_host.reserve(&reserve_handle, request("race-reservation"))
+        });
+
+        let revoke_host = Arc::clone(&host);
+        let revoke_handle = Arc::clone(&handle);
+        let revoke_barrier = Arc::clone(&barrier);
+        let revoke_thread = thread::spawn(move || {
+            revoke_barrier.wait();
+            revoke_host.revoke(&revoke_handle)
+        });
+
+        barrier.wait();
+        let reservation = reserve_thread.join().expect("reservation thread");
+        revoke_thread
+            .join()
+            .expect("revocation thread")
+            .expect("revoke");
+
+        let events = host.evidence();
+        let reserved_at = events
+            .iter()
+            .position(|event| event.kind == "operation_reserved");
+        let revoked_at = events
+            .iter()
+            .position(|event| event.kind == "grant_revoked");
+        let rejected_at = events.iter().position(|event| {
+            event.kind == "operation_rejected" && event.reason == Some(Denial::Revoked)
+        });
+
+        match reservation {
+            Ok(permit) => {
+                assert!(reserved_at.is_some());
+                assert!(revoked_at.is_some());
+                assert!(reserved_at < revoked_at);
+                permit
+                    .settle(Settlement::ConsumedCompleted)
+                    .expect("in-flight settle");
+            }
+            Err(Denial::Revoked) => {
+                assert!(revoked_at.is_some());
+                assert!(rejected_at.is_some());
+                assert!(revoked_at < rejected_at);
+            }
+            Err(other) => panic!("unexpected race result: {other:?}"),
+        }
+
+        assert_eq!(
+            host.reserve(&handle, request("after-revocation")).err(),
+            Some(Denial::Revoked)
+        );
+    }
+
+    #[test]
+    fn each_budget_dimension_rejects_without_partial_reservation() {
+        for dimension in ["input", "output", "execution"] {
+            let (host, _, handle) = fixture();
+            {
+                let mut ledger = host.ledger.lock().expect("ledger");
+                let grant = ledger.grants.get_mut(&handle.id).expect("grant");
+                match dimension {
+                    "input" => grant.authorization.limits.input_bytes = 4,
+                    "output" => grant.authorization.limits.output_bytes = 6,
+                    "execution" => grant.authorization.limits.execution_units = 0,
+                    _ => unreachable!(),
+                }
+            }
+
+            let mut over_limit = request(&format!("over-{dimension}"));
+            match dimension {
+                "input" => over_limit.input_bytes = 5,
+                "output" => over_limit.output_bytes = 7,
+                "execution" => over_limit.execution_units = 1,
+                _ => unreachable!(),
+            }
+            assert_eq!(
+                host.reserve(&handle, over_limit).err(),
+                Some(Denial::BudgetExhausted),
+                "{dimension} budget should reject"
+            );
+
+            let mut within_limit = request(&format!("within-{dimension}"));
+            match dimension {
+                "input" => within_limit.input_bytes = 4,
+                "output" => within_limit.output_bytes = 6,
+                "execution" => within_limit.execution_units = 0,
+                _ => unreachable!(),
+            }
+            host.reserve(&handle, within_limit)
+                .expect("failed preflight must not partially reserve other dimensions");
+        }
+    }
+
+    #[test]
+    fn concurrent_reservations_cannot_oversubscribe_multiple_budget_dimensions() {
+        let (host, _, handle) = fixture();
+        {
+            let mut ledger = host.ledger.lock().expect("ledger");
+            let grant = ledger.grants.get_mut(&handle.id).expect("grant");
+            grant.authorization.limits.input_bytes = 5;
+            grant.authorization.limits.output_bytes = 7;
+            grant.authorization.limits.execution_units = 1;
+        }
+        let host = Arc::new(host);
+        let handle = Arc::new(handle);
+        let barrier = Arc::new(std::sync::Barrier::new(17));
+        let mut threads = Vec::new();
+        for index in 0..16 {
+            let host = Arc::clone(&host);
+            let handle = Arc::clone(&handle);
+            let barrier = Arc::clone(&barrier);
+            threads.push(thread::spawn(move || {
+                barrier.wait();
+                host.reserve(&handle, request(&format!("multi-budget-{index}")))
+            }));
+        }
+        barrier.wait();
+        let permits = threads
+            .into_iter()
+            .filter_map(|thread| thread.join().expect("reservation thread").ok())
+            .collect::<Vec<_>>();
+        assert_eq!(permits.len(), 1);
+
+        permits
+            .into_iter()
+            .next()
+            .expect("one reservation")
+            .settle(Settlement::ConsumedCompleted)
+            .expect("settle");
+        let ledger = host.ledger.lock().expect("ledger");
+        let grant = ledger.grants.get(&handle.id).expect("grant");
+        assert_eq!(grant.spent.operations, 1);
+        assert_eq!(grant.spent.input_bytes, 5);
+        assert_eq!(grant.spent.output_bytes, 7);
+        assert_eq!(grant.spent.execution_units, 1);
+        assert_eq!(grant.reserved, Usage::ZERO);
+    }
+
+    #[test]
+    fn add_usage_overflow_does_not_partially_mutate_counters() {
+        let mut usage = Usage {
+            operations: 2,
+            input_bytes: u64::MAX,
+            output_bytes: 4,
+            execution_units: 6,
+        };
+        assert_eq!(
+            add_usage(
+                &mut usage,
+                Usage {
+                    operations: 1,
+                    input_bytes: 1,
+                    output_bytes: 1,
+                    execution_units: 1,
+                }
+            ),
+            Err(Denial::BudgetExhausted)
+        );
+        assert_eq!(
+            usage,
+            Usage {
+                operations: 2,
+                input_bytes: u64::MAX,
+                output_bytes: 4,
+                execution_units: 6,
+            }
+        );
+    }
+
+    #[test]
+    fn concurrent_requests_cannot_oversubscribe_total_budget() {
+        let (host, _, handle) = fixture();
+        let host = Arc::new(host);
+        let handle = Arc::new(handle);
+        let mut threads = Vec::new();
+        for index in 0..16 {
+            let host = Arc::clone(&host);
+            let handle = Arc::clone(&handle);
+            threads.push(thread::spawn(move || {
+                let mut req = request(&format!("parallel-{index}"));
+                req.operation = OperationKind::RunVerificationSimulation;
+                host.reserve(&handle, req).is_ok()
+            }));
+        }
+        let accepted = threads
+            .into_iter()
+            .map(|thread| thread.join().expect("thread"))
+            .filter(|accepted| *accepted)
+            .count();
+        assert_eq!(accepted, 1);
+    }
+}
