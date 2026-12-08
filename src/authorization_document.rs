@@ -1,0 +1,788 @@
+//! Canonical, versioned authorization documents.
+//!
+//! This module defines data and deterministic encoding only. It does not
+//! authenticate a principal, collect approval, issue a challenge, create a
+//! grant, persist state, or authorize an operation.
+
+use std::collections::BTreeSet;
+
+use ring::digest::{digest, SHA256};
+
+const SCHEMA_VERSION: u16 = 1;
+const DOMAIN_SEPARATOR: &[u8] = b"SYNTRA-GUARDIAN-AUTHORIZATION-DOCUMENT\0";
+const MAX_IDENTIFIER_BYTES: usize = 128;
+const MAX_SUMMARY_BYTES: usize = 4_096;
+const MAX_PATH_BYTES: usize = 1_024;
+const MAX_PATHS: usize = 4_096;
+const MAX_NETWORK_HOSTS: usize = 256;
+
+/// The only operation vocabulary represented by this authorization schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u16)]
+pub(crate) enum AuthorizedOperation {
+    InspectSnapshot = 1,
+    EvaluatePolicy = 2,
+    RunVerificationSimulation = 3,
+    PreparePatchSimulation = 4,
+}
+
+impl AuthorizedOperation {
+    const ALL: [Self; 4] = [
+        Self::InspectSnapshot,
+        Self::EvaluatePolicy,
+        Self::RunVerificationSimulation,
+        Self::PreparePatchSimulation,
+    ];
+
+    fn code(self) -> u16 {
+        self as u16
+    }
+}
+
+/// Why the host is requesting an authorization ceremony.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u16)]
+pub(crate) enum AuthorizationPurpose {
+    ReviewSimulation = 1,
+    EngineeringTask = 2,
+}
+
+/// Network egress is either disabled or restricted to exact DNS names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NetworkEgress {
+    Denied,
+    AllowListed(BTreeSet<String>),
+}
+
+/// The maximum class of secret material visible to the authorized operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u16)]
+pub(crate) enum SecretVisibility {
+    None = 0,
+    MetadataOnly = 1,
+    ExplicitReferences = 2,
+}
+
+/// Immutable resource ceilings included in the authorization digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AuthorizationBudgets {
+    pub total_operations: u64,
+    pub per_operation: Vec<(AuthorizedOperation, u64)>,
+    pub input_bytes: u64,
+    pub output_bytes: u64,
+    pub execution_units: u64,
+    pub max_retries: u32,
+    pub max_patch_bytes: u64,
+}
+
+/// Identity and exact-byte digest of the trusted policy used for this task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TrustedPolicyIdentity {
+    pub repository_id: u64,
+    pub repository_name: String,
+    pub version: u32,
+    pub sha256: [u8; 32],
+}
+
+/// Complete immutable document to be presented for maintainer approval.
+///
+/// Strings are encoded exactly as their UTF-8 bytes; no Unicode normalization
+/// or case folding is performed. Path and DNS fields have stricter ASCII
+/// canonical forms. The approval UI must render every authority-bearing field
+/// from this value and must not reconstruct scope from display text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AuthorizationDocument {
+    pub request_id: String,
+    pub principal_id: String,
+    pub host_id: String,
+    pub coordinator_audience: String,
+    pub purpose: AuthorizationPurpose,
+    pub task_id: String,
+    pub task_summary: String,
+    pub subject_id: String,
+    pub repository_id: u64,
+    pub repository_name: String,
+    pub base_commit: String,
+    pub candidate_commit: String,
+    pub branch_ref: String,
+    pub operations: BTreeSet<AuthorizedOperation>,
+    pub allowed_paths: BTreeSet<String>,
+    pub budgets: AuthorizationBudgets,
+    pub network_egress: NetworkEgress,
+    pub secret_visibility: SecretVisibility,
+    pub trusted_policy: TrustedPolicyIdentity,
+    /// UTC Unix time in milliseconds. Never a process-monotonic timestamp.
+    pub expires_at_utc_ms: u64,
+    pub trust_epoch: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DocumentError {
+    InvalidIdentifier,
+    InvalidText,
+    InvalidRepository,
+    InvalidCommit,
+    InvalidBranchRef,
+    InvalidPath,
+    TooManyPaths,
+    InvalidOperations,
+    InvalidBudgets,
+    InvalidNetworkPolicy,
+    InvalidPolicyIdentity,
+    InvalidExpiry,
+    InvalidTrustEpoch,
+    EncodingOverflow,
+}
+
+impl AuthorizationDocument {
+    /// Validate all authority-bearing fields before they can be encoded.
+    pub(crate) fn validate(&self) -> Result<(), DocumentError> {
+        for value in [
+            &self.request_id,
+            &self.principal_id,
+            &self.host_id,
+            &self.coordinator_audience,
+            &self.task_id,
+            &self.subject_id,
+        ] {
+            validate_identifier(value)?;
+        }
+        validate_text(&self.task_summary)?;
+        validate_repository_name(&self.repository_name)?;
+        validate_commit(&self.base_commit)?;
+        validate_commit(&self.candidate_commit)?;
+        validate_branch_ref(&self.branch_ref)?;
+
+        if self.repository_id == 0 {
+            return Err(DocumentError::InvalidRepository);
+        }
+        if self.operations.is_empty()
+            || self
+                .operations
+                .iter()
+                .any(|operation| !AuthorizedOperation::ALL.contains(operation))
+        {
+            return Err(DocumentError::InvalidOperations);
+        }
+        if self.allowed_paths.len() > MAX_PATHS {
+            return Err(DocumentError::TooManyPaths);
+        }
+        for path in &self.allowed_paths {
+            validate_path(path)?;
+        }
+        validate_budgets(&self.budgets, &self.operations)?;
+
+        if let NetworkEgress::AllowListed(hosts) = &self.network_egress {
+            if hosts.is_empty() || hosts.len() > MAX_NETWORK_HOSTS {
+                return Err(DocumentError::InvalidNetworkPolicy);
+            }
+            for host in hosts {
+                validate_dns_name(host)?;
+            }
+        }
+
+        validate_repository_name(&self.trusted_policy.repository_name)?;
+        if self.trusted_policy.repository_id != self.repository_id
+            || self.trusted_policy.repository_name != self.repository_name
+            || self.trusted_policy.version == 0
+            || self.trusted_policy.sha256.iter().all(|byte| *byte == 0)
+        {
+            return Err(DocumentError::InvalidPolicyIdentity);
+        }
+        if self.expires_at_utc_ms == 0 {
+            return Err(DocumentError::InvalidExpiry);
+        }
+        if self.trust_epoch == 0 {
+            return Err(DocumentError::InvalidTrustEpoch);
+        }
+        Ok(())
+    }
+
+    /// Return the schema-v1 canonical bytes, rejecting invalid or ambiguous input.
+    pub(crate) fn canonical_bytes(&self) -> Result<Vec<u8>, DocumentError> {
+        self.validate()?;
+
+        let mut output = Vec::new();
+        output.extend_from_slice(DOMAIN_SEPARATOR);
+        output.extend_from_slice(&SCHEMA_VERSION.to_be_bytes());
+
+        let mut field = Vec::new();
+        field.extend_from_slice(&SCHEMA_VERSION.to_be_bytes());
+        push_field(&mut output, 1, &field)?;
+
+        push_string_field(&mut output, 2, &self.request_id)?;
+        push_string_field(&mut output, 3, &self.principal_id)?;
+        push_string_field(&mut output, 4, &self.host_id)?;
+        push_string_field(&mut output, 5, &self.coordinator_audience)?;
+        push_u16_field(&mut output, 6, self.purpose as u16)?;
+        push_string_field(&mut output, 7, &self.task_id)?;
+        push_string_field(&mut output, 8, &self.task_summary)?;
+        push_string_field(&mut output, 9, &self.subject_id)?;
+        push_u64_field(&mut output, 10, self.repository_id)?;
+        push_string_field(&mut output, 11, &self.repository_name)?;
+        push_string_field(&mut output, 12, &self.base_commit)?;
+        push_string_field(&mut output, 13, &self.candidate_commit)?;
+        push_string_field(&mut output, 14, &self.branch_ref)?;
+
+        let mut operations = Vec::new();
+        push_count(&mut operations, self.operations.len())?;
+        for operation in &self.operations {
+            operations.extend_from_slice(&operation.code().to_be_bytes());
+        }
+        push_field(&mut output, 15, &operations)?;
+
+        let mut paths = Vec::new();
+        push_count(&mut paths, self.allowed_paths.len())?;
+        for path in &self.allowed_paths {
+            push_length_prefixed(&mut paths, path.as_bytes())?;
+        }
+        push_field(&mut output, 16, &paths)?;
+
+        let mut budgets = Vec::new();
+        budgets.extend_from_slice(&self.budgets.total_operations.to_be_bytes());
+        push_count(&mut budgets, self.budgets.per_operation.len())?;
+        for (operation, limit) in &self.budgets.per_operation {
+            budgets.extend_from_slice(&operation.code().to_be_bytes());
+            budgets.extend_from_slice(&limit.to_be_bytes());
+        }
+        budgets.extend_from_slice(&self.budgets.input_bytes.to_be_bytes());
+        budgets.extend_from_slice(&self.budgets.output_bytes.to_be_bytes());
+        budgets.extend_from_slice(&self.budgets.execution_units.to_be_bytes());
+        budgets.extend_from_slice(&self.budgets.max_retries.to_be_bytes());
+        budgets.extend_from_slice(&self.budgets.max_patch_bytes.to_be_bytes());
+        push_field(&mut output, 17, &budgets)?;
+
+        let mut network = Vec::new();
+        match &self.network_egress {
+            NetworkEgress::Denied => network.push(0),
+            NetworkEgress::AllowListed(hosts) => {
+                network.push(1);
+                push_count(&mut network, hosts.len())?;
+                for host in hosts {
+                    push_length_prefixed(&mut network, host.as_bytes())?;
+                }
+            }
+        }
+        push_field(&mut output, 18, &network)?;
+        push_u16_field(&mut output, 19, self.secret_visibility as u16)?;
+
+        let mut policy = Vec::new();
+        policy.extend_from_slice(&self.trusted_policy.repository_id.to_be_bytes());
+        push_length_prefixed(&mut policy, self.trusted_policy.repository_name.as_bytes())?;
+        policy.extend_from_slice(&self.trusted_policy.version.to_be_bytes());
+        policy.extend_from_slice(&self.trusted_policy.sha256);
+        push_field(&mut output, 20, &policy)?;
+
+        push_u64_field(&mut output, 21, self.expires_at_utc_ms)?;
+        push_u64_field(&mut output, 22, self.trust_epoch)?;
+        Ok(output)
+    }
+
+    /// SHA-256 over the complete canonical document and a schema-specific domain.
+    pub(crate) fn digest(&self) -> Result<[u8; 32], DocumentError> {
+        let bytes = self.canonical_bytes()?;
+        let result = digest(&SHA256, &bytes);
+        let mut output = [0_u8; 32];
+        output.copy_from_slice(result.as_ref());
+        Ok(output)
+    }
+
+    pub(crate) fn digest_hex(&self) -> Result<String, DocumentError> {
+        let digest = self.digest()?;
+        Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+}
+
+fn validate_budgets(
+    budgets: &AuthorizationBudgets,
+    operations: &BTreeSet<AuthorizedOperation>,
+) -> Result<(), DocumentError> {
+    if budgets.per_operation.len() != operations.len() {
+        return Err(DocumentError::InvalidBudgets);
+    }
+    let mut previous = None;
+    let mut total = 0_u64;
+    for (operation, limit) in &budgets.per_operation {
+        if !operations.contains(operation) || previous.is_some_and(|last| last >= *operation) {
+            return Err(DocumentError::InvalidBudgets);
+        }
+        previous = Some(*operation);
+        total = total
+            .checked_add(*limit)
+            .ok_or(DocumentError::InvalidBudgets)?;
+    }
+    if total > budgets.total_operations || budgets.max_patch_bytes > budgets.output_bytes {
+        return Err(DocumentError::InvalidBudgets);
+    }
+    Ok(())
+}
+
+fn validate_identifier(value: &str) -> Result<(), DocumentError> {
+    if value.is_empty()
+        || value.len() > MAX_IDENTIFIER_BYTES
+        || !value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || b"-_.:/@".contains(&byte)
+        })
+        || value.starts_with('/')
+        || value.ends_with('/')
+        || value.contains("//")
+    {
+        return Err(DocumentError::InvalidIdentifier);
+    }
+    Ok(())
+}
+
+fn validate_text(value: &str) -> Result<(), DocumentError> {
+    if value.trim().is_empty()
+        || value.len() > MAX_SUMMARY_BYTES
+        || value.chars().any(char::is_control)
+    {
+        return Err(DocumentError::InvalidText);
+    }
+    Ok(())
+}
+
+fn validate_repository_name(value: &str) -> Result<(), DocumentError> {
+    let mut parts = value.split('/');
+    let owner = parts.next().unwrap_or_default();
+    let repository = parts.next().unwrap_or_default();
+    let valid_part = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)
+            })
+    };
+    if parts.next().is_some() || !valid_part(owner) || !valid_part(repository) {
+        return Err(DocumentError::InvalidRepository);
+    }
+    Ok(())
+}
+
+fn validate_commit(value: &str) -> Result<(), DocumentError> {
+    if !matches!(value.len(), 40 | 64)
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(DocumentError::InvalidCommit);
+    }
+    Ok(())
+}
+
+fn validate_branch_ref(value: &str) -> Result<(), DocumentError> {
+    let Some(name) = value.strip_prefix("refs/heads/") else {
+        return Err(DocumentError::InvalidBranchRef);
+    };
+    if name.is_empty()
+        || name.ends_with('/')
+        || name.ends_with('.')
+        || name.contains("..")
+        || name.contains("@{")
+        || name.contains("//")
+        || name.split('/').any(|part| {
+            part.is_empty()
+                || part.starts_with('.')
+                || part.ends_with(".lock")
+        })
+        || !name.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || b"-_./".contains(&byte)
+        })
+    {
+        return Err(DocumentError::InvalidBranchRef);
+    }
+    Ok(())
+}
+
+fn validate_path(value: &str) -> Result<(), DocumentError> {
+    if value.is_empty()
+        || value.len() > MAX_PATH_BYTES
+        || value.starts_with('/')
+        || value.ends_with('/')
+        || !value.is_ascii()
+        || value.contains('\\')
+        || value.contains(':')
+        || value.contains('*')
+        || value.contains('?')
+        || value.contains('[')
+        || value.contains(']')
+        || value.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        || value.bytes().any(|byte| byte.is_ascii_control() || byte == b' ')
+    {
+        return Err(DocumentError::InvalidPath);
+    }
+    Ok(())
+}
+
+fn validate_dns_name(value: &str) -> Result<(), DocumentError> {
+    if value.is_empty() || value.len() > 253 || !value.is_ascii() || value != value.to_ascii_lowercase() {
+        return Err(DocumentError::InvalidNetworkPolicy);
+    }
+    let labels: Vec<&str> = value.split('.').collect();
+    if labels.len() < 2
+        || labels.iter().any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
+    {
+        return Err(DocumentError::InvalidNetworkPolicy);
+    }
+    Ok(())
+}
+
+fn push_count(output: &mut Vec<u8>, count: usize) -> Result<(), DocumentError> {
+    let count = u32::try_from(count).map_err(|_| DocumentError::EncodingOverflow)?;
+    output.extend_from_slice(&count.to_be_bytes());
+    Ok(())
+}
+
+fn push_length_prefixed(output: &mut Vec<u8>, value: &[u8]) -> Result<(), DocumentError> {
+    let length = u32::try_from(value.len()).map_err(|_| DocumentError::EncodingOverflow)?;
+    output.extend_from_slice(&length.to_be_bytes());
+    output.extend_from_slice(value);
+    Ok(())
+}
+
+fn push_field(output: &mut Vec<u8>, tag: u16, value: &[u8]) -> Result<(), DocumentError> {
+    output.extend_from_slice(&tag.to_be_bytes());
+    push_length_prefixed(output, value)
+}
+
+fn push_string_field(
+    output: &mut Vec<u8>,
+    tag: u16,
+    value: &str,
+) -> Result<(), DocumentError> {
+    push_field(output, tag, value.as_bytes())
+}
+
+fn push_u16_field(output: &mut Vec<u8>, tag: u16, value: u16) -> Result<(), DocumentError> {
+    push_field(output, tag, &value.to_be_bytes())
+}
+
+fn push_u64_field(output: &mut Vec<u8>, tag: u16, value: u64) -> Result<(), DocumentError> {
+    push_field(output, tag, &value.to_be_bytes())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PrincipalState {
+    Unenrolled,
+    Active,
+    Revoked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CredentialState {
+    PendingRegistration,
+    Active,
+    Revoked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChallengeState {
+    Created,
+    AssertionVerified,
+    Consumed,
+    Expired,
+    Invalidated,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AuthorizationEventState {
+    Verified,
+    Consumed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GrantState {
+    Created,
+    Active,
+    Revoked,
+    Expired,
+}
+
+macro_rules! transitions {
+    ($from:ty, $to:ty, $body:expr) => {
+        impl $from {
+            pub(crate) fn can_transition_to(self, next: Self) -> bool {
+                ($body)(self, next)
+            }
+        }
+    };
+}
+
+transitions!(PrincipalState, PrincipalState, |current, next| matches!(
+    (current, next),
+    (PrincipalState::Unenrolled, PrincipalState::Active)
+        | (PrincipalState::Active, PrincipalState::Revoked)
+));
+transitions!(CredentialState, CredentialState, |current, next| matches!(
+    (current, next),
+    (CredentialState::PendingRegistration, CredentialState::Active)
+        | (CredentialState::PendingRegistration, CredentialState::Revoked)
+        | (CredentialState::Active, CredentialState::Revoked)
+));
+transitions!(ChallengeState, ChallengeState, |current, next| matches!(
+    (current, next),
+    (ChallengeState::Created, ChallengeState::AssertionVerified)
+        | (ChallengeState::Created, ChallengeState::Expired)
+        | (ChallengeState::Created, ChallengeState::Invalidated)
+        | (ChallengeState::AssertionVerified, ChallengeState::Consumed)
+        | (ChallengeState::AssertionVerified, ChallengeState::Expired)
+        | (ChallengeState::AssertionVerified, ChallengeState::Invalidated)
+));
+transitions!(AuthorizationEventState, AuthorizationEventState, |current, next| matches!(
+    (current, next),
+    (AuthorizationEventState::Verified, AuthorizationEventState::Consumed)
+));
+transitions!(GrantState, GrantState, |current, next| matches!(
+    (current, next),
+    (GrantState::Created, GrantState::Active)
+        | (GrantState::Created, GrantState::Revoked)
+        | (GrantState::Created, GrantState::Expired)
+        | (GrantState::Active, GrantState::Revoked)
+        | (GrantState::Active, GrantState::Expired)
+));
+
+pub(crate) fn next_trust_epoch(current: u64) -> Option<u64> {
+    current.checked_add(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> AuthorizationDocument {
+        AuthorizationDocument {
+            request_id: "req-01".into(),
+            principal_id: "maintainer-01".into(),
+            host_id: "host-alice-key".into(),
+            coordinator_audience: "guardian://host-alice-key/coordinator".into(),
+            purpose: AuthorizationPurpose::EngineeringTask,
+            task_id: "task-01".into(),
+            task_summary: "Prepare a bounded engineering change".into(),
+            subject_id: "syntra-guardian".into(),
+            repository_id: 123_456,
+            repository_name: "gd2bk1ng/syntra_guardian".into(),
+            base_commit: "0123456789abcdef0123456789abcdef01234567".into(),
+            candidate_commit: "89abcdef0123456789abcdef0123456789abcdef".into(),
+            branch_ref: "refs/heads/implementation/example".into(),
+            operations: BTreeSet::from([
+                AuthorizedOperation::InspectSnapshot,
+                AuthorizedOperation::EvaluatePolicy,
+            ]),
+            allowed_paths: BTreeSet::from([
+                "docs/PHASE_B.md".into(),
+                "src/lib.rs".into(),
+            ]),
+            budgets: AuthorizationBudgets {
+                total_operations: 5,
+                per_operation: vec![
+                    (AuthorizedOperation::InspectSnapshot, 3),
+                    (AuthorizedOperation::EvaluatePolicy, 2),
+                ],
+                input_bytes: 65_536,
+                output_bytes: 32_768,
+                execution_units: 10,
+                max_retries: 2,
+                max_patch_bytes: 16_384,
+            },
+            network_egress: NetworkEgress::AllowListed(BTreeSet::from([
+                "api.github.com".into(),
+                "github.com".into(),
+            ])),
+            secret_visibility: SecretVisibility::MetadataOnly,
+            trusted_policy: TrustedPolicyIdentity {
+                repository_id: 123_456,
+                repository_name: "gd2bk1ng/syntra_guardian".into(),
+                version: 1,
+                sha256: [0x5a; 32],
+            },
+            expires_at_utc_ms: 1_800_000_000_000,
+            trust_epoch: 7,
+        }
+    }
+
+    #[test]
+    fn canonical_bytes_and_digest_are_deterministic() {
+        let document = fixture();
+        let first = document.canonical_bytes().expect("canonical bytes");
+        let second = document.canonical_bytes().expect("canonical bytes");
+        assert_eq!(first, second);
+        assert_eq!(first, document.clone().canonical_bytes().expect("clone"));
+        assert_eq!(document.digest().expect("digest").len(), 32);
+        assert_eq!(document.digest_hex().expect("hex").len(), 64);
+        assert!(document.digest_hex().expect("hex").bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+        assert!(first.starts_with(DOMAIN_SEPARATOR));
+        assert!(first.ends_with(&7_u64.to_be_bytes()));
+    }
+
+    #[test]
+    fn every_authority_bearing_field_changes_the_digest() {
+        let baseline = fixture().digest().expect("baseline");
+        let mut variants = Vec::new();
+
+        macro_rules! changed {
+            ($field:ident, $value:expr) => {{
+                let mut document = fixture();
+                document.$field = $value;
+                variants.push(document);
+            }};
+        }
+
+        changed!(request_id, "req-02".into());
+        changed!(principal_id, "maintainer-02".into());
+        changed!(host_id, "host-other".into());
+        changed!(coordinator_audience, "guardian://other/coordinator".into());
+        changed!(purpose, AuthorizationPurpose::ReviewSimulation);
+        changed!(task_id, "task-02".into());
+        changed!(task_summary, "Different displayed task summary".into());
+        changed!(subject_id, "other-subject".into());
+        changed!(repository_id, 123_457);
+        changed!(repository_name, "other/repository".into());
+        changed!(base_commit, "1123456789abcdef0123456789abcdef01234567".into());
+        changed!(candidate_commit, "99abcdef0123456789abcdef0123456789abcdef".into());
+        changed!(branch_ref, "refs/heads/other".into());
+        changed!(operations, BTreeSet::from([AuthorizedOperation::InspectSnapshot]));
+        changed!(allowed_paths, BTreeSet::from(["src/main.rs".into()]));
+        changed!(budgets, AuthorizationBudgets {
+            total_operations: 4,
+            per_operation: vec![
+                (AuthorizedOperation::InspectSnapshot, 2),
+                (AuthorizedOperation::EvaluatePolicy, 2),
+            ],
+            input_bytes: 65_536,
+            output_bytes: 32_768,
+            execution_units: 10,
+            max_retries: 2,
+            max_patch_bytes: 16_384,
+        });
+        changed!(network_egress, NetworkEgress::Denied);
+        changed!(secret_visibility, SecretVisibility::None);
+        changed!(trusted_policy, TrustedPolicyIdentity {
+            repository_id: 123_456,
+            repository_name: "gd2bk1ng/syntra_guardian".into(),
+            version: 2,
+            sha256: [0x5b; 32],
+        });
+        changed!(expires_at_utc_ms, 1_800_000_000_001);
+        changed!(trust_epoch, 8);
+
+        assert_eq!(variants.len(), 22);
+        for variant in variants {
+            assert_ne!(baseline, variant.digest().expect("variant digest"));
+        }
+    }
+
+    #[test]
+    fn set_order_does_not_change_canonical_bytes() {
+        let mut left = fixture();
+        left.allowed_paths = BTreeSet::from(["a/file".into(), "b/file".into()]);
+        left.network_egress = NetworkEgress::AllowListed(BTreeSet::from([
+            "a.example".into(),
+            "b.example".into(),
+        ]));
+        let mut right = fixture();
+        right.allowed_paths = BTreeSet::from(["b/file".into(), "a/file".into()]);
+        right.network_egress = NetworkEgress::AllowListed(BTreeSet::from([
+            "b.example".into(),
+            "a.example".into(),
+        ]));
+        assert_eq!(left.canonical_bytes().expect("left"), right.canonical_bytes().expect("right"));
+    }
+
+    #[test]
+    fn invalid_or_ambiguous_authority_fields_are_rejected() {
+        let mut document = fixture();
+        document.allowed_paths = BTreeSet::from(["../escape".into()]);
+        assert_eq!(document.validate(), Err(DocumentError::InvalidPath));
+
+        let mut document = fixture();
+        document.allowed_paths = BTreeSet::from(["src//main.rs".into()]);
+        assert_eq!(document.validate(), Err(DocumentError::InvalidPath));
+
+        let mut document = fixture();
+        document.allowed_paths = BTreeSet::from(["src\\main.rs".into()]);
+        assert_eq!(document.validate(), Err(DocumentError::InvalidPath));
+
+        let mut document = fixture();
+        document.allowed_paths = BTreeSet::from(["src/é.rs".into()]);
+        assert_eq!(document.validate(), Err(DocumentError::InvalidPath));
+
+        let mut document = fixture();
+        document.branch_ref = "main".into();
+        assert_eq!(document.validate(), Err(DocumentError::InvalidBranchRef));
+
+        let mut document = fixture();
+        document.base_commit = document.base_commit.to_uppercase();
+        assert_eq!(document.validate(), Err(DocumentError::InvalidCommit));
+
+        let mut document = fixture();
+        document.network_egress = NetworkEgress::AllowListed(BTreeSet::from([
+            "API.GITHUB.COM".into(),
+        ]));
+        assert_eq!(document.validate(), Err(DocumentError::InvalidNetworkPolicy));
+
+        let mut document = fixture();
+        document.budgets.per_operation.reverse();
+        // Vec ordering is not accepted as semantic input; callers must supply
+        // the canonical enum order rather than relying on caller iteration order.
+        assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
+    }
+
+    #[test]
+    fn budget_coverage_and_overflow_are_rejected() {
+        let mut document = fixture();
+        document.budgets.per_operation.pop();
+        assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
+
+        let mut document = fixture();
+        document.budgets.total_operations = 4;
+        assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
+
+        let mut document = fixture();
+        document.budgets.per_operation[0].1 = u64::MAX;
+        assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
+
+        let mut document = fixture();
+        document.budgets.max_patch_bytes = document.budgets.output_bytes + 1;
+        assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
+    }
+
+    #[test]
+    fn policy_identity_must_match_the_authorized_repository() {
+        let mut document = fixture();
+        document.trusted_policy.repository_id += 1;
+        assert_eq!(document.validate(), Err(DocumentError::InvalidPolicyIdentity));
+    }
+
+    #[test]
+    fn state_machines_reject_skips_replays_and_terminal_state_revival() {
+        assert!(PrincipalState::Unenrolled.can_transition_to(PrincipalState::Active));
+        assert!(!PrincipalState::Revoked.can_transition_to(PrincipalState::Active));
+        assert!(CredentialState::PendingRegistration.can_transition_to(CredentialState::Active));
+        assert!(!CredentialState::Revoked.can_transition_to(CredentialState::Active));
+        assert!(ChallengeState::Created.can_transition_to(ChallengeState::AssertionVerified));
+        assert!(ChallengeState::AssertionVerified.can_transition_to(ChallengeState::Consumed));
+        assert!(!ChallengeState::Created.can_transition_to(ChallengeState::Consumed));
+        assert!(!ChallengeState::Consumed.can_transition_to(ChallengeState::Consumed));
+        assert!(AuthorizationEventState::Verified.can_transition_to(AuthorizationEventState::Consumed));
+        assert!(!AuthorizationEventState::Consumed.can_transition_to(AuthorizationEventState::Verified));
+        assert!(GrantState::Created.can_transition_to(GrantState::Active));
+        assert!(!GrantState::Revoked.can_transition_to(GrantState::Active));
+        assert!(!GrantState::Expired.can_transition_to(GrantState::Revoked));
+    }
+
+    #[test]
+    fn trust_epoch_advances_once_and_never_wraps() {
+        assert_eq!(next_trust_epoch(7), Some(8));
+        assert_eq!(next_trust_epoch(u64::MAX), None);
+    }
+}
