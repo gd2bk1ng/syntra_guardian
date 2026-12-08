@@ -48,7 +48,7 @@ The first release target is Debian 13 Trixie on the user's local Linux developme
 | Component | Runs as / trusts | Responsibility | Prohibited authority |
 |---|---|---|---|
 | Agent / model | Untrusted agent identity | Submit a task request and receive non-sensitive status | Cannot select principal/request/challenge IDs, read credentials, access approval IPC, approve, or mint authority |
-| Host task adapter | Host-controlled caller | Freeze the task and obtain host-generated request identity | Cannot treat agent correlation metadata as authority |
+| Host task adapter | Host-controlled caller with authenticated service IPC identity | Freeze the task, obtain host-generated request identity, and submit one frozen document for approval | Cannot treat agent correlation metadata as authority; agent IPC identity is rejected |
 | Authorization document adapter | Host process | Accept one validated Slice A document and retain its exact immutable value, canonical bytes, and digest | Cannot reconstruct scope from display strings or mutable repository data |
 | Authorization service | Dedicated non-login OS identity | Own credentials, sessions, challenges, WebAuthn verification, and revocation | Cannot issue grants or execute repository operations in Slice B |
 | Approval client | Maintainer's browser; host-installed assets only | Display full scope and collect an explicit gesture | Cannot load code/assets from PRs, task text, repositories, models, or remote CDNs |
@@ -61,7 +61,7 @@ The first release target is Debian 13 Trixie on the user's local Linux developme
 
 The authorization service must run under a dedicated non-login service account, distinct from the agent process identity. Credential records, challenge state, and service-owned secrets must be inaccessible to the agent by filesystem permissions and IPC policy.
 
-The approval browser runs as the maintainer's desktop user and communicates with the service only through the fixed loopback HTTP origin. The browser does not read service files or bootstrap nonce material.
+The approval browser runs as the maintainer's desktop user and communicates with the service only through the fixed loopback HTTP origin. The browser does not read service files or bootstrap nonce material. The host task coordinator submits a frozen document through a separate authenticated local IPC channel; the service checks peer credentials and rejects the agent identity. The browser-facing HTTP API cannot create an approval request or choose a document, principal, request ID, or challenge.
 
 A privileged local-console helper performs initial bootstrap. It communicates with the service over a narrowly scoped Unix-domain socket. The service validates peer credentials using Linux kernel-provided peer identity (for example, `SO_PEERCRED`) and accepts only the expected privileged helper identity and protocol version. Socket ownership, mode, parent-directory permissions, and lifecycle are checked. No agent-callable bootstrap endpoint exists.
 
@@ -155,9 +155,9 @@ Proposed conceptual interfaces (names may change during implementation, semantic
 
 | Interface | Required responsibility | Key invariant |
 |---|---|---|
-| `HostApprovalConfig` | Validated immutable origin, RP ID, audience, service identity, limits, and one principal | Constructed only from host-controlled configuration |
+| `HostApprovalConfig` | Validated immutable origin, RP ID, audience, service identity, authenticated coordinator peer identity, limits, and one principal | Constructed only from host-controlled configuration |
 | `AuthorizationDocumentInput` | Borrow or own the validated Slice A document | One exact immutable document instance is used throughout |
-| `ApprovalSession` | Bind request ID, principal, document version/digest, session ID, and expiry | Host-generated identifiers only |
+| `ApprovalSession` | Bind request ID, principal, document version/digest, session ID, and expiry | Created only from an authenticated host-coordinator IPC request; host-generated identifiers only |
 | `WebAuthnAdapter` | Start/finish registration and assertion through the selected safe library | No caller-supplied “verified” flags |
 | `CredentialRecord` | Credential ID, public key/algorithm, principal mapping, RP ID, status, backup metadata, and bounded provenance | Private key material never stored |
 | `ChallengeRecord` | Random challenge, request/session/principal binding, exact document digest, purpose, host/audience/trust epoch, origin/RP ID, expiry, and lifecycle | One challenge for one frozen document and one ceremony |
