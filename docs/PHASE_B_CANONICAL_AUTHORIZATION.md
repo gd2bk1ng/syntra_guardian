@@ -43,7 +43,7 @@ The private Rust model is `AuthorizationDocument` in `src/authorization_document
 | `budgets` | Integer-only resource ceilings | Aggregate/per-operation calls, input/output bytes, execution units, retries, patch bytes |
 | `network_egress` | Closed enum | Denied, or exact lowercase DNS allowlist; no wildcard, port, or URL |
 | `secret_visibility` | Closed enum | None=0, MetadataOnly=1, ExplicitReferences=2 |
-| `trusted_policy` | Repository identity, non-zero schema version, raw 32-byte SHA-256 | Repository identity must match the authorized repository |
+| `trusted_policy` | Base-repository identity, non-zero schema version, raw 32-byte SHA-256 | Must match the base repository exactly |
 | `expires_at_utc_ms` | Non-zero UTC Unix milliseconds | Durable wall-clock representation; never a process-monotonic timestamp |
 | `trust_epoch` | Non-zero u64 | Binds authorization to the host trust generation |
 
@@ -66,7 +66,7 @@ Paths are exact, case-sensitive, repository-relative POSIX-style strings. They m
 - cannot exceed 1,024 bytes;
 - are limited to 4,096 distinct entries.
 
-This intentionally rejects Unicode paths instead of choosing a Unicode normalization rule that might map distinct repository names to the same authority. The empty set grants no path access. There is no wildcard syntax.
+This intentionally rejects Unicode paths instead of choosing a Unicode normalization rule that could make visually similar path strings ambiguous. The empty set grants no path access. There is no wildcard syntax.
 
 ### 2.3 Budgets
 
@@ -138,7 +138,7 @@ The same raw digest must be bound unchanged by a future approval presentation, c
 A future trusted approval client must render directly from the validated typed document and display, without truncation or hidden security-relevant sections:
 - request ID, task ID, purpose, task summary, principal, host, and coordinator audience;
 - numeric repository ID and exact repository name;
-- full base and candidate commit IDs and branch ref;
+- full base and candidate commit IDs, base ref, and candidate ref;
 - every operation and every exact allowed path;
 - every aggregate and per-operation budget, retry limit, and patch limit;
 - network egress state and complete exact allowlist;
