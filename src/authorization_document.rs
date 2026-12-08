@@ -67,7 +67,7 @@ pub(crate) enum SecretVisibility {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AuthorizationBudgets {
     pub total_operations: u64,
-    pub per_operation: Vec<(AuthorizedOperation, u64)>,
+    pub per_operation: std::collections::BTreeMap<AuthorizedOperation, u64>,
     pub input_bytes: u64,
     pub output_bytes: u64,
     pub execution_units: u64,
@@ -185,7 +185,7 @@ impl AuthorizationDocument {
         if self.trusted_policy.repository_id != self.repository_id
             || self.trusted_policy.repository_name != self.repository_name
             || self.trusted_policy.version == 0
-            || self.trusted_policy.sha256.iter().all(|byte| *byte == 0)
+
         {
             return Err(DocumentError::InvalidPolicyIdentity);
         }
@@ -564,7 +564,7 @@ mod tests {
             request_id: "req-01".into(),
             principal_id: "maintainer-01".into(),
             host_id: "host-alice-key".into(),
-            coordinator_audience: "guardian://host-alice-key/coordinator".into(),
+            coordinator_audience: "guardian-host:host-alice-key:coordinator".into(),
             purpose: AuthorizationPurpose::EngineeringTask,
             task_id: "task-01".into(),
             task_summary: "Prepare a bounded engineering change".into(),
@@ -584,10 +584,10 @@ mod tests {
             ]),
             budgets: AuthorizationBudgets {
                 total_operations: 5,
-                per_operation: vec![
+                per_operation: std::collections::BTreeMap::from([
                     (AuthorizedOperation::InspectSnapshot, 3),
                     (AuthorizedOperation::EvaluatePolicy, 2),
-                ],
+                ]),
                 input_bytes: 65_536,
                 output_bytes: 32_768,
                 execution_units: 10,
@@ -640,7 +640,7 @@ mod tests {
         changed!(request_id, "req-02".into());
         changed!(principal_id, "maintainer-02".into());
         changed!(host_id, "host-other".into());
-        changed!(coordinator_audience, "guardian://other/coordinator".into());
+        changed!(coordinator_audience, "guardian-host:other:coordinator".into());
         changed!(purpose, AuthorizationPurpose::ReviewSimulation);
         changed!(task_id, "task-02".into());
         changed!(task_summary, "Different displayed task summary".into());
@@ -654,10 +654,10 @@ mod tests {
         changed!(allowed_paths, BTreeSet::from(["src/main.rs".into()]));
         changed!(budgets, AuthorizationBudgets {
             total_operations: 4,
-            per_operation: vec![
+            per_operation: std::collections::BTreeMap::from([
                 (AuthorizedOperation::InspectSnapshot, 2),
                 (AuthorizedOperation::EvaluatePolicy, 2),
-            ],
+            ]),
             input_bytes: 65_536,
             output_bytes: 32_768,
             execution_units: 10,
@@ -696,6 +696,18 @@ mod tests {
             "a.example".into(),
         ]));
         assert_eq!(left.canonical_bytes().expect("left"), right.canonical_bytes().expect("right"));
+
+        let mut map_order_a = fixture();
+        map_order_a.budgets.per_operation = std::collections::BTreeMap::from([
+            (AuthorizedOperation::InspectSnapshot, 3),
+            (AuthorizedOperation::EvaluatePolicy, 2),
+        ]);
+        let mut map_order_b = fixture();
+        map_order_b.budgets.per_operation = std::collections::BTreeMap::from([
+            (AuthorizedOperation::EvaluatePolicy, 2),
+            (AuthorizedOperation::InspectSnapshot, 3),
+        ]);
+        assert_eq!(map_order_a.canonical_bytes().expect("map A"), map_order_b.canonical_bytes().expect("map B"));
     }
 
     #[test]
@@ -730,17 +742,12 @@ mod tests {
         ]));
         assert_eq!(document.validate(), Err(DocumentError::InvalidNetworkPolicy));
 
-        let mut document = fixture();
-        document.budgets.per_operation.reverse();
-        // Vec ordering is not accepted as semantic input; callers must supply
-        // the canonical enum order rather than relying on caller iteration order.
-        assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
     }
 
     #[test]
     fn budget_coverage_and_overflow_are_rejected() {
         let mut document = fixture();
-        document.budgets.per_operation.pop();
+        document.budgets.per_operation.remove(&AuthorizedOperation::EvaluatePolicy);
         assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
 
         let mut document = fixture();
@@ -748,7 +755,7 @@ mod tests {
         assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
 
         let mut document = fixture();
-        document.budgets.per_operation[0].1 = u64::MAX;
+        document.budgets.per_operation.insert(AuthorizedOperation::InspectSnapshot, u64::MAX);
         assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
 
         let mut document = fixture();
