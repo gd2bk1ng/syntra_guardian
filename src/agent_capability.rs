@@ -344,7 +344,10 @@ impl HostAuthority {
         }
         match self.reserve_inner(&mut ledger, handle, request) {
             Err(reason) => {
-                if matches!(reason, Denial::EvidenceUnavailable | Denial::LedgerUnavailable) {
+                if matches!(
+                    reason,
+                    Denial::EvidenceUnavailable | Denial::LedgerUnavailable
+                ) {
                     return Err(reason);
                 }
                 let next_sequence = match ledger.next_sequence.checked_add(1) {
@@ -421,7 +424,10 @@ impl HostAuthority {
         ensure_budget(grant, request.operation, usage)?;
         let reservation_id = ledger.next_reservation_id;
         // Exhaustion is detected before an event or any reservation state changes.
-        let next_sequence = ledger.next_sequence.checked_add(1).ok_or(Denial::LedgerUnavailable)?;
+        let next_sequence = ledger
+            .next_sequence
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
         let next_reservation_id = ledger
             .next_reservation_id
             .checked_add(1)
@@ -1281,7 +1287,7 @@ mod tests {
 
     #[test]
     fn lock_poisoning_fails_closed_for_issue_revoke_reserve_and_settlement() {
-        use std::panic::{catch_unwind, AssertUnwindSafe};
+        use std::panic::{AssertUnwindSafe, catch_unwind};
         let (host, _, handle) = fixture();
         let permit = host
             .reserve(&handle, request("poison-settlement"))
@@ -1325,7 +1331,10 @@ mod tests {
             .err(),
             Some(Denial::LedgerUnavailable)
         );
-        assert_eq!(permit.settle(Settlement::ConsumedCompleted), Err(Denial::LedgerUnavailable));
+        assert_eq!(
+            permit.settle(Settlement::ConsumedCompleted),
+            Err(Denial::LedgerUnavailable)
+        );
     }
 
     #[test]
@@ -1336,7 +1345,9 @@ mod tests {
             Settlement::ConsumedOutcomeUnknown,
         ] {
             let (host, _, handle) = fixture();
-            let permit = host.reserve(&handle, request("accounting")).expect("reserve");
+            let permit = host
+                .reserve(&handle, request("accounting"))
+                .expect("reserve");
             {
                 let ledger = host.ledger.lock().expect("ledger");
                 let grant = ledger.grants.get(&handle.id).expect("grant");
@@ -1375,7 +1386,14 @@ mod tests {
                 Settlement::ConsumedOutcomeUnknown => ReservationState::ConsumedOutcomeUnknown,
             };
             assert_eq!(reservation.state, expected_state);
-            assert_eq!(grant.reserved_per_operation.get(&OperationKind::InspectSnapshot).copied().unwrap_or(0), 0);
+            assert_eq!(
+                grant
+                    .reserved_per_operation
+                    .get(&OperationKind::InspectSnapshot)
+                    .copied()
+                    .unwrap_or(0),
+                0
+            );
             assert_eq!(
                 grant
                     .spent_per_operation
@@ -1406,7 +1424,10 @@ mod tests {
                 barrier.wait();
                 let mut denied = request(&format!("ordered-denial-{index}"));
                 denied.repository_id = 9000 + index;
-                assert_eq!(host.reserve(&handle, denied).err(), Some(Denial::ScopeMismatch));
+                assert_eq!(
+                    host.reserve(&handle, denied).err(),
+                    Some(Denial::ScopeMismatch)
+                );
             }));
         }
         barrier.wait();
@@ -1415,12 +1436,17 @@ mod tests {
         }
         let events = host.evidence();
         assert_eq!(events.len(), 17);
-        assert_eq!(
-            events.first().map(|event| event.kind),
-            Some("grant_issued")
+        assert_eq!(events.first().map(|event| event.kind), Some("grant_issued"));
+        assert!(
+            events
+                .windows(2)
+                .all(|pair| pair[0].sequence < pair[1].sequence)
         );
-        assert!(events.windows(2).all(|pair| pair[0].sequence < pair[1].sequence));
-        assert!(events[1..].iter().all(|event| event.kind == "operation_rejected"));
+        assert!(
+            events[1..]
+                .iter()
+                .all(|event| event.kind == "operation_rejected")
+        );
     }
 
 }
