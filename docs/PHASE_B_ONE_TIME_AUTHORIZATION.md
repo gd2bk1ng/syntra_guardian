@@ -17,7 +17,7 @@ This is a prerequisite to—not permission for—integrating real capabilities.
 - `HostAuthority::issue` validates the record, then checks the event ID against this consumed-event map while holding the same ledger mutex used for grant creation.
 - An already-consumed event ID is rejected with `AuthorizationAlreadyConsumed`, independent of a changed digest.
 - Grant-ID and evidence-sequence arithmetic are preflighted before the authorization is consumed.
-- The `grant_issued` evidence append must succeed before the event is marked consumed and the grant is inserted.
+- The `grant_issued` evidence record carries the authorization event ID and digest; its append must succeed before the event is marked consumed and the grant is inserted.
 - A failed evidence append leaves the event unconsumed, allowing a safe retry because no grant was issued.
 - Successful consumption, grant creation, and counter updates occur under one process-local critical section. Concurrent attempts for the same event serialize; exactly one may succeed.
 
