@@ -34,10 +34,10 @@ The private Rust model is `AuthorizationDocument` in `src/authorization_document
 | `task_id` | Host task token | Stable host-side task identity |
 | `task_summary` | UTF-8 display text | Non-empty, at most 4 KiB, no control characters; exact bytes are digest-bound |
 | `subject_id` | Subject token | Identifies the work subject |
-| `repository_id` | Non-zero u64 | Numeric repository identity |
-| `repository_name` | Exact `owner/repository` name | Two ASCII components; case is preserved, not folded |
+| `base_repository` | Numeric ID and exact `owner/repository` name | Non-zero ID; exact ASCII identity for the trusted base repository |
+| `candidate_repository` | Numeric ID and exact `owner/repository` name | Non-zero ID; independently binds candidate source, including a fork |
 | `base_commit`, `candidate_commit` | Commit identifiers | Exactly 40 or 64 lowercase hexadecimal characters |
-| `branch_ref` | Full base/candidate ref | Must begin `refs/heads/`; conservative ASCII Git-ref subset |
+| `base_ref`, `candidate_ref` | Full refs for the respective repositories | Each must begin `refs/heads/`; conservative ASCII Git-ref subset |
 | `operations` | Non-empty ordered set of closed operation enum | Codes 1–4; no wildcard or unknown operation |
 | `allowed_paths` | Ordered set of exact repository-relative paths | Empty means no path access; never means unrestricted |
 | `budgets` | Integer-only resource ceilings | Aggregate/per-operation calls, input/output bytes, execution units, retries, patch bytes |
@@ -53,7 +53,7 @@ All strings are stored and encoded as exact UTF-8 bytes. No implicit Unicode nor
 
 Identifier tokens are non-empty, at most 128 bytes, and limited to ASCII letters, digits, `-`, `_`, `.`, `:`, `/`, and `@`. Leading/trailing slash and repeated slash are rejected. The host is responsible for generating and authenticating host-only identifiers.
 
-Repository names contain exactly two non-empty ASCII components separated by one slash. Commit IDs are lowercase hexadecimal only; uppercase hex is rejected rather than normalized.
+Each repository identity has a non-zero numeric ID and a name containing exactly two non-empty ASCII components separated by one slash. The base and candidate identities are independent; a fork candidate must not be mistaken for the base repository. Commit IDs are lowercase hexadecimal only; uppercase hex is rejected rather than normalized.
 
 Branch refs use a deliberately conservative ASCII subset: full `refs/heads/` prefix, no empty components, `..`, `//`, `@{`, leading-dot components, trailing dot, `.lock` suffixes, or characters outside letters, digits, `-`, `_`, `.`, and `/`.
 
@@ -107,16 +107,17 @@ It is followed by the 22 TLV fields below. Field 1 repeats the schema version as
 | 2–5 | request, principal, host, audience | exact UTF-8 bytes |
 | 6 | purpose | u16 enum code |
 | 7–9 | task ID, summary, subject | exact UTF-8 bytes |
-| 10 | repository ID | u64 |
-| 11–14 | repository name, base commit, candidate commit, branch ref | exact UTF-8 bytes |
-| 15 | operations | u32 count, then sorted u16 enum codes |
-| 16 | paths | u32 count, then sorted length-prefixed path bytes |
-| 17 | budgets | u64 total; u32 map count; sorted repeated (u16 operation, u64 limit); u64 input bytes; u64 output bytes; u64 execution units; u32 retries; u64 patch bytes |
-| 18 | network egress | byte 0 for denied; or byte 1, u32 count, then sorted length-prefixed DNS names |
-| 19 | secret visibility | u16 enum code |
-| 20 | trusted policy | u64 repository ID; length-prefixed repository name; u32 version; raw 32-byte SHA-256 |
-| 21 | expiry | u64 UTC Unix milliseconds |
-| 22 | trust epoch | u64 |
+| 10–11 | base repository ID/name | u64 ID, exact length-prefixed name |
+| 12–13 | candidate repository ID/name | u64 ID, exact length-prefixed name |
+| 14–17 | base commit, candidate commit, base ref, candidate ref | exact UTF-8 bytes |
+| 18 | operations | u32 count, then sorted u16 enum codes |
+| 19 | paths | u32 count, then sorted length-prefixed path bytes |
+| 20 | budgets | u64 total; u32 map count; sorted repeated (u16 operation, u64 limit); u64 input bytes; u64 output bytes; u64 execution units; u32 retries; u64 patch bytes |
+| 21 | network egress | byte 0 for denied; or byte 1, u32 count, then sorted length-prefixed DNS names |
+| 22 | secret visibility | u16 enum code |
+| 23 | trusted policy | u64 base repository ID; length-prefixed base repository name; u32 version; raw 32-byte SHA-256 |
+| 24 | expiry | u64 UTC Unix milliseconds |
+| 25 | trust epoch | u64 |
 
 Every TLV payload length and collection count is checked for u32 conversion before encoding. The schema has explicit bounds on variable-size input collections and strings.
 
@@ -170,21 +171,22 @@ The source tests use a fixed fixture with these key values:
 - request `req-01`, principal `maintainer-01`, host `host-alice-key`;
 - audience `guardian-host:host-alice-key:coordinator`;
 - purpose `EngineeringTask`, task `task-01`, summary `Prepare a bounded engineering change`;
-- repository ID `123456`, repository `gd2bk1ng/syntra_guardian`;
+- base repository ID `123456`, repository `gd2bk1ng/syntra_guardian`;
+- candidate repository ID `654321`, repository `gd2bk1ng/syntra_guardian-fork`;
 - base `0123456789abcdef0123456789abcdef01234567`;
 - candidate `89abcdef0123456789abcdef0123456789abcdef`;
-- branch `refs/heads/implementation/example`;
+- base ref `refs/heads/main`, candidate ref `refs/heads/implementation/example`;
 - operations `InspectSnapshot` and `EvaluatePolicy`;
 - paths `docs/PHASE_B.md` and `src/lib.rs`;
 - total operations 5; per-operation limits 3 and 2; input 65,536; output 32,768; execution 10; retries 2; patch 16,384;
 - network allowlist `api.github.com`, `github.com`; secret visibility `MetadataOnly`;
-- policy version 1, policy digest bytes `0x5a` repeated 32 times;
+- base policy version 1, policy digest bytes `0x5a` repeated 32 times;
 - expiry `1800000000000` UTC milliseconds; trust epoch 7.
 
-Expected canonical byte length: **693 bytes**. Expected SHA-256:
+Expected canonical byte length: **763 bytes**. Expected SHA-256:
 
 ```text
-fcf632392d8112bb4e35ddafd7f93039ba53a481a8722fe8ed546f0707163939
+947bfb42f9c38d155287bd78866d0e65ac1bb12fd0940fe23f101406b19bba53
 ```
 
 The test pins both byte length and digest. The canonical encoding algorithm and field table above make the vector independently reproducible. Any intentional schema change requires a new schema version and new test vectors; v1 bytes must not be silently reinterpreted.
@@ -206,7 +208,7 @@ The tests use no network, credentials, real repository operations, paid model AP
 
 | Contract | Implementation | Test evidence | Not yet proven |
 |---|---|---|---|
-| Complete immutable scope | `AuthorizationDocument` | field mutation digest test | A host coordinator actually freezes the input |
+| Complete immutable scope | `AuthorizationDocument` with separate base/candidate repository identities and refs | field mutation digest test | A host coordinator actually freezes the input |
 | Deterministic versioned bytes | `canonical_bytes` | fixed vector and order tests | Cross-language implementation conformance |
 | Domain-separated SHA-256 | `digest` | fixed digest vector | Challenge/authenticator integration |
 | Strict canonical validation | `validate` and field validators | adversarial invalid-input tests | OS path or network adapter enforcement |
