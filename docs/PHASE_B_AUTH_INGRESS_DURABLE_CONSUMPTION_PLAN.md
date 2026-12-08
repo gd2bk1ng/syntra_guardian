@@ -146,7 +146,41 @@ The UI must distinguish untrusted task/repository text from host-verified identi
 
 The maintainer confirms through a deliberate gesture and the authenticator ceremony. Merely opening the page, receiving a notification, typing a task prompt, or allowing a timeout is not approval.
 
-### 5.4 Canonical scope binding
+### 5.4 Bootstrap, enrollment, replacement, and recovery
+
+The first credential is the initial root of trust for maintainer authentication. It cannot be established through the agent request channel, a repository file, a PR comment, a remote unauthenticated endpoint, or a model-generated instruction.
+
+**Initial bootstrap ceremony (single-host Linux deployment):**
+
+1. The coordinator remains stopped or in a non-authorizing bootstrap state. No capability grant can be issued during bootstrap.
+2. An operator with administrative control of the host performs enrollment from its trusted local console. Remote SSH-only enrollment is not accepted for initial bootstrap.
+3. The operator authenticates to the host through the configured OS administrator account and a fresh privileged-authentication step (for example, PAM-backed `sudo`). This authenticates the host operator; it is not treated as the long-term WebAuthn credential.
+4. A host installation/bootstrap utility, running with the minimum required privilege, creates a one-use, cryptographically random bootstrap nonce. The nonce is stored in a root-owned, non-agent-readable location with restrictive permissions and a short expiry. It is bound to the local host identity and the intended initial principal. It is never printed to logs, passed through the agent, or accepted over the agent IPC channel.
+5. The approval client is launched locally and displays the principal identity and relying-party/origin details. The maintainer registers a WebAuthn credential with user verification. The service validates the attestation/registration response under the configured authenticator policy and binds the resulting credential ID/public key to the host-configured principal.
+6. The service atomically consumes the bootstrap nonce and records the principal, credential, enrollment provenance, trust epoch, and an enrollment evidence event. The bootstrap nonce cannot be reused. The coordinator remains non-authorizing if this durable commit or its evidence append fails.
+7. The operator verifies the registered credential with a fresh authentication ceremony. Only after that verification and a successful recovery/integrity check may the coordinator enter its normal authorization-ready state.
+
+The initial principal identity and allowed authenticator policy are host configuration, not agent input. Bootstrap completion must be explicit and auditable. If the platform cannot establish the local administrative and file-permission boundary, enrollment remains unavailable rather than falling back to an agent-mediated or remote self-service flow.
+
+**Routine credential addition or replacement:**
+
+- Require a fresh assertion from an already registered, non-revoked maintainer credential with user verification, plus proof of possession of the new credential.
+- Bind both steps to one host-generated enrollment transaction and the same configured principal.
+- Commit the new credential and its enrollment evidence before revoking/replacing the old credential in the same transaction. If the transaction fails, the old credential remains authoritative and the new credential is not active.
+- Invalidate outstanding challenges associated with the replaced credential. Do not permit credential replacement to change the maintainer principal or expand its configured authority.
+
+**Lost, unavailable, or suspected-compromised credential recovery:**
+
+- There is no agent-callable recovery endpoint, recovery token in prompts, email-only reset, or silent fallback authenticator.
+- Recovery requires an offline local-console ceremony by a host administrator, using the same fresh OS privileged-authentication boundary as initial bootstrap. Stop the coordinator and prevent all grant operations before recovery begins.
+- The operator explicitly selects a full authorization rebootstrap. The recovery utility records the reason and operator provenance, increments the trust epoch, revokes all previously enrolled credentials, invalidates all outstanding challenges, and revokes all active grants. It rotates host evidence/authentication keys where their exposure is plausible and records a recovery checkpoint.
+- Existing grants are not migrated or reactivated. The maintainer enrolls a new credential through the initial bootstrap procedure, verifies it with a fresh ceremony, and explicitly reauthorizes any work that must continue.
+- If the utility cannot prove the trust-epoch transition and required revocations were durably committed, the coordinator remains blocked. If an independent anti-rollback anchor is configured, recovery must advance and verify it before service resumes.
+- If host administrator access itself is unavailable or suspected compromised, this documented recovery path is not trusted; the machine requires a separately controlled OS-level recovery/reprovisioning procedure before Guardian authorization is enabled.
+
+The threat model does not protect against a compromised host administrator account, kernel, or privileged bootstrap utility. The ceremony must state that limitation and must not describe OS administrator authentication as protection from a compromised host.
+
+### 5.5 Canonical scope binding
 
 Define a versioned, deterministic serialization for the authorization document. Prefer a deterministic binary encoding with explicit field types, lengths, ordering, and normalization rules. Sets must be sorted; ambiguous paths, duplicate fields, floating-point budget values, and unspecified defaults are rejected.
 
@@ -167,14 +201,15 @@ Do not hash a display string, a noncanonical JSON serialization, or only a subse
 
 Use distinct identifiers for distinct purposes:
 
-- `request_id`: stable idempotency key for one host task/request.
+- `request_id`: authoritative, host-generated idempotency key for one frozen host task/request. It is created when the trusted host task coordinator accepts the request, before approval begins, and is immutable for that request's lifetime.
+- `agent_correlation_id`: optional agent-supplied, untrusted metadata used only to correlate diagnostics or messages. It is never an idempotency key, database key, authorization input, lookup authority, or basis for grant recovery. Validate its size/encoding, namespace it to the authenticated agent session, and prevent it from colliding with host identifiers.
 - `challenge_id`: unique identifier for one short-lived authentication ceremony.
 - `challenge_nonce`: cryptographically random challenge bytes generated by the host.
 - `authorization_event_id`: cryptographically random, globally unique identifier generated by the host only after a valid approval assertion is verified.
 - `grant_id`: host-generated persistent grant identifier.
 - `grant_generation`: monotonically increasing generation used to invalidate stale handles.
 
-The agent must not choose or reuse these identifiers. Agent-provided request IDs may be treated only as untrusted correlation input and must be namespaced and validated by the host.
+The agent must never choose, override, reuse, or supply the authoritative `request_id`. Retries are resolved using the host-generated request ID plus the authenticated host task/session and exact frozen scope digest. An agent correlation ID may be recorded as sanitized metadata, but changing, replaying, or omitting it must not change authorization or idempotency behavior.
 
 ### Proposed state transitions
 
@@ -417,7 +452,7 @@ This design is not a single authorization to implement all components. Recommend
 - **Gate:** independently inspectable vectors prove display/approval/grant digest identity.
 
 ### Slice B — Authenticator registration and approval ingress
-- Implement host-only credential enrollment, WebAuthn assertion verification, explicit approval client, challenge lifecycle, and principal/credential revocation.
+- Implement host-only bootstrap, credential enrollment/replacement/recovery, WebAuthn assertion verification, explicit approval client, challenge lifecycle, and principal/credential revocation.
 - Keep capability issuance disconnected.
 - **Gate:** adversarial authenticator tests pass; agent cannot approve or enroll.
 
@@ -458,6 +493,8 @@ The design is ready for a separately approved implementation plan only when revi
 
 - Is the human principal authenticated by a host-controlled cryptographic ceremony rather than model or repository claims?
 - Does the maintainer see and approve the exact complete immutable scope later granted?
+- Is the authoritative request ID generated by the host, with agent correlation IDs excluded from authorization and idempotency decisions?
+- Are initial enrollment, routine credential replacement, and lost-credential recovery host-controlled, auditable, and unavailable to the agent?
 - Are challenge and event identifiers generated by the host and bound to principal, session, purpose, origin, and scope digest?
 - Are challenge consumption, authorization-event consumption, grant creation, and evidence append atomic?
 - Do database uniqueness constraints enforce one-time semantics across processes and restarts?
