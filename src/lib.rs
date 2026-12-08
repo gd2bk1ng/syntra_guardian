@@ -9,6 +9,10 @@ pub mod policy_loader;
 pub mod report_v2;
 pub mod review;
 
+// Canonical authorization model: deliberately not wired into authorization or CLI paths.
+#[allow(dead_code)]
+mod authorization_document;
+
 // Test-only prototype: intentionally absent from production builds and CLI paths.
 #[cfg(test)]
 #[allow(dead_code)]
