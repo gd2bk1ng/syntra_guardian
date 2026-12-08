@@ -333,7 +333,8 @@ impl HostAuthority {
     ) -> Result<OperationPermit, Denial> {
         let operation = request.operation;
         let result = self.reserve_inner(handle, request);
-        if let Err(reason) = result {
+        if let Err(reason) = result.as_ref() {
+            let reason = *reason;
             if matches!(reason, Denial::EvidenceUnavailable | Denial::LedgerUnavailable) {
                 return Err(reason);
             }
@@ -1023,8 +1024,10 @@ mod tests {
     fn rejection_evidence_failure_poison_fails_closed() {
         let (host, _, handle) = fixture();
         host.fail_next_evidence_append();
+        let mut invalid = request("invalid-but-no-reservation");
+        invalid.repository_id = 999;
         assert_eq!(
-            host.reserve(&handle, request("invalid-but-no-reservation")).err(),
+            host.reserve(&handle, invalid).err(),
             Some(Denial::EvidenceUnavailable)
         );
         assert_eq!(
