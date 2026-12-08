@@ -1132,6 +1132,82 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_reservations_cannot_oversubscribe_multiple_budget_dimensions() {
+        let (host, _, handle) = fixture();
+        {
+            let mut ledger = host.ledger.lock().expect("ledger");
+            let grant = ledger.grants.get_mut(&handle.id).expect("grant");
+            grant.authorization.limits.input_bytes = 5;
+            grant.authorization.limits.output_bytes = 7;
+            grant.authorization.limits.execution_units = 1;
+        }
+        let host = Arc::new(host);
+        let handle = Arc::new(handle);
+        let barrier = Arc::new(std::sync::Barrier::new(17));
+        let mut threads = Vec::new();
+        for index in 0..16 {
+            let host = Arc::clone(&host);
+            let handle = Arc::clone(&handle);
+            let barrier = Arc::clone(&barrier);
+            threads.push(thread::spawn(move || {
+                barrier.wait();
+                host.reserve(&handle, request(&format!("multi-budget-{index}")))
+            }));
+        }
+        barrier.wait();
+        let permits = threads
+            .into_iter()
+            .filter_map(|thread| thread.join().expect("reservation thread").ok())
+            .collect::<Vec<_>>();
+        assert_eq!(permits.len(), 1);
+
+        permits
+            .into_iter()
+            .next()
+            .expect("one reservation")
+            .settle(Settlement::ConsumedCompleted)
+            .expect("settle");
+        let ledger = host.ledger.lock().expect("ledger");
+        let grant = ledger.grants.get(&handle.id).expect("grant");
+        assert_eq!(grant.spent.operations, 1);
+        assert_eq!(grant.spent.input_bytes, 5);
+        assert_eq!(grant.spent.output_bytes, 7);
+        assert_eq!(grant.spent.execution_units, 1);
+        assert_eq!(grant.reserved, Usage::ZERO);
+    }
+
+    #[test]
+    fn add_usage_overflow_does_not_partially_mutate_counters() {
+        let mut usage = Usage {
+            operations: 2,
+            input_bytes: u64::MAX,
+            output_bytes: 4,
+            execution_units: 6,
+        };
+        assert_eq!(
+            add_usage(
+                &mut usage,
+                Usage {
+                    operations: 1,
+                    input_bytes: 1,
+                    output_bytes: 1,
+                    execution_units: 1,
+                }
+            ),
+            Err(Denial::BudgetExhausted)
+        );
+        assert_eq!(
+            usage,
+            Usage {
+                operations: 2,
+                input_bytes: u64::MAX,
+                output_bytes: 4,
+                execution_units: 6,
+            }
+        );
+    }
+
+    #[test]
     fn concurrent_requests_cannot_oversubscribe_total_budget() {
         let (host, _, handle) = fixture();
         let host = Arc::new(host);
