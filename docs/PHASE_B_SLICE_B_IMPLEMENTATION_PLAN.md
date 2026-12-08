@@ -92,6 +92,8 @@ The standards permit potentially trustworthy loopback origins, and Chromium docu
 - Reject requests arriving on non-loopback interfaces.
 - Apply CSRF protections, strict same-origin behavior, restrictive CORS (prefer no CORS), Fetch Metadata checks where available, and secure session-cookie attributes appropriate to the selected local transport.
 - Do not trust forwarded headers or proxy metadata.
+- The HTTP surface is limited to reading an already-created session presentation and submitting a WebAuthn response for that session. It cannot create sessions, select scope or principals, mint challenges, enroll or revoke credentials, or invoke bootstrap.
+- New approval requests and challenge creation are accepted only from the authenticated host task coordinator IPC peer. The service rejects requests from the agent UID and all unrecognized peers.
 - Use a restrictive Content Security Policy; no third-party scripts, styles, fonts, images, or runtime assets.
 - Disable embedding with appropriate response headers and frame policy.
 - Use bounded request bodies and bounded concurrent connections.
