@@ -621,6 +621,8 @@ mod tests {
         let second = document.canonical_bytes().expect("canonical bytes");
         assert_eq!(first, second);
         assert_eq!(first, document.clone().canonical_bytes().expect("clone"));
+        assert_eq!(first.len(), 693);
+        assert_eq!(document.digest_hex().expect("fixed vector digest"), "fcf632392d8112bb4e35ddafd7f93039ba53a481a8722fe8ed546f0707163939");
         assert_eq!(document.digest().expect("digest").len(), 32);
         assert_eq!(document.digest_hex().expect("hex").len(), 64);
         assert!(document.digest_hex().expect("hex").bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
@@ -703,7 +705,7 @@ mod tests {
         }
         {
             let mut document = fixture();
-            document.budgets.per_operation.insert(AuthorizedOperation::InspectSnapshot, 4);
+            document.budgets.per_operation.insert(AuthorizedOperation::InspectSnapshot, 2);
             variants.push(document);
         }
         {
@@ -742,7 +744,7 @@ mod tests {
         changed!(expires_at_utc_ms, 1_800_000_000_001);
         changed!(trust_epoch, 8);
 
-        assert_eq!(variants.len(), 32);
+        assert_eq!(variants.len(), 30);
         for variant in variants {
             assert_ne!(baseline, variant.digest().expect("variant digest"));
         }
