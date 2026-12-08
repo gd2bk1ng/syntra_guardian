@@ -333,34 +333,35 @@ impl HostAuthority {
         if ledger.poisoned {
             return Err(Denial::LedgerUnavailable);
         }
-        let result = self.reserve_inner(&mut ledger, handle, request);
-        if let Err(reason) = result {
-            if matches!(reason, Denial::EvidenceUnavailable | Denial::LedgerUnavailable) {
-                return Err(reason);
-            }
-            let next_sequence = match ledger.next_sequence.checked_add(1) {
-                Some(sequence) => sequence,
-                None => {
-                    ledger.poisoned = true;
-                    return Err(Denial::LedgerUnavailable);
+        match self.reserve_inner(&mut ledger, handle, request) {
+            Err(reason) => {
+                if matches!(reason, Denial::EvidenceUnavailable | Denial::LedgerUnavailable) {
+                    return Err(reason);
                 }
-            };
-            let event = EvidenceEvent {
-                sequence: ledger.next_sequence,
-                kind: "operation_rejected",
-                grant_id: handle.id,
-                reservation_id: None,
-                operation: Some(operation),
-                reason: Some(reason),
-            };
-            if ledger.evidence.append(event).is_err() {
-                ledger.poisoned = true;
-                return Err(Denial::EvidenceUnavailable);
+                let next_sequence = match ledger.next_sequence.checked_add(1) {
+                    Some(sequence) => sequence,
+                    None => {
+                        ledger.poisoned = true;
+                        return Err(Denial::LedgerUnavailable);
+                    }
+                };
+                let event = EvidenceEvent {
+                    sequence: ledger.next_sequence,
+                    kind: "operation_rejected",
+                    grant_id: handle.id,
+                    reservation_id: None,
+                    operation: Some(operation),
+                    reason: Some(reason),
+                };
+                if ledger.evidence.append(event).is_err() {
+                    ledger.poisoned = true;
+                    return Err(Denial::EvidenceUnavailable);
+                }
+                ledger.next_sequence = next_sequence;
+                Err(reason)
             }
-            ledger.next_sequence = next_sequence;
-            return Err(reason);
+            Ok(permit) => Ok(permit),
         }
-        result
     }
 
     fn reserve_inner(
@@ -1324,7 +1325,7 @@ mod tests {
             };
             assert_eq!(reservation.state, expected_state);
             assert_eq!(grant.reserved_per_operation.get(&OperationKind::InspectSnapshot).copied().unwrap_or(0), 0);
-            assert_eq!(grant.spent_per_operation.get(&OperationKind::InspectSnapshot).copied().unwrap_or(0), u64::from(outcome != Settlement::ReleasedNotStarted));
+            assert_eq!(grant.spent_per_operation.get(&OperationKind::InspectSnapshot).copied().unwrap_or(0), if outcome != Settlement::ReleasedNotStarted { 1 } else { 0 });
         }
     }
 
