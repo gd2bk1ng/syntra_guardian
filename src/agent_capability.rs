@@ -1449,7 +1449,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn grant_identifier_exhaustion_fails_before_evidence_or_state_mutation() {
         let (host, _, handle) = fixture();
