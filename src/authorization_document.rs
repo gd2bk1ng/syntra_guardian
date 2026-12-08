@@ -884,7 +884,7 @@ mod tests {
         assert_eq!(document.validate(), Err(DocumentError::InvalidPath));
 
         let mut document = fixture();
-        document.branch_ref = "main".into();
+        document.base_ref = "main".into();
         assert_eq!(document.validate(), Err(DocumentError::InvalidBranchRef));
 
         let mut document = fixture();
