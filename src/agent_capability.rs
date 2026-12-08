@@ -900,9 +900,11 @@ mod tests {
             }
         }
         let events = host.evidence();
-        assert!(events.iter().any(|event| {
-            event.kind == "operation_settled" && event.reservation_id.is_some()
-        }));
+        assert!(
+            events.iter().any(|event| {
+                event.kind == "operation_settled" && event.reservation_id.is_some()
+            })
+        );
         assert_eq!(
             events.last().map(|event| (event.kind, event.reason)),
             Some(("operation_rejected", Some(Denial::BudgetExhausted)))
