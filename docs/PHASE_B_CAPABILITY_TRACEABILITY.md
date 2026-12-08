@@ -1,8 +1,8 @@
 # Phase B Capability Coordinator: Contract-to-Code Traceability
 
-**Status:** Implementation hardening checkpoint; test-only prototype.  
-**Implementation parent:** PR #36, `implementation/phase-b-capability-coordinator`.  
-**Scope:** `src/agent_capability.rs`, compiled only under `cfg(test)`.  
+**Status:** Implementation hardening checkpoint; test-only prototype.
+**Implementation parent:** PR #36, `implementation/phase-b-capability-coordinator`.
+**Scope:** `src/agent_capability.rs`, compiled only under `cfg(test)`.
 **Assurance boundary:** This matrix documents code and adversarial test coverage. It is not a production security assessment, durable audit guarantee, or SOC 2 attestation.
 
 ## Traceability matrix
