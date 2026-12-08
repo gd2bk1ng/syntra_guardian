@@ -673,10 +673,10 @@ mod tests {
         let second = document.canonical_bytes().expect("canonical bytes");
         assert_eq!(first, second);
         assert_eq!(first, document.clone().canonical_bytes().expect("clone"));
-        assert_eq!(first.len(), 693);
+        assert_eq!(first.len(), 763);
         assert_eq!(
             document.digest_hex().expect("fixed vector digest"),
-            "fcf632392d8112bb4e35ddafd7f93039ba53a481a8722fe8ed546f0707163939"
+            "947bfb42f9c38d155287bd78866d0e65ac1bb12fd0940fe23f101406b19bba53"
         );
         assert_eq!(document.digest().expect("digest").len(), 32);
         assert_eq!(document.digest_hex().expect("hex").len(), 64);
@@ -731,11 +731,22 @@ mod tests {
             base_commit,
             "1123456789abcdef0123456789abcdef01234567".into()
         );
+        {
+            let mut document = fixture();
+            document.candidate_repository.repository_id = 654_322;
+            variants.push(document);
+        }
+        {
+            let mut document = fixture();
+            document.candidate_repository.repository_name = "other/repository".into();
+            variants.push(document);
+        }
         changed!(
             candidate_commit,
             "99abcdef0123456789abcdef0123456789abcdef".into()
         );
-        changed!(branch_ref, "refs/heads/other".into());
+        changed!(base_ref, "refs/heads/release".into());
+        changed!(candidate_ref, "refs/heads/other".into());
         {
             let mut document = fixture();
             document.operations = BTreeSet::from([AuthorizedOperation::InspectSnapshot]);
@@ -820,7 +831,7 @@ mod tests {
         changed!(expires_at_utc_ms, 1_800_000_000_001);
         changed!(trust_epoch, 8);
 
-        assert_eq!(variants.len(), 30);
+        assert_eq!(variants.len(), 33);
         for variant in variants {
             assert_ne!(baseline, variant.digest().expect("variant digest"));
         }
