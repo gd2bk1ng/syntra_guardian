@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use ring::digest::{digest, SHA256};
+use ring::digest::{SHA256, digest};
 
 const SCHEMA_VERSION: u16 = 1;
 const DOMAIN_SEPARATOR: &[u8] = b"SYNTRA-GUARDIAN-AUTHORIZATION-DOCUMENT\0";
@@ -325,9 +325,9 @@ fn validate_budgets(
 fn validate_identifier(value: &str) -> Result<(), DocumentError> {
     if value.is_empty()
         || value.len() > MAX_IDENTIFIER_BYTES
-        || !value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || b"-_.:/@".contains(&byte)
-        })
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.:/@".contains(&byte))
         || value == "."
         || value == ".."
         || value.starts_with('/')
@@ -360,12 +360,18 @@ fn validate_repository_name(value: &str) -> Result<(), DocumentError> {
         !part.is_empty()
             && part != "."
             && part != ".."
-            && part.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-            && part.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
+            && part
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+            && part
+                .as_bytes()
+                .last()
+                .is_some_and(u8::is_ascii_alphanumeric)
             && !part.contains("..")
-            && part.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)
-            })
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
     };
     if parts.next().is_some() || !valid_part(owner) || !valid_part(repository) {
         return Err(DocumentError::InvalidRepository);
@@ -397,15 +403,12 @@ fn validate_branch_ref(value: &str) -> Result<(), DocumentError> {
         || name.contains("..")
         || name.contains("@{")
         || name.contains("//")
-        || name.split('/').any(|part| {
-            part.is_empty()
-                || part.starts_with('.')
-                || part.ends_with(".lock")
-        })
-        || !name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || b"-_./".contains(&byte)
-        })
+        || name
+            .split('/')
+            .any(|part| part.is_empty() || part.starts_with('.') || part.ends_with(".lock"))
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_./".contains(&byte))
     {
         return Err(DocumentError::InvalidBranchRef);
     }
@@ -424,8 +427,12 @@ fn validate_path(value: &str) -> Result<(), DocumentError> {
         || value.contains('?')
         || value.contains('[')
         || value.contains(']')
-        || value.split('/').any(|part| part.is_empty() || part == "." || part == "..")
-        || value.bytes().any(|byte| byte.is_ascii_control() || byte == b' ')
+        || value
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+        || value
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte == b' ')
     {
         return Err(DocumentError::InvalidPath);
     }
@@ -433,7 +440,11 @@ fn validate_path(value: &str) -> Result<(), DocumentError> {
 }
 
 fn validate_dns_name(value: &str) -> Result<(), DocumentError> {
-    if value.is_empty() || value.len() > 253 || !value.is_ascii() || value != value.to_ascii_lowercase() {
+    if value.is_empty()
+        || value.len() > 253
+        || !value.is_ascii()
+        || value != value.to_ascii_lowercase()
+    {
         return Err(DocumentError::InvalidNetworkPolicy);
     }
     let labels: Vec<&str> = value.split('.').collect();
@@ -471,11 +482,7 @@ fn push_field(output: &mut Vec<u8>, tag: u16, value: &[u8]) -> Result<(), Docume
     push_length_prefixed(output, value)
 }
 
-fn push_string_field(
-    output: &mut Vec<u8>,
-    tag: u16,
-    value: &str,
-) -> Result<(), DocumentError> {
+fn push_string_field(output: &mut Vec<u8>, tag: u16, value: &str) -> Result<(), DocumentError> {
     push_field(output, tag, value.as_bytes())
 }
 
@@ -607,10 +614,7 @@ mod tests {
                 AuthorizedOperation::InspectSnapshot,
                 AuthorizedOperation::EvaluatePolicy,
             ]),
-            allowed_paths: BTreeSet::from([
-                "docs/PHASE_B.md".into(),
-                "src/lib.rs".into(),
-            ]),
+            allowed_paths: BTreeSet::from(["docs/PHASE_B.md".into(), "src/lib.rs".into()]),
             budgets: AuthorizationBudgets {
                 total_operations: 5,
                 per_operation: std::collections::BTreeMap::from([
@@ -647,10 +651,19 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(first, document.clone().canonical_bytes().expect("clone"));
         assert_eq!(first.len(), 693);
-        assert_eq!(document.digest_hex().expect("fixed vector digest"), "fcf632392d8112bb4e35ddafd7f93039ba53a481a8722fe8ed546f0707163939");
+        assert_eq!(
+            document.digest_hex().expect("fixed vector digest"),
+            "fcf632392d8112bb4e35ddafd7f93039ba53a481a8722fe8ed546f0707163939"
+        );
         assert_eq!(document.digest().expect("digest").len(), 32);
         assert_eq!(document.digest_hex().expect("hex").len(), 64);
-        assert!(document.digest_hex().expect("hex").bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+        assert!(
+            document
+                .digest_hex()
+                .expect("hex")
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        );
         assert!(first.starts_with(DOMAIN_SEPARATOR));
         assert!(first.ends_with(&7_u64.to_be_bytes()));
     }
@@ -671,7 +684,10 @@ mod tests {
         changed!(request_id, "req-02".into());
         changed!(principal_id, "maintainer-02".into());
         changed!(host_id, "host-other".into());
-        changed!(coordinator_audience, "guardian-host:other:coordinator".into());
+        changed!(
+            coordinator_audience,
+            "guardian-host:other:coordinator".into()
+        );
         changed!(purpose, AuthorizationPurpose::ReviewSimulation);
         changed!(task_id, "task-02".into());
         changed!(task_summary, "Different displayed task summary".into());
@@ -688,8 +704,14 @@ mod tests {
             document.trusted_policy.repository_name = "other/repository".into();
             variants.push(document);
         }
-        changed!(base_commit, "1123456789abcdef0123456789abcdef01234567".into());
-        changed!(candidate_commit, "99abcdef0123456789abcdef0123456789abcdef".into());
+        changed!(
+            base_commit,
+            "1123456789abcdef0123456789abcdef01234567".into()
+        );
+        changed!(
+            candidate_commit,
+            "99abcdef0123456789abcdef0123456789abcdef".into()
+        );
         changed!(branch_ref, "refs/heads/other".into());
         {
             let mut document = fixture();
@@ -699,18 +721,21 @@ mod tests {
             variants.push(document);
         }
         changed!(allowed_paths, BTreeSet::from(["src/main.rs".into()]));
-        changed!(budgets, AuthorizationBudgets {
-            total_operations: 4,
-            per_operation: std::collections::BTreeMap::from([
-                (AuthorizedOperation::InspectSnapshot, 2),
-                (AuthorizedOperation::EvaluatePolicy, 2),
-            ]),
-            input_bytes: 65_536,
-            output_bytes: 32_768,
-            execution_units: 10,
-            max_retries: 2,
-            max_patch_bytes: 16_384,
-        });
+        changed!(
+            budgets,
+            AuthorizationBudgets {
+                total_operations: 4,
+                per_operation: std::collections::BTreeMap::from([
+                    (AuthorizedOperation::InspectSnapshot, 2),
+                    (AuthorizedOperation::EvaluatePolicy, 2),
+                ]),
+                input_bytes: 65_536,
+                output_bytes: 32_768,
+                execution_units: 10,
+                max_retries: 2,
+                max_patch_bytes: 16_384,
+            }
+        );
         changed!(network_egress, NetworkEgress::Denied);
         changed!(secret_visibility, SecretVisibility::None);
         {
@@ -730,7 +755,10 @@ mod tests {
         }
         {
             let mut document = fixture();
-            document.budgets.per_operation.insert(AuthorizedOperation::InspectSnapshot, 2);
+            document
+                .budgets
+                .per_operation
+                .insert(AuthorizedOperation::InspectSnapshot, 2);
             variants.push(document);
         }
         {
@@ -779,17 +807,16 @@ mod tests {
     fn set_order_does_not_change_canonical_bytes() {
         let mut left = fixture();
         left.allowed_paths = BTreeSet::from(["a/file".into(), "b/file".into()]);
-        left.network_egress = NetworkEgress::AllowListed(BTreeSet::from([
-            "a.example".into(),
-            "b.example".into(),
-        ]));
+        left.network_egress =
+            NetworkEgress::AllowListed(BTreeSet::from(["a.example".into(), "b.example".into()]));
         let mut right = fixture();
         right.allowed_paths = BTreeSet::from(["b/file".into(), "a/file".into()]);
-        right.network_egress = NetworkEgress::AllowListed(BTreeSet::from([
-            "b.example".into(),
-            "a.example".into(),
-        ]));
-        assert_eq!(left.canonical_bytes().expect("left"), right.canonical_bytes().expect("right"));
+        right.network_egress =
+            NetworkEgress::AllowListed(BTreeSet::from(["b.example".into(), "a.example".into()]));
+        assert_eq!(
+            left.canonical_bytes().expect("left"),
+            right.canonical_bytes().expect("right")
+        );
 
         let mut map_order_a = fixture();
         map_order_a.budgets.per_operation = std::collections::BTreeMap::from([
@@ -831,17 +858,21 @@ mod tests {
         assert_eq!(document.validate(), Err(DocumentError::InvalidCommit));
 
         let mut document = fixture();
-        document.network_egress = NetworkEgress::AllowListed(BTreeSet::from([
-            "API.GITHUB.COM".into(),
-        ]));
-        assert_eq!(document.validate(), Err(DocumentError::InvalidNetworkPolicy));
-
+        document.network_egress =
+            NetworkEgress::AllowListed(BTreeSet::from(["API.GITHUB.COM".into()]));
+        assert_eq!(
+            document.validate(),
+            Err(DocumentError::InvalidNetworkPolicy)
+        );
     }
 
     #[test]
     fn budget_coverage_and_overflow_are_rejected() {
         let mut document = fixture();
-        document.budgets.per_operation.remove(&AuthorizedOperation::EvaluatePolicy);
+        document
+            .budgets
+            .per_operation
+            .remove(&AuthorizedOperation::EvaluatePolicy);
         assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
 
         let mut document = fixture();
@@ -849,7 +880,10 @@ mod tests {
         assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
 
         let mut document = fixture();
-        document.budgets.per_operation.insert(AuthorizedOperation::InspectSnapshot, u64::MAX);
+        document
+            .budgets
+            .per_operation
+            .insert(AuthorizedOperation::InspectSnapshot, u64::MAX);
         assert_eq!(document.validate(), Err(DocumentError::InvalidBudgets));
 
         let mut document = fixture();
@@ -861,7 +895,10 @@ mod tests {
     fn policy_identity_must_match_the_authorized_repository() {
         let mut document = fixture();
         document.trusted_policy.repository_id += 1;
-        assert_eq!(document.validate(), Err(DocumentError::InvalidPolicyIdentity));
+        assert_eq!(
+            document.validate(),
+            Err(DocumentError::InvalidPolicyIdentity)
+        );
     }
 
     #[test]
@@ -874,8 +911,12 @@ mod tests {
         assert!(ChallengeState::AssertionVerified.can_transition_to(ChallengeState::Consumed));
         assert!(!ChallengeState::Created.can_transition_to(ChallengeState::Consumed));
         assert!(!ChallengeState::Consumed.can_transition_to(ChallengeState::Consumed));
-        assert!(AuthorizationEventState::Verified.can_transition_to(AuthorizationEventState::Consumed));
-        assert!(!AuthorizationEventState::Consumed.can_transition_to(AuthorizationEventState::Verified));
+        assert!(
+            AuthorizationEventState::Verified.can_transition_to(AuthorizationEventState::Consumed)
+        );
+        assert!(
+            !AuthorizationEventState::Consumed.can_transition_to(AuthorizationEventState::Verified)
+        );
         assert!(GrantState::Created.can_transition_to(GrantState::Active));
         assert!(!GrantState::Revoked.can_transition_to(GrantState::Active));
         assert!(!GrantState::Expired.can_transition_to(GrantState::Revoked));
