@@ -99,7 +99,7 @@ The canonical byte sequence begins with:
 ASCII("SYNTRA-GUARDIAN-AUTHORIZATION-DOCUMENT") || 0x00 || u16_be(1)
 ```
 
-It is followed by the 22 TLV fields below. Field 1 repeats the schema version as a two-byte payload, making the version explicit inside the typed field sequence as well as the domain envelope.
+It is followed by the 25 TLV fields below. Field 1 repeats the schema version as a two-byte payload, making the version explicit inside the typed field sequence as well as the domain envelope.
 
 | Tag | Field | Payload |
 |---:|---|---|
@@ -137,7 +137,7 @@ The same raw digest must be bound unchanged by a future approval presentation, c
 
 A future trusted approval client must render directly from the validated typed document and display, without truncation or hidden security-relevant sections:
 - request ID, task ID, purpose, task summary, principal, host, and coordinator audience;
-- numeric repository ID and exact repository name;
+- numeric base and candidate repository IDs and exact names;
 - full base and candidate commit IDs, base ref, and candidate ref;
 - every operation and every exact allowed path;
 - every aggregate and per-operation budget, retry limit, and patch limit;
@@ -172,6 +172,7 @@ The source tests use a fixed fixture with these key values:
 - audience `guardian-host:host-alice-key:coordinator`;
 - purpose `EngineeringTask`, task `task-01`, summary `Prepare a bounded engineering change`;
 - base repository ID `123456`, repository `gd2bk1ng/syntra_guardian`;
+- candidate repository ID `654321`, repository `gd2bk1ng/syntra_guardian-fork`;
 - candidate repository ID `654321`, repository `gd2bk1ng/syntra_guardian-fork`;
 - base `0123456789abcdef0123456789abcdef01234567`;
 - candidate `89abcdef0123456789abcdef0123456789abcdef`;
