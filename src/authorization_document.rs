@@ -13,6 +13,8 @@ const DOMAIN_SEPARATOR: &[u8] = b"SYNTRA-GUARDIAN-AUTHORIZATION-DOCUMENT\0";
 const MAX_IDENTIFIER_BYTES: usize = 128;
 const MAX_SUMMARY_BYTES: usize = 4_096;
 const MAX_PATH_BYTES: usize = 1_024;
+const MAX_REPOSITORY_NAME_BYTES: usize = 255;
+const MAX_BRANCH_REF_BYTES: usize = 1_024;
 const MAX_PATHS: usize = 4_096;
 const MAX_NETWORK_HOSTS: usize = 256;
 
@@ -288,7 +290,13 @@ impl AuthorizationDocument {
 
     pub(crate) fn digest_hex(&self) -> Result<String, DocumentError> {
         let digest = self.digest()?;
-        Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+        let mut output = String::with_capacity(64);
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        for byte in digest {
+            output.push(char::from(HEX[(byte >> 4) as usize]));
+            output.push(char::from(HEX[(byte & 0x0f) as usize]));
+        }
+        Ok(output)
     }
 }
 
@@ -299,13 +307,11 @@ fn validate_budgets(
     if budgets.per_operation.len() != operations.len() {
         return Err(DocumentError::InvalidBudgets);
     }
-    let mut previous = None;
     let mut total = 0_u64;
     for (operation, limit) in &budgets.per_operation {
-        if !operations.contains(operation) || previous.is_some_and(|last| last >= *operation) {
+        if !operations.contains(operation) {
             return Err(DocumentError::InvalidBudgets);
         }
-        previous = Some(*operation);
         total = total
             .checked_add(*limit)
             .ok_or(DocumentError::InvalidBudgets)?;
@@ -344,6 +350,9 @@ fn validate_text(value: &str) -> Result<(), DocumentError> {
 }
 
 fn validate_repository_name(value: &str) -> Result<(), DocumentError> {
+    if value.len() > MAX_REPOSITORY_NAME_BYTES || !value.is_ascii() {
+        return Err(DocumentError::InvalidRepository);
+    }
     let mut parts = value.split('/');
     let owner = parts.next().unwrap_or_default();
     let repository = parts.next().unwrap_or_default();
@@ -351,6 +360,9 @@ fn validate_repository_name(value: &str) -> Result<(), DocumentError> {
         !part.is_empty()
             && part != "."
             && part != ".."
+            && part.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            && part.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
+            && !part.contains("..")
             && part.bytes().all(|byte| {
                 byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)
             })
@@ -373,6 +385,9 @@ fn validate_commit(value: &str) -> Result<(), DocumentError> {
 }
 
 fn validate_branch_ref(value: &str) -> Result<(), DocumentError> {
+    if value.len() > MAX_BRANCH_REF_BYTES {
+        return Err(DocumentError::InvalidBranchRef);
+    }
     let Some(name) = value.strip_prefix("refs/heads/") else {
         return Err(DocumentError::InvalidBranchRef);
     };
@@ -479,11 +494,31 @@ pub(crate) enum PrincipalState {
     Revoked,
 }
 
+impl PrincipalState {
+    pub(crate) fn can_transition_to(self, next: Self) -> bool {
+        matches!(
+            (self, next),
+            (Self::Unenrolled, Self::Active) | (Self::Active, Self::Revoked)
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CredentialState {
     PendingRegistration,
     Active,
     Revoked,
+}
+
+impl CredentialState {
+    pub(crate) fn can_transition_to(self, next: Self) -> bool {
+        matches!(
+            (self, next),
+            (Self::PendingRegistration, Self::Active)
+                | (Self::PendingRegistration, Self::Revoked)
+                | (Self::Active, Self::Revoked)
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -495,10 +530,30 @@ pub(crate) enum ChallengeState {
     Invalidated,
 }
 
+impl ChallengeState {
+    pub(crate) fn can_transition_to(self, next: Self) -> bool {
+        matches!(
+            (self, next),
+            (Self::Created, Self::AssertionVerified)
+                | (Self::Created, Self::Expired)
+                | (Self::Created, Self::Invalidated)
+                | (Self::AssertionVerified, Self::Consumed)
+                | (Self::AssertionVerified, Self::Expired)
+                | (Self::AssertionVerified, Self::Invalidated)
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AuthorizationEventState {
     Verified,
     Consumed,
+}
+
+impl AuthorizationEventState {
+    pub(crate) fn can_transition_to(self, next: Self) -> bool {
+        matches!((self, next), (Self::Verified, Self::Consumed))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -509,48 +564,18 @@ pub(crate) enum GrantState {
     Expired,
 }
 
-macro_rules! transitions {
-    ($from:ty, $to:ty, $body:expr) => {
-        impl $from {
-            pub(crate) fn can_transition_to(self, next: Self) -> bool {
-                ($body)(self, next)
-            }
-        }
-    };
+impl GrantState {
+    pub(crate) fn can_transition_to(self, next: Self) -> bool {
+        matches!(
+            (self, next),
+            (Self::Created, Self::Active)
+                | (Self::Created, Self::Revoked)
+                | (Self::Created, Self::Expired)
+                | (Self::Active, Self::Revoked)
+                | (Self::Active, Self::Expired)
+        )
+    }
 }
-
-transitions!(PrincipalState, PrincipalState, |current, next| matches!(
-    (current, next),
-    (PrincipalState::Unenrolled, PrincipalState::Active)
-        | (PrincipalState::Active, PrincipalState::Revoked)
-));
-transitions!(CredentialState, CredentialState, |current, next| matches!(
-    (current, next),
-    (CredentialState::PendingRegistration, CredentialState::Active)
-        | (CredentialState::PendingRegistration, CredentialState::Revoked)
-        | (CredentialState::Active, CredentialState::Revoked)
-));
-transitions!(ChallengeState, ChallengeState, |current, next| matches!(
-    (current, next),
-    (ChallengeState::Created, ChallengeState::AssertionVerified)
-        | (ChallengeState::Created, ChallengeState::Expired)
-        | (ChallengeState::Created, ChallengeState::Invalidated)
-        | (ChallengeState::AssertionVerified, ChallengeState::Consumed)
-        | (ChallengeState::AssertionVerified, ChallengeState::Expired)
-        | (ChallengeState::AssertionVerified, ChallengeState::Invalidated)
-));
-transitions!(AuthorizationEventState, AuthorizationEventState, |current, next| matches!(
-    (current, next),
-    (AuthorizationEventState::Verified, AuthorizationEventState::Consumed)
-));
-transitions!(GrantState, GrantState, |current, next| matches!(
-    (current, next),
-    (GrantState::Created, GrantState::Active)
-        | (GrantState::Created, GrantState::Revoked)
-        | (GrantState::Created, GrantState::Expired)
-        | (GrantState::Active, GrantState::Revoked)
-        | (GrantState::Active, GrantState::Expired)
-));
 
 pub(crate) fn next_trust_epoch(current: u64) -> Option<u64> {
     if current == 0 {
