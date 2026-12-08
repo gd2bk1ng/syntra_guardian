@@ -1846,7 +1846,8 @@ mod tests {
         }
         let before = host.evidence();
         assert_eq!(
-            host.reserve(&handle, request("reservation-id-exhausted")).err(),
+            host.reserve(&handle, request("reservation-id-exhausted"))
+                .err(),
             Some(Denial::LedgerUnavailable)
         );
         {
@@ -1872,7 +1873,8 @@ mod tests {
         }
         let before = host.evidence();
         assert_eq!(
-            host.reserve(&handle, request("reservation-sequence-exhausted")).err(),
+            host.reserve(&handle, request("reservation-sequence-exhausted"))
+                .err(),
             Some(Denial::LedgerUnavailable)
         );
         let ledger = host.ledger.lock().expect("ledger");
