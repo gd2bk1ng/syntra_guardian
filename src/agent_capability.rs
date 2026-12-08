@@ -1448,5 +1448,4 @@ mod tests {
                 .all(|event| event.kind == "operation_rejected")
         );
     }
-
 }
