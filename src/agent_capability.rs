@@ -257,6 +257,15 @@ impl HostAuthority {
         validate_authorization(&authorization, self.clock.now())?;
         let id = ledger.next_grant_id;
         let generation = 1;
+        // Preflight every monotonic identifier before evidence or state mutation.
+        let next_sequence = ledger
+            .next_sequence
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        let next_grant_id = ledger
+            .next_grant_id
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
         let event = EvidenceEvent {
             sequence: ledger.next_sequence,
             kind: "grant_issued",
@@ -268,14 +277,8 @@ impl HostAuthority {
         if ledger.evidence.append(event).is_err() {
             return Err(Denial::EvidenceUnavailable);
         }
-        ledger.next_sequence = ledger
-            .next_sequence
-            .checked_add(1)
-            .ok_or(Denial::LedgerUnavailable)?;
-        ledger.next_grant_id = ledger
-            .next_grant_id
-            .checked_add(1)
-            .ok_or(Denial::LedgerUnavailable)?;
+        ledger.next_sequence = next_sequence;
+        ledger.next_grant_id = next_grant_id;
         ledger.grants.insert(
             id,
             GrantState {
@@ -303,6 +306,10 @@ impl HostAuthority {
         if grant.revoked {
             return Ok(());
         }
+        let next_sequence = ledger
+            .next_sequence
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
         let event = EvidenceEvent {
             sequence: ledger.next_sequence,
             kind: "grant_revoked",
@@ -314,10 +321,7 @@ impl HostAuthority {
         if ledger.evidence.append(event).is_err() {
             return Err(Denial::EvidenceUnavailable);
         }
-        ledger.next_sequence = ledger
-            .next_sequence
-            .checked_add(1)
-            .ok_or(Denial::LedgerUnavailable)?;
+        ledger.next_sequence = next_sequence;
         ledger
             .grants
             .get_mut(&handle.id)
@@ -331,50 +335,53 @@ impl HostAuthority {
         handle: &GrantHandle,
         request: OperationRequest,
     ) -> Result<OperationPermit, Denial> {
+        // Decision, rejection evidence, and sequence allocation share one lock.
+        // This gives evidence a linearization order identical to authorization decisions.
         let operation = request.operation;
-        let result = self.reserve_inner(handle, request);
-        if let Err(reason) = result.as_ref() {
-            let reason = *reason;
-            if matches!(
-                reason,
-                Denial::EvidenceUnavailable | Denial::LedgerUnavailable
-            ) {
-                return Err(reason);
-            }
-            let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
-            if ledger.poisoned {
-                return Err(Denial::LedgerUnavailable);
-            }
-            let event = EvidenceEvent {
-                sequence: ledger.next_sequence,
-                kind: "operation_rejected",
-                grant_id: handle.id,
-                reservation_id: None,
-                operation: Some(operation),
-                reason: Some(reason),
-            };
-            if ledger.evidence.append(event).is_err() {
-                ledger.poisoned = true;
-                return Err(Denial::EvidenceUnavailable);
-            }
-            ledger.next_sequence = match ledger.next_sequence.checked_add(1) {
-                Some(sequence) => sequence,
-                None => {
-                    ledger.poisoned = true;
-                    return Err(Denial::LedgerUnavailable);
-                }
-            };
-            return Err(reason);
+        let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
+        if ledger.poisoned {
+            return Err(Denial::LedgerUnavailable);
         }
-        result
+        match self.reserve_inner(&mut ledger, handle, request) {
+            Err(reason) => {
+                if matches!(
+                    reason,
+                    Denial::EvidenceUnavailable | Denial::LedgerUnavailable
+                ) {
+                    return Err(reason);
+                }
+                let next_sequence = match ledger.next_sequence.checked_add(1) {
+                    Some(sequence) => sequence,
+                    None => {
+                        ledger.poisoned = true;
+                        return Err(Denial::LedgerUnavailable);
+                    }
+                };
+                let event = EvidenceEvent {
+                    sequence: ledger.next_sequence,
+                    kind: "operation_rejected",
+                    grant_id: handle.id,
+                    reservation_id: None,
+                    operation: Some(operation),
+                    reason: Some(reason),
+                };
+                if ledger.evidence.append(event).is_err() {
+                    ledger.poisoned = true;
+                    return Err(Denial::EvidenceUnavailable);
+                }
+                ledger.next_sequence = next_sequence;
+                Err(reason)
+            }
+            Ok(permit) => Ok(permit),
+        }
     }
 
     fn reserve_inner(
         &self,
+        ledger: &mut Ledger,
         handle: &GrantHandle,
         request: OperationRequest,
     ) -> Result<OperationPermit, Denial> {
-        let mut ledger = self.ledger.lock().map_err(|_| Denial::LedgerUnavailable)?;
         if ledger.poisoned {
             return Err(Denial::LedgerUnavailable);
         }
@@ -416,6 +423,15 @@ impl HostAuthority {
         };
         ensure_budget(grant, request.operation, usage)?;
         let reservation_id = ledger.next_reservation_id;
+        // Exhaustion is detected before an event or any reservation state changes.
+        let next_sequence = ledger
+            .next_sequence
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
+        let next_reservation_id = ledger
+            .next_reservation_id
+            .checked_add(1)
+            .ok_or(Denial::LedgerUnavailable)?;
         let event = EvidenceEvent {
             sequence: ledger.next_sequence,
             kind: "operation_reserved",
@@ -427,14 +443,8 @@ impl HostAuthority {
         if ledger.evidence.append(event).is_err() {
             return Err(Denial::EvidenceUnavailable);
         }
-        ledger.next_sequence = ledger
-            .next_sequence
-            .checked_add(1)
-            .ok_or(Denial::LedgerUnavailable)?;
-        ledger.next_reservation_id = ledger
-            .next_reservation_id
-            .checked_add(1)
-            .ok_or(Denial::LedgerUnavailable)?;
+        ledger.next_sequence = next_sequence;
+        ledger.next_reservation_id = next_reservation_id;
         ledger
             .operation_ids
             .insert((handle.id, request.operation_id.clone()));
@@ -534,6 +544,13 @@ fn settle_reservation(
     if reservation.state != ReservationState::Reserved {
         return Err(Denial::AlreadySettled);
     }
+    let next_sequence = match ledger.next_sequence.checked_add(1) {
+        Some(sequence) => sequence,
+        None => {
+            ledger.poisoned = true;
+            return Err(Denial::LedgerUnavailable);
+        }
+    };
     let event = EvidenceEvent {
         sequence: ledger.next_sequence,
         kind: "operation_settled",
@@ -567,10 +584,7 @@ fn settle_reservation(
         ledger.poisoned = true;
         return Err(Denial::EvidenceUnavailable);
     }
-    ledger.next_sequence = ledger
-        .next_sequence
-        .checked_add(1)
-        .ok_or(Denial::LedgerUnavailable)?;
+    ledger.next_sequence = next_sequence;
     let (grant_id, operation, usage) = {
         let reservation = ledger
             .reservations
@@ -1247,5 +1261,191 @@ mod tests {
             .filter(|accepted| *accepted)
             .count();
         assert_eq!(accepted, 1);
+    }
+    #[test]
+    fn forged_unknown_and_stale_generation_handles_are_rejected() {
+        let (host, _, handle) = fixture();
+        let unknown = GrantHandle {
+            id: u64::MAX,
+            generation: 1,
+        };
+        assert_eq!(
+            host.reserve(&unknown, request("unknown-handle")).err(),
+            Some(Denial::UnknownGrant)
+        );
+        let stale = GrantHandle {
+            id: handle.id,
+            generation: handle.generation + 1,
+        };
+        assert_eq!(
+            host.reserve(&stale, request("stale-generation")).err(),
+            Some(Denial::UnknownGrant)
+        );
+        assert_eq!(host.revoke(&unknown), Err(Denial::UnknownGrant));
+        assert_eq!(host.revoke(&stale), Err(Denial::UnknownGrant));
+    }
+
+    #[test]
+    fn lock_poisoning_fails_closed_for_issue_revoke_reserve_and_settlement() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let (host, _, handle) = fixture();
+        let permit = host
+            .reserve(&handle, request("poison-settlement"))
+            .expect("reserve before poison");
+        let ledger = Arc::clone(&host.ledger);
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = ledger.lock().expect("lock before deliberate poison");
+            panic!("deliberately poison coordinator mutex");
+        }));
+        assert_eq!(
+            host.reserve(&handle, request("after-poison-reserve")).err(),
+            Some(Denial::LedgerUnavailable)
+        );
+        assert_eq!(host.revoke(&handle), Err(Denial::LedgerUnavailable));
+        assert_eq!(
+            host.issue(AuthorizationRecord {
+                event_id: "later-auth".into(),
+                event_digest: "later-digest".into(),
+                scope: GrantScope {
+                    task_id: "task".into(),
+                    subject_id: "subject".into(),
+                    repository_id: 1,
+                    repository_name: "owner/repo".into(),
+                    base_commit: "a".repeat(40),
+                    candidate_commit: "b".repeat(40),
+                    branch_ref: "refs/heads/main".into(),
+                    operations: [OperationKind::InspectSnapshot].into_iter().collect(),
+                    allowed_paths: BTreeSet::new(),
+                    policy_digest: "digest".into(),
+                    policy_version: 1,
+                },
+                limits: BudgetLimits {
+                    total_operations: 1,
+                    per_operation: [(OperationKind::InspectSnapshot, 1)].into_iter().collect(),
+                    input_bytes: 1,
+                    output_bytes: 1,
+                    execution_units: 1,
+                },
+                expires_at_monotonic: 100,
+            })
+            .err(),
+            Some(Denial::LedgerUnavailable)
+        );
+        assert_eq!(
+            permit.settle(Settlement::ConsumedCompleted),
+            Err(Denial::LedgerUnavailable)
+        );
+    }
+
+    #[test]
+    fn accounting_invariants_hold_for_release_completed_and_unknown_settlement() {
+        for outcome in [
+            Settlement::ReleasedNotStarted,
+            Settlement::ConsumedCompleted,
+            Settlement::ConsumedOutcomeUnknown,
+        ] {
+            let (host, _, handle) = fixture();
+            let permit = host
+                .reserve(&handle, request("accounting"))
+                .expect("reserve");
+            {
+                let ledger = host.ledger.lock().expect("ledger");
+                let grant = ledger.grants.get(&handle.id).expect("grant");
+                assert_eq!(
+                    grant.reserved,
+                    Usage {
+                        operations: 1,
+                        input_bytes: 5,
+                        output_bytes: 7,
+                        execution_units: 1,
+                    }
+                );
+                assert_eq!(grant.spent, Usage::ZERO);
+                let reservation = ledger.reservations.values().next().expect("reservation");
+                assert_eq!(reservation.state, ReservationState::Reserved);
+            }
+            permit.settle(outcome).expect("settle");
+            let ledger = host.ledger.lock().expect("ledger");
+            let grant = ledger.grants.get(&handle.id).expect("grant");
+            assert_eq!(grant.reserved, Usage::ZERO);
+            let expected_spent = if outcome == Settlement::ReleasedNotStarted {
+                Usage::ZERO
+            } else {
+                Usage {
+                    operations: 1,
+                    input_bytes: 5,
+                    output_bytes: 7,
+                    execution_units: 1,
+                }
+            };
+            assert_eq!(grant.spent, expected_spent);
+            let reservation = ledger.reservations.values().next().expect("reservation");
+            let expected_state = match outcome {
+                Settlement::ReleasedNotStarted => ReservationState::ReleasedNotStarted,
+                Settlement::ConsumedCompleted => ReservationState::ConsumedCompleted,
+                Settlement::ConsumedOutcomeUnknown => ReservationState::ConsumedOutcomeUnknown,
+            };
+            assert_eq!(reservation.state, expected_state);
+            assert_eq!(
+                grant
+                    .reserved_per_operation
+                    .get(&OperationKind::InspectSnapshot)
+                    .copied()
+                    .unwrap_or(0),
+                0
+            );
+            assert_eq!(
+                grant
+                    .spent_per_operation
+                    .get(&OperationKind::InspectSnapshot)
+                    .copied()
+                    .unwrap_or(0),
+                if outcome != Settlement::ReleasedNotStarted {
+                    1
+                } else {
+                    0
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn rejection_evidence_sequence_matches_decision_order_under_contention() {
+        let (host, _, handle) = fixture();
+        let host = Arc::new(host);
+        let handle = Arc::new(handle);
+        let barrier = Arc::new(std::sync::Barrier::new(17));
+        let mut threads = Vec::new();
+        for index in 0..16 {
+            let host = Arc::clone(&host);
+            let handle = Arc::clone(&handle);
+            let barrier = Arc::clone(&barrier);
+            threads.push(thread::spawn(move || {
+                barrier.wait();
+                let mut denied = request(&format!("ordered-denial-{index}"));
+                denied.repository_id = 9000 + index;
+                assert_eq!(
+                    host.reserve(&handle, denied).err(),
+                    Some(Denial::ScopeMismatch)
+                );
+            }));
+        }
+        barrier.wait();
+        for thread in threads {
+            thread.join().expect("denial thread");
+        }
+        let events = host.evidence();
+        assert_eq!(events.len(), 17);
+        assert_eq!(events.first().map(|event| event.kind), Some("grant_issued"));
+        assert!(
+            events
+                .windows(2)
+                .all(|pair| pair[0].sequence < pair[1].sequence)
+        );
+        assert!(
+            events[1..]
+                .iter()
+                .all(|event| event.kind == "operation_rejected")
+        );
     }
 }
