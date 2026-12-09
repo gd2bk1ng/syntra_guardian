@@ -7,12 +7,14 @@
 //! Unknown provenance is represented as `None`; callers must never fabricate
 //! build revisions, input hashes, or source verification metadata.
 
-use ring::digest::{Context, SHA256, digest};
 #[cfg(test)]
 use ring::digest::SHA1_FOR_LEGACY_USE_ONLY;
+use ring::digest::{Context, SHA256, digest};
 use serde::Serialize;
 use std::collections::HashMap;
 
+#[cfg(test)]
+use crate::policy_loader::{GitObjectFormat, VerifiedRepositoryIdentity, load_from_github_base};
 use crate::{
     policy::TargetPolicy,
     policy_loader::VerifiedPolicySource,
@@ -21,8 +23,6 @@ use crate::{
         PullRequestSnapshot, ReviewStatus, workflow_added_line_matches,
     },
 };
-#[cfg(test)]
-use crate::policy_loader::{GitObjectFormat, VerifiedRepositoryIdentity, load_from_github_base};
 
 /// Current serialized report schema version.
 pub const REPORT_SCHEMA_VERSION: u32 = 2;
@@ -1982,7 +1982,9 @@ max_policy_bytes = 65536
                     .next()
                     .ok_or_else(|| "unexpected GitHub request".to_owned())?;
                 if url != expected_url {
-                    return Err("GitHub request did not match the expected object sequence".to_owned());
+                    return Err(
+                        "GitHub request did not match the expected object sequence".to_owned()
+                    );
                 }
                 Ok(response)
             },
@@ -2012,19 +2014,58 @@ max_policy_bytes = 65536
         );
         let mut report = report_for(&input);
 
-        report.apply_verified_target_policy(&source, &input).unwrap();
+        report
+            .apply_verified_target_policy(&source, &input)
+            .unwrap();
 
-        assert_eq!(report.target_policy.trust_config_match, TrustConfigMatchState::Matched);
-        assert_eq!(report.target_policy.source_verification, PolicySourceVerificationState::Verified);
-        assert_eq!(report.target_policy.parse_state, TargetPolicyParseState::Parsed);
-        assert_eq!(report.target_policy.evaluation_state, TargetPolicyEvaluationState::Findings);
-        assert_eq!(report.target_policy.branch_protection, BranchProtectionStatus::NotChecked);
+        assert_eq!(
+            report.target_policy.trust_config_match,
+            TrustConfigMatchState::Matched
+        );
+        assert_eq!(
+            report.target_policy.source_verification,
+            PolicySourceVerificationState::Verified
+        );
+        assert_eq!(
+            report.target_policy.parse_state,
+            TargetPolicyParseState::Parsed
+        );
+        assert_eq!(
+            report.target_policy.evaluation_state,
+            TargetPolicyEvaluationState::Findings
+        );
+        assert_eq!(
+            report.target_policy.branch_protection,
+            BranchProtectionStatus::NotChecked
+        );
         assert_eq!(report.target_policy.matched_paths, vec!["src/auth.rs"]);
-        assert_eq!(report.target_policy.source.as_ref().unwrap().repository_id, 123);
-        assert_eq!(report.target_policy.source.as_ref().unwrap().repository_full_name, "example/project");
-        assert_eq!(report.target_policy.source.as_ref().unwrap().policy_schema_version, 1);
+        assert_eq!(
+            report.target_policy.source.as_ref().unwrap().repository_id,
+            123
+        );
+        assert_eq!(
+            report
+                .target_policy
+                .source
+                .as_ref()
+                .unwrap()
+                .repository_full_name,
+            "example/project"
+        );
+        assert_eq!(
+            report
+                .target_policy
+                .source
+                .as_ref()
+                .unwrap()
+                .policy_schema_version,
+            1
+        );
         assert_eq!(report.checks.last().unwrap().rule_id, "GDN-POLICY-001");
-        assert_eq!(report.checks.last().unwrap().status, CheckStatusV2::Findings);
+        assert_eq!(
+            report.checks.last().unwrap().status,
+            CheckStatusV2::Findings
+        );
         assert_eq!(report.findings.last().unwrap().rule_id, "GDN-POLICY-001");
         assert!(report.report_complete);
         let json = serde_json::to_value(&report).unwrap();
@@ -2049,11 +2090,22 @@ max_policy_bytes = 65536
         );
         let mut report = report_for(&input);
 
-        report.apply_verified_target_policy(&source, &input).unwrap();
+        report
+            .apply_verified_target_policy(&source, &input)
+            .unwrap();
 
         let json = serde_json::to_value(&report).unwrap();
-        assert_eq!(json["target_policy"]["source"]["git_object_format"], "sha256");
-        assert_eq!(json["target_policy"]["source"]["git_blob_sha"].as_str().unwrap().len(), 64);
+        assert_eq!(
+            json["target_policy"]["source"]["git_object_format"],
+            "sha256"
+        );
+        assert_eq!(
+            json["target_policy"]["source"]["git_blob_sha"]
+                .as_str()
+                .unwrap()
+                .len(),
+            64
+        );
     }
 
     #[test]
@@ -2071,10 +2123,18 @@ max_policy_bytes = 65536
         );
         let mut report = report_for(&input);
 
-        report.apply_verified_target_policy(&source, &input).unwrap();
+        report
+            .apply_verified_target_policy(&source, &input)
+            .unwrap();
 
-        assert_eq!(report.checks.last().unwrap().status, CheckStatusV2::NotEvaluated);
-        assert_eq!(report.target_policy.evaluation_state, TargetPolicyEvaluationState::NotEvaluated);
+        assert_eq!(
+            report.checks.last().unwrap().status,
+            CheckStatusV2::NotEvaluated
+        );
+        assert_eq!(
+            report.target_policy.evaluation_state,
+            TargetPolicyEvaluationState::NotEvaluated
+        );
         assert!(!report.report_complete);
     }
 
@@ -2104,13 +2164,26 @@ max_policy_bytes = 65536
         );
         let mut report = report_for(&input);
 
-        report.apply_verified_target_policy(&source, &input).unwrap();
+        report
+            .apply_verified_target_policy(&source, &input)
+            .unwrap();
 
-        assert_eq!(report.target_policy.matched_paths.len(), MAX_TARGET_POLICY_MATCHED_PATHS);
+        assert_eq!(
+            report.target_policy.matched_paths.len(),
+            MAX_TARGET_POLICY_MATCHED_PATHS
+        );
         assert!(report.target_policy.matched_paths_truncated);
-        assert_eq!(report.findings.last().unwrap().evidence.len(), MAX_TARGET_POLICY_MATCHED_PATHS);
+        assert_eq!(
+            report.findings.last().unwrap().evidence.len(),
+            MAX_TARGET_POLICY_MATCHED_PATHS
+        );
         assert!(!report.report_complete);
-        assert!(report.limitations.iter().any(|item| item.contains("omitted paths")));
+        assert!(
+            report
+                .limitations
+                .iter()
+                .any(|item| item.contains("omitted paths"))
+        );
     }
 
     #[test]
@@ -2133,8 +2206,16 @@ max_policy_bytes = 65536
             Err(TargetPolicyReportError::SnapshotMismatch)
         );
         assert_eq!(report.policy.source, PolicySourceKind::CompiledIn);
-        assert_eq!(report.target_policy.trust_config_match, TrustConfigMatchState::NotConfigured);
-        assert!(report.checks.iter().all(|check| check.rule_id != "GDN-POLICY-001"));
+        assert_eq!(
+            report.target_policy.trust_config_match,
+            TrustConfigMatchState::NotConfigured
+        );
+        assert!(
+            report
+                .checks
+                .iter()
+                .all(|check| check.rule_id != "GDN-POLICY-001")
+        );
         assert!(report.findings.is_empty());
     }
 
@@ -2219,8 +2300,16 @@ max_policy_bytes = 65536
             Err(TargetPolicyReportError::PolicyParseFailed)
         );
         assert_eq!(report.policy.source, PolicySourceKind::CompiledIn);
-        assert_eq!(report.target_policy.trust_config_match, TrustConfigMatchState::NotConfigured);
-        assert!(report.checks.iter().all(|check| check.rule_id != "GDN-POLICY-001"));
+        assert_eq!(
+            report.target_policy.trust_config_match,
+            TrustConfigMatchState::NotConfigured
+        );
+        assert!(
+            report
+                .checks
+                .iter()
+                .all(|check| check.rule_id != "GDN-POLICY-001")
+        );
     }
 
     #[test]
@@ -2236,13 +2325,19 @@ max_policy_bytes = 65536
         );
         let mut report = report_for(&input);
 
-        report.apply_verified_target_policy(&source, &input).unwrap();
+        report
+            .apply_verified_target_policy(&source, &input)
+            .unwrap();
         assert_eq!(
             report.apply_verified_target_policy(&source, &input),
             Err(TargetPolicyReportError::PolicyAlreadyApplied)
         );
         assert_eq!(
-            report.checks.iter().filter(|check| check.rule_id == "GDN-POLICY-001").count(),
+            report
+                .checks
+                .iter()
+                .filter(|check| check.rule_id == "GDN-POLICY-001")
+                .count(),
             1
         );
     }
