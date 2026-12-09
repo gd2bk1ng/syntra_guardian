@@ -12,7 +12,8 @@ use syntra_guardian::{
         RuleVersion, TargetPolicySourceMetadata, ToolMetadata,
     },
     review::{
-        ChangedFile, InputCollectionStopReason, PatchByteBudget, PullRequestSnapshot, review,
+        ChangedFile, InputCollectionStopReason, MAX_FILES, PatchByteBudget, PullRequestSnapshot,
+        review,
     },
 };
 use zeroize::Zeroizing;
@@ -159,6 +160,23 @@ fn parse_cli_args(args: &[String]) -> Result<CliOptions, String> {
     })
 }
 
+fn select_auth_token(
+    app_token: Option<Zeroizing<String>>,
+    legacy_token: Option<Zeroizing<String>>,
+    require_app: bool,
+) -> Result<Option<Zeroizing<String>>, String> {
+    if require_app {
+        return app_token.map(Some).ok_or_else(|| {
+            "GDN-POLICY-AUTH-001: trusted policy mode requires configured GitHub App authentication"
+                .to_owned()
+        });
+    }
+
+    Ok(app_token.or_else(|| {
+        legacy_token.filter(|token| !token.trim().is_empty() && token.trim() == token.as_str())
+    }))
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
     let options = parse_cli_args(&args)?;
@@ -200,14 +218,17 @@ fn run() -> Result<(), String> {
         }
         Err(error) => return Err(error),
     };
-    // Move the environment-owned String directly into Zeroizing. Reject
-    // surrounding whitespace instead of creating a trimmed credential copy.
-    let auth_token = app_token.or_else(|| {
-        env::var("GITHUB_TOKEN")
-            .ok()
-            .map(Zeroizing::new)
-            .filter(|token| !token.trim().is_empty() && token.trim() == token.as_str())
-    });
+    // Trusted-policy mode requires the permission-validated GitHub App
+    // installation token. An arbitrary environment token cannot prove its
+    // effective permissions and is never a fallback for policy provenance.
+    // The legacy operator-managed token remains available only to ordinary
+    // read-only review mode.
+    let legacy_token = if trust_config.is_none() {
+        env::var("GITHUB_TOKEN").ok().map(Zeroizing::new)
+    } else {
+        None
+    };
+    let auth_token = select_auth_token(app_token, legacy_token, trust_config.is_some())?;
     let auth_token_ref = auth_token.as_ref().map(|token| token.as_str());
     if trust_config.is_some() && auth_token_ref.is_none() {
         return Err(
@@ -495,6 +516,10 @@ where
         let batch = fetch_page(page)?;
         let count = batch.len();
         for file in batch {
+            if files.len() >= MAX_FILES {
+                stop_reason = Some(InputCollectionStopReason::FileCountLimitReached);
+                break 'pages;
+            }
             if !patch_budget.try_include(file.patch.as_deref()) {
                 stop_reason = patch_budget.stop_reason();
                 break 'pages;
@@ -714,6 +739,44 @@ mod collection_tests {
             collection.stop_reason,
             Some(InputCollectionStopReason::PageLimitReached)
         );
+    }
+
+    #[test]
+    fn oversized_api_page_is_stopped_at_the_file_count_limit() {
+        let collection = collect_files(|page| {
+            assert_eq!(page, 1);
+            Ok(files(MAX_FILES + 1))
+        })
+        .unwrap();
+
+        assert_eq!(collection.files.len(), MAX_FILES);
+        assert!(!collection.files_complete);
+        assert_eq!(
+            collection.stop_reason,
+            Some(InputCollectionStopReason::FileCountLimitReached)
+        );
+    }
+
+    #[test]
+    fn trusted_policy_mode_never_falls_back_to_legacy_environment_token() {
+        let legacy = Some(Zeroizing::new("operator-token".to_owned()));
+        let result = select_auth_token(None, legacy, true);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("GDN-POLICY-AUTH-001"));
+    }
+
+    #[test]
+    fn ordinary_review_mode_retains_legacy_token_fallback() {
+        let legacy = Some(Zeroizing::new("operator-token".to_owned()));
+        let selected = select_auth_token(None, legacy, false).unwrap().unwrap();
+        assert_eq!(selected.as_str(), "operator-token");
+    }
+
+    #[test]
+    fn trusted_policy_mode_accepts_app_token_without_legacy_fallback() {
+        let app = Some(Zeroizing::new("app-installation-token".to_owned()));
+        let selected = select_auth_token(app, None, true).unwrap().unwrap();
+        assert_eq!(selected.as_str(), "app-installation-token");
     }
 
     #[test]

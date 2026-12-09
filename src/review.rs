@@ -15,6 +15,7 @@ pub const MAX_PATCH_BYTES: usize = 2 * 1024 * 1024;
 pub enum InputCollectionStopReason {
     PageLimitReached,
     PatchByteLimitReached,
+    FileCountLimitReached,
 }
 
 /// Tracks the combined patch-byte budget while retaining only accepted files.

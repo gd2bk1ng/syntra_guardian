@@ -52,6 +52,9 @@ pub struct TrustedRepository {
 impl TrustConfig {
     /// Parse and validate strict version-1 TOML trust configuration.
     pub fn parse(source: &str) -> Result<Self, String> {
+        if source.is_empty() || source.len() > MAX_TRUST_CONFIG_BYTES {
+            return Err("trust configuration exceeds its parser byte limit".to_owned());
+        }
         let raw: RawTrustConfig = toml::from_str(source)
             .map_err(|_| "trust configuration is not valid strict TOML".to_owned())?;
         if raw.version != 1 {
@@ -385,6 +388,13 @@ max_policy_bytes = 65536
             std::process::id(),
             NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed)
         ))
+    }
+
+    #[test]
+    fn trust_config_parser_enforces_its_own_input_bound() {
+        let oversized = "x".repeat(MAX_TRUST_CONFIG_BYTES + 1);
+        assert!(TrustConfig::parse(&oversized).is_err());
+        assert!(TrustConfig::parse("").is_err());
     }
 
     #[test]
