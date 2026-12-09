@@ -1991,7 +1991,11 @@ max_policy_bytes = 65536
     }
 
     fn report_for(input: &PullRequestSnapshot) -> ReviewReportV2 {
-        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let (tool, rule_set, mut pull_request, policy) = schema_v2_metadata();
+        pull_request.url = input.html_url.clone();
+        pull_request.title = input.title.clone();
+        pull_request.state = input.state.clone();
+        pull_request.draft = input.draft;
         ReviewReportV2::from_snapshot(input, tool, rule_set, pull_request, policy).unwrap()
     }
 
