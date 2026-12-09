@@ -247,6 +247,7 @@ fn canonical_input_hash(snapshot: &PullRequestSnapshot) -> Option<String> {
         None => 0,
         Some(InputCollectionStopReason::PageLimitReached) => 1,
         Some(InputCollectionStopReason::PatchByteLimitReached) => 2,
+        Some(InputCollectionStopReason::FileCountLimitReached) => 3,
     }]);
 
     let mut files: Vec<&ChangedFile> = snapshot.files.iter().collect();
