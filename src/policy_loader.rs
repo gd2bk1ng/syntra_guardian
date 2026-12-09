@@ -89,9 +89,11 @@ impl VerifiedRepositoryIdentity {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedPolicySource {
     repository_id: u64,
+    repository_full_name: String,
     base_ref: String,
     commit_sha: String,
     policy_path: String,
+    max_policy_bytes: usize,
     blob_sha: String,
     git_object_format: GitObjectFormat,
     content_sha256: String,
@@ -102,8 +104,14 @@ impl VerifiedPolicySource {
     pub fn repository_id(&self) -> u64 {
         self.repository_id
     }
+    pub fn repository_full_name(&self) -> &str {
+        &self.repository_full_name
+    }
     pub fn base_ref(&self) -> &str {
         &self.base_ref
+    }
+    pub fn max_policy_bytes(&self) -> usize {
+        self.max_policy_bytes
     }
     pub fn commit_sha(&self) -> &str {
         &self.commit_sha
@@ -293,9 +301,11 @@ where
 
     Ok(VerifiedPolicySource {
         repository_id: repository_identity.repository_id(),
+        repository_full_name: repository_identity.full_name().to_owned(),
         base_ref: base_ref.to_owned(),
         commit_sha: base_sha.to_owned(),
         policy_path: trusted_repository.policy_path().to_owned(),
+        max_policy_bytes: trusted_repository.max_policy_bytes(),
         blob_sha,
         git_object_format: object_format,
         content_sha256,
