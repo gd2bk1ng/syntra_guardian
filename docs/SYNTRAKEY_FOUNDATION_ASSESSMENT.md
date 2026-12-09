@@ -1,9 +1,9 @@
 # SyntraKey Foundation Assessment
 
-**Assessment date:** 2026-12-08  
-**Status:** Read-only technical and licence assessment; documentation-only  
-**Parent checkpoint:** Guardian PR #44, head d3448357d941c7e9e04d99e9bb7f44174bfa1cb6  
-**Decision:** Formalize SyntraKey as a separate reusable component; no implementation library or dependency is approved  
+**Assessment date:** 2026-12-08
+**Status:** Read-only technical and licence assessment; documentation-only
+**Parent checkpoint:** Guardian PR #44, head d3448357d941c7e9e04d99e9bb7f44174bfa1cb6
+**Decision:** Formalize SyntraKey as a separate reusable component; no implementation library or dependency is approved
 **Implementation authority:** Not granted
 
 ## 1. Executive finding
@@ -53,9 +53,9 @@ A software virtual authenticator is not equivalent to a separate tamper-resistan
 
 ### 3.1 soft-fido2
 
-Repository: https://github.com/pando85/soft-fido2  
-Reviewed source commit: 2e73fc48612ad01826e9789c7d1f58a808bdd42d  
-Reviewed release tag: v0.21.0  
+Repository: https://github.com/pando85/soft-fido2
+Reviewed source commit: 2e73fc48612ad01826e9789c7d1f58a808bdd42d
+Reviewed release tag: v0.21.0
 Published release evidence: GitHub Releases and docs.rs currently surface v0.17.0 as the latest published release; the v0.21.0 Git tag and source manifest exist, but registry publication and artifact availability must be confirmed before any dependency use.
 
 **Functional fit**
@@ -73,7 +73,7 @@ Published release evidence: GitHub Releases and docs.rs currently surface v0.17.
 - The v0.21.0 workspace declares Rust 1.91 MSRV. Guardian currently declares Rust 1.88. A separate binary can have its own build toolchain, but build reproducibility and Debian 13 packaging must be planned rather than silently raising Guardian's MSRV.
 - The public release page and docs.rs surfaced v0.17.0 while the v0.21.0 tag and source manifest exist. Any future build must pin an exact reviewed tag/commit and confirm the exact crate/source artifact; never depend on an unpinned branch.
 - The README describes the project as testing-first. Its virtual-authenticator example stores credentials in memory and automatically approves user-presence and user-verification callbacks. Those callbacks are demonstration shortcuts and are categorically prohibited in SyntraKey.
-- The current AuthenticatorConfig defaults are not production defaults for SyntraKey: always-UV is not enabled by default, the minimum PIN length defaults to four, resident keys are forced by a testing-oriented default, and the credential-wrapping key is ephemeral when no persistent key is supplied. A production configuration would need explicit reviewed overrides, persistence, recovery, rate limiting, and tests.
+- The current AuthenticatorConfig defaults are not production defaults for SyntraKey: always-UV is not enabled by default, the minimum PIN length defaults to four, resident keys are forced by a testing-oriented default, and the credential-wrapping key defaults to None; if non-resident credentials are enabled without an explicitly persisted key, the runtime-generated wrapping key will not survive restart. A production configuration would need explicit reviewed overrides, persistence, recovery, rate limiting, and tests.
 - The published SECURITY_AUDIT.md is a project-maintained security review, not evidence of an independently commissioned audit or FIDO certification. The repository's README itself describes testing/development positioning. The audit and current source must be re-reviewed at the exact pinned revision; no security assurance is inferred from the existence of the document.
 - Its Linux UHID transport contains a narrow unsafe kernel-ABI boundary. Guardian currently forbids unsafe Rust at the crate level. Keeping the authenticator in a separate process/package avoids relaxing Guardian's unsafe-code policy; the UHID code still requires independent review and testing.
 - The external key-provider abstraction is only an interface. It does not prove TPM protection. A TPM provider, persistent key references/blobs, provisioning, sealing, migration, and hardware-unavailable behaviour would all be separate implementation and validation work.
@@ -82,8 +82,8 @@ Published release evidence: GitHub Releases and docs.rs currently surface v0.17.
 
 ### 3.2 1Password passkey-rs
 
-Repository: https://github.com/1Password/passkey-rs  
-Reviewed main-branch commit: d619c62515ed34a62152393e2d341023726b4433  
+Repository: https://github.com/1Password/passkey-rs
+Reviewed main-branch commit: d619c62515ed34a62152393e2d341023726b4433
 Latest GitHub release surfaced in this review: v0.6.0, dated 2026-10-01.
 
 **Functional fit**
