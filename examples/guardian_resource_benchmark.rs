@@ -166,6 +166,8 @@ fn schema_report(snapshot: &PullRequestSnapshot) -> ReviewReportV2 {
         rule_set(),
         PullRequestMetadata {
             repository: "benchmark/synthetic".to_owned(),
+            repository_id: None,
+            base_ref: None,
             number: 1,
             url: snapshot.html_url.clone(),
             title: snapshot.title.clone(),
