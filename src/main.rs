@@ -12,7 +12,7 @@ use syntra_guardian::{
         RuleVersion, TargetPolicySourceMetadata, ToolMetadata,
     },
     review::{
-        ChangedFile, InputCollectionStopReason, PatchByteBudget, PullRequestSnapshot, MAX_FILES,
+        ChangedFile, InputCollectionStopReason, MAX_FILES, PatchByteBudget, PullRequestSnapshot,
         review,
     },
 };
