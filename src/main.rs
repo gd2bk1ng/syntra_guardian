@@ -2,14 +2,13 @@ use std::{env, io::Read, path::PathBuf, process, time::Duration};
 
 use serde::Deserialize;
 use syntra_guardian::{
-    policy::{TargetPolicy, load_trust_config},
-    policy_evaluation::evaluate_target_policy,
+    policy::load_trust_config,
     policy_loader::{
         GitObjectFormat, VerifiedPolicySource, VerifiedRepositoryIdentity, load_from_github_base,
     },
     report_v2::{
         PolicyMetadata, PolicySourceKind, PullRequestMetadata, ReviewReportV2, RuleSetMetadata,
-        RuleVersion, TargetPolicySourceMetadata, ToolMetadata,
+        RuleVersion, TargetPolicyReportError, ToolMetadata,
     },
     review::{
         ChangedFile, InputCollectionStopReason, MAX_FILES, PatchByteBudget, PullRequestSnapshot,
@@ -77,8 +76,6 @@ struct CliOptions {
 
 struct LoadedTargetPolicy {
     source: VerifiedPolicySource,
-    policy: TargetPolicy,
-    repository_full_name: String,
 }
 
 #[derive(Deserialize)]
@@ -257,6 +254,7 @@ fn run() -> Result<(), String> {
 
     // Bind policy trust to the canonical repository identity and exact base
     // branch/commit returned by authenticated GitHub PR metadata.
+    let canonical_base_ref = format!("refs/heads/{}", pr.base.reference);
     let loaded_policy = if let Some(trust_config) = trust_config.as_ref() {
         let base_repository = pr.base.repository.as_ref().ok_or_else(|| {
             "GDN-POLICY-IDENTITY-001: pull request base repository metadata is missing".to_owned()
@@ -267,9 +265,8 @@ fn run() -> Result<(), String> {
                     .to_owned(),
             );
         }
-        let base_ref = format!("refs/heads/{}", pr.base.reference);
         let trusted_repository = trust_config
-            .trusted_repository(base_repository.id, &base_ref)
+            .trusted_repository(base_repository.id, &canonical_base_ref)
             .map_err(|_| {
                 "GDN-POLICY-TRUST-002: repository ID or exact base ref is not trusted".to_owned()
             })?;
@@ -289,7 +286,7 @@ fn run() -> Result<(), String> {
         let source = load_from_github_base(
             &identity,
             trusted_repository,
-            &base_ref,
+            &canonical_base_ref,
             object_format,
             &pr.base.sha,
             |url| {
@@ -300,19 +297,7 @@ fn run() -> Result<(), String> {
         .map_err(|_| {
             "GDN-POLICY-SOURCE-001: exact base policy source could not be verified".to_owned()
         })?;
-        let policy_text = std::str::from_utf8(source.bytes()).map_err(|_| {
-            "GDN-POLICY-PARSE-001: verified target policy is not valid UTF-8".to_owned()
-        })?;
-        let policy = TargetPolicy::parse(policy_text, trusted_repository.max_policy_bytes())
-            .map_err(|_| {
-                "GDN-POLICY-PARSE-002: verified target policy failed strict schema validation"
-                    .to_owned()
-            })?;
-        Some(LoadedTargetPolicy {
-            source,
-            policy,
-            repository_full_name: identity.full_name().to_owned(),
-        })
+        Some(LoadedTargetPolicy { source })
     } else {
         None
     };
@@ -376,31 +361,21 @@ fn run() -> Result<(), String> {
             let mut report = build_schema_v2_report(
                 &snapshot,
                 canonical_repository,
+                pr.base.repository.as_ref().map(|repository| repository.id),
+                Some(canonical_base_ref),
                 options.pull_request_number,
             )?;
             if let Some(loaded) = loaded_policy {
-                let evaluation = evaluate_target_policy(&loaded.policy, &snapshot);
                 report
-                    .apply_verified_target_policy(
-                        TargetPolicySourceMetadata {
-                            repository_id: loaded.source.repository_id(),
-                            repository_full_name: loaded.repository_full_name,
-                            base_ref: loaded.source.base_ref().to_owned(),
-                            base_commit_sha: loaded.source.commit_sha().to_owned(),
-                            policy_path: loaded.source.policy_path().to_owned(),
-                            git_object_format: loaded
-                                .source
-                                .git_object_format()
-                                .as_str()
-                                .to_owned(),
-                            git_blob_sha: loaded.source.blob_sha().to_owned(),
-                            content_sha256: loaded.source.content_sha256().to_owned(),
-                            policy_schema_version: loaded.policy.schema_version(),
-                        },
-                        evaluation,
-                    )
-                    .map_err(|_| {
-                        "GDN-POLICY-REPORT-001: target policy report construction failed".to_owned()
+                    .apply_verified_target_policy(&loaded.source, &snapshot)
+                    .map_err(|error| match error {
+                        TargetPolicyReportError::InvalidPolicyUtf8 => {
+                            "GDN-POLICY-PARSE-001: verified target policy is not valid UTF-8".to_owned()
+                        }
+                        TargetPolicyReportError::PolicyParseFailed => {
+                            "GDN-POLICY-PARSE-002: verified target policy failed strict schema validation".to_owned()
+                        }
+                        _ => "GDN-POLICY-REPORT-001: target policy report construction failed".to_owned(),
                     })?;
             }
             println!(
@@ -421,6 +396,8 @@ fn run() -> Result<(), String> {
 fn build_schema_v2_report(
     snapshot: &PullRequestSnapshot,
     repository: String,
+    repository_id: Option<u64>,
+    base_ref: Option<String>,
     pull_request_number: u64,
 ) -> Result<ReviewReportV2, String> {
     let rules = [
@@ -453,6 +430,8 @@ fn build_schema_v2_report(
         },
         PullRequestMetadata {
             repository,
+            repository_id,
+            base_ref,
             number: pull_request_number,
             url: snapshot.html_url.clone(),
             title: snapshot.title.clone(),

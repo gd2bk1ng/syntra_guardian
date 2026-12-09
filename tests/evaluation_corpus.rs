@@ -126,6 +126,8 @@ fn schema_v2(snapshot: &PullRequestSnapshot) -> ReviewReportV2 {
         rule_set(),
         PullRequestMetadata {
             repository: "fixture/corpus".to_owned(),
+            repository_id: None,
+            base_ref: None,
             number: 1,
             url: snapshot.html_url.clone(),
             title: snapshot.title.clone(),
