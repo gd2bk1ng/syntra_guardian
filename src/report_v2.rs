@@ -139,7 +139,10 @@ pub struct TargetPolicyMetadata {
     pub parse_state: TargetPolicyParseState,
     pub evaluation_state: TargetPolicyEvaluationState,
     pub source: Option<TargetPolicySourceMetadata>,
+    /// Exact matched paths retained within explicit report bounds.
     pub matched_paths: Vec<String>,
+    /// True when one or more matched paths were omitted by report bounds.
+    pub matched_paths_truncated: bool,
     pub branch_protection: BranchProtectionStatus,
 }
 
@@ -152,6 +155,7 @@ impl TargetPolicyMetadata {
             evaluation_state: TargetPolicyEvaluationState::NotApplicable,
             source: None,
             matched_paths: Vec::new(),
+            matched_paths_truncated: false,
             branch_protection: BranchProtectionStatus::NotChecked,
         }
     }
@@ -165,6 +169,7 @@ pub enum TargetPolicyReportError {
     UnsupportedPolicySchema,
     UnsupportedGitObjectFormat,
     InvalidSourceDigest,
+    EvaluationInputTooLarge,
     FindingIdentity(FindingIdentityError),
 }
 
@@ -531,6 +536,12 @@ pub const MAX_EVIDENCE_EXCERPT_BYTES: usize = 512;
 pub const MAX_REPORT_EVIDENCE_EXCERPT_BYTES: usize = 256 * 1024;
 pub const MAX_EVIDENCE_PATH_BYTES: usize = 1024;
 pub const MAX_EVIDENCE_HUNK_BYTES: usize = 512;
+/// Maximum exact matched paths retained in target-policy report metadata.
+pub const MAX_TARGET_POLICY_MATCHED_PATHS: usize = MAX_EVIDENCE_PER_FINDING;
+/// Aggregate UTF-8 bytes retained for target-policy matched paths.
+pub const MAX_TARGET_POLICY_MATCHED_PATH_BYTES: usize = 64 * 1024;
+/// Maximum caller-supplied evaluation input accepted by the report adapter.
+pub const MAX_TARGET_POLICY_INPUT_PATH_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Default)]
 struct EvidenceBudget {
@@ -675,6 +686,36 @@ impl ReviewReportV2 {
     }
 }
 
+fn bounded_target_policy_paths(paths: &[String]) -> (Vec<String>, bool) {
+    let mut retained = Vec::with_capacity(MAX_TARGET_POLICY_MATCHED_PATHS);
+    let mut retained_bytes = 0usize;
+    let mut truncated = false;
+
+    for path in paths {
+        if retained.iter().any(|existing| existing == path) {
+            continue;
+        }
+        if path.len() > MAX_EVIDENCE_PATH_BYTES || retained.len() >= MAX_TARGET_POLICY_MATCHED_PATHS
+        {
+            truncated = true;
+            continue;
+        }
+        let Some(next_bytes) = retained_bytes.checked_add(path.len()) else {
+            truncated = true;
+            continue;
+        };
+        if next_bytes > MAX_TARGET_POLICY_MATCHED_PATH_BYTES {
+            truncated = true;
+            continue;
+        }
+        retained.push(path.clone());
+        retained_bytes = next_bytes;
+    }
+
+    retained.sort();
+    (retained, truncated)
+}
+
 impl ReviewReportV2 {
     /// Attach a verified base-policy source and its deterministic evaluation.
     /// This is called only after the host adapter has completed trust, source,
@@ -709,6 +750,18 @@ impl ReviewReportV2 {
         {
             return Err(TargetPolicyReportError::InvalidSourceDigest);
         }
+        let evaluation_path_bytes = evaluation
+            .matched_paths
+            .iter()
+            .try_fold(0usize, |total, path| total.checked_add(path.len()))
+            .ok_or(TargetPolicyReportError::EvaluationInputTooLarge)?;
+        if evaluation.matched_paths.len() > MAX_FILES
+            || evaluation_path_bytes > MAX_TARGET_POLICY_INPUT_PATH_BYTES
+        {
+            return Err(TargetPolicyReportError::EvaluationInputTooLarge);
+        }
+        let (bounded_matched_paths, matched_paths_truncated) =
+            bounded_target_policy_paths(&evaluation.matched_paths);
 
         self.policy = PolicyMetadata {
             source: PolicySourceKind::VerifiedBaseRevision,
@@ -741,7 +794,8 @@ impl ReviewReportV2 {
             parse_state: TargetPolicyParseState::Parsed,
             evaluation_state,
             source: Some(source),
-            matched_paths: evaluation.matched_paths.clone(),
+            matched_paths: bounded_matched_paths.clone(),
+            matched_paths_truncated,
             branch_protection: BranchProtectionStatus::NotChecked,
         };
 
@@ -772,19 +826,12 @@ impl ReviewReportV2 {
             };
             let identifier =
                 finding_id(&identity).map_err(TargetPolicyReportError::FindingIdentity)?;
-            let evidence_truncated = evaluation.matched_paths.len() > MAX_EVIDENCE_PER_FINDING;
-            let evidence = evaluation
-                .matched_paths
+            let evidence_truncated = matched_paths_truncated;
+            let evidence = bounded_matched_paths
                 .iter()
-                .take(MAX_EVIDENCE_PER_FINDING)
                 .map(|path| EvidenceV2 {
                     kind: EvidenceKind::FileChange,
-                    location: Some(EvidenceLocation {
-                        path: path.clone(),
-                        side: None,
-                        line: None,
-                        hunk: None,
-                    }),
+                    location: bounded_location(path, None),
                     excerpt: None,
                     input_hash: self.input.canonical_hash.clone(),
                     truncated: false,
@@ -805,7 +852,7 @@ impl ReviewReportV2 {
             if evidence_truncated {
                 self.report_complete = false;
                 self.limitations.push(
-                    "Target-policy finding evidence was bounded to the per-finding evidence limit."
+                    "Target-policy matched paths and evidence were bounded; omitted paths are not included in report metadata."
                         .to_owned(),
                 );
             }
@@ -1931,6 +1978,147 @@ mod tests {
         );
         assert!(!report.report_complete);
     }
+    #[test]
+    fn target_policy_report_omits_overlong_matched_paths_and_discloses_it() {
+        use crate::policy_evaluation::{PolicyEvaluationStatus, TargetPolicyEvaluation};
+
+        let input = snapshot(vec![changed_file("README.md", Some("+changed"))]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let mut report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let evaluation = TargetPolicyEvaluation {
+            status: PolicyEvaluationStatus::Findings,
+            matched_paths: vec!["x".repeat(MAX_EVIDENCE_PATH_BYTES + 1)],
+            summary: "A configured path changed.".to_owned(),
+            reason: None,
+        };
+
+        report
+            .apply_verified_target_policy(
+                TargetPolicySourceMetadata {
+                    repository_id: 123,
+                    repository_full_name: "example/project".to_owned(),
+                    base_ref: "refs/heads/main".to_owned(),
+                    base_commit_sha: input.base_sha.clone(),
+                    policy_path: ".guardian/policy.toml".to_owned(),
+                    git_object_format: "sha1".to_owned(),
+                    git_blob_sha: "c".repeat(40),
+                    content_sha256: "d".repeat(64),
+                    policy_schema_version: 1,
+                },
+                evaluation,
+            )
+            .unwrap();
+
+        assert!(report.target_policy.matched_paths.is_empty());
+        assert!(report.target_policy.matched_paths_truncated);
+        assert!(report.findings.last().unwrap().evidence.is_empty());
+        assert!(!report.report_complete);
+        assert!(
+            report
+                .limitations
+                .iter()
+                .any(|item| item.contains("omitted paths"))
+        );
+    }
+
+    #[test]
+    fn target_policy_report_bounds_matched_path_count_and_total_bytes() {
+        use crate::policy_evaluation::{PolicyEvaluationStatus, TargetPolicyEvaluation};
+
+        let input = snapshot(vec![changed_file("README.md", Some("+changed"))]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let mut report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let paths = (0..=MAX_TARGET_POLICY_MATCHED_PATHS)
+            .map(|index| format!("{index:04}{}", "x".repeat(MAX_EVIDENCE_PATH_BYTES - 4)))
+            .collect::<Vec<_>>();
+        let evaluation = TargetPolicyEvaluation {
+            status: PolicyEvaluationStatus::Findings,
+            matched_paths: paths,
+            summary: "Configured paths changed.".to_owned(),
+            reason: None,
+        };
+
+        report
+            .apply_verified_target_policy(
+                TargetPolicySourceMetadata {
+                    repository_id: 123,
+                    repository_full_name: "example/project".to_owned(),
+                    base_ref: "refs/heads/main".to_owned(),
+                    base_commit_sha: input.base_sha.clone(),
+                    policy_path: ".guardian/policy.toml".to_owned(),
+                    git_object_format: "sha1".to_owned(),
+                    git_blob_sha: "c".repeat(40),
+                    content_sha256: "d".repeat(64),
+                    policy_schema_version: 1,
+                },
+                evaluation,
+            )
+            .unwrap();
+
+        assert_eq!(report.target_policy.matched_paths.len(), 64);
+        assert!(
+            report
+                .target_policy
+                .matched_paths
+                .iter()
+                .map(String::len)
+                .sum::<usize>()
+                <= MAX_TARGET_POLICY_MATCHED_PATH_BYTES
+        );
+        assert!(report.target_policy.matched_paths_truncated);
+        assert_eq!(report.findings.last().unwrap().evidence.len(), 64);
+        assert!(!report.report_complete);
+    }
+
+    #[test]
+    fn target_policy_report_rejects_oversized_evaluation_input_before_mutation() {
+        use crate::policy_evaluation::{PolicyEvaluationStatus, TargetPolicyEvaluation};
+
+        let input = snapshot(vec![changed_file("README.md", Some("+changed"))]);
+        let (tool, rule_set, pull_request, policy) = schema_v2_metadata();
+        let mut report =
+            ReviewReportV2::from_snapshot(&input, tool, rule_set, pull_request, policy).unwrap();
+        let evaluation = TargetPolicyEvaluation {
+            status: PolicyEvaluationStatus::Findings,
+            matched_paths: vec!["src/file.rs".to_owned(); MAX_FILES + 1],
+            summary: "Too many paths.".to_owned(),
+            reason: None,
+        };
+
+        let result = report.apply_verified_target_policy(
+            TargetPolicySourceMetadata {
+                repository_id: 123,
+                repository_full_name: "example/project".to_owned(),
+                base_ref: "refs/heads/main".to_owned(),
+                base_commit_sha: input.base_sha.clone(),
+                policy_path: ".guardian/policy.toml".to_owned(),
+                git_object_format: "sha1".to_owned(),
+                git_blob_sha: "c".repeat(40),
+                content_sha256: "d".repeat(64),
+                policy_schema_version: 1,
+            },
+            evaluation,
+        );
+
+        assert_eq!(
+            result,
+            Err(TargetPolicyReportError::EvaluationInputTooLarge)
+        );
+        assert_eq!(report.policy.source, PolicySourceKind::CompiledIn);
+        assert_eq!(
+            report.target_policy.trust_config_match,
+            TrustConfigMatchState::NotConfigured
+        );
+        assert!(
+            report
+                .checks
+                .iter()
+                .all(|check| check.rule_id != "GDN-POLICY-001")
+        );
+    }
+
     #[test]
     fn target_policy_provenance_rejects_a_different_base_commit() {
         use crate::{policy::TargetPolicy, policy_evaluation::evaluate_target_policy};
