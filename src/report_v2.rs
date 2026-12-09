@@ -695,9 +695,7 @@ fn bounded_target_policy_paths(paths: &[String]) -> (Vec<String>, bool) {
         if retained.iter().any(|existing| existing == path) {
             continue;
         }
-        if path.len() > MAX_EVIDENCE_PATH_BYTES
-            || retained.len() >= MAX_TARGET_POLICY_MATCHED_PATHS
-        {
+        if path.len() > MAX_EVIDENCE_PATH_BYTES || retained.len() >= MAX_TARGET_POLICY_MATCHED_PATHS {
             truncated = true;
             continue;
         }
@@ -2015,7 +2013,12 @@ mod tests {
         assert!(report.target_policy.matched_paths_truncated);
         assert!(report.findings.last().unwrap().evidence.is_empty());
         assert!(!report.report_complete);
-        assert!(report.limitations.iter().any(|item| item.contains("omitted paths")));
+        assert!(
+            report
+                .limitations
+                .iter()
+                .any(|item| item.contains("omitted paths"))
+        );
     }
 
     #[test]
@@ -2098,13 +2101,21 @@ mod tests {
             evaluation,
         );
 
-        assert_eq!(result, Err(TargetPolicyReportError::EvaluationInputTooLarge));
+        assert_eq!(
+            result,
+            Err(TargetPolicyReportError::EvaluationInputTooLarge)
+        );
         assert_eq!(report.policy.source, PolicySourceKind::CompiledIn);
         assert_eq!(
             report.target_policy.trust_config_match,
             TrustConfigMatchState::NotConfigured
         );
-        assert!(report.checks.iter().all(|check| check.rule_id != "GDN-POLICY-001"));
+        assert!(
+            report
+                .checks
+                .iter()
+                .all(|check| check.rule_id != "GDN-POLICY-001")
+        );
     }
 
     #[test]
