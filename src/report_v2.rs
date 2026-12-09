@@ -695,7 +695,8 @@ fn bounded_target_policy_paths(paths: &[String]) -> (Vec<String>, bool) {
         if retained.iter().any(|existing| existing == path) {
             continue;
         }
-        if path.len() > MAX_EVIDENCE_PATH_BYTES || retained.len() >= MAX_TARGET_POLICY_MATCHED_PATHS {
+        if path.len() > MAX_EVIDENCE_PATH_BYTES || retained.len() >= MAX_TARGET_POLICY_MATCHED_PATHS
+        {
             truncated = true;
             continue;
         }
