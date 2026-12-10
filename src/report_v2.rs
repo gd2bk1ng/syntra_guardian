@@ -1466,11 +1466,17 @@ mod tests {
             .unwrap();
         assert_eq!(finding.evidence.len(), MAX_EVIDENCE_PER_FINDING);
         assert_eq!(
-            finding.evidence.first().and_then(|item| item.excerpt.as_deref()),
+            finding
+                .evidence
+                .first()
+                .and_then(|item| item.excerpt.as_deref()),
             Some("+  contents-8191: write")
         );
         assert_eq!(
-            finding.evidence.last().and_then(|item| item.excerpt.as_deref()),
+            finding
+                .evidence
+                .last()
+                .and_then(|item| item.excerpt.as_deref()),
             Some("+  contents-8092: write")
         );
         assert!(finding.evidence.iter().all(|item| !item.truncated));
