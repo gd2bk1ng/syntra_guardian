@@ -73,7 +73,7 @@ Tasks:
 2. Add tool identity/version and rule-set identity/version metadata where available. Unknown build revision must be represented as unavailable, never fabricated.
 3. Record PR identity and base/head commit identifiers, input coverage, completeness, and content hashes for the precisely defined input representation.
 4. Define canonical hash inputs. Hashing must use documented bytes or a deterministic canonical serialization; do not hash ambiguous display strings.
-5. Represent policy source explicitly (initially compiled-in). A future trusted-base or externally verified source must include verifiable source revision/hash metadata and cannot be asserted until the loader proves it.
+5. Represent policy source explicitly (initially compiled-in). When a trusted-base or externally verified source is wired into report generation, it must include verifiable source revision/hash metadata and must not be asserted until the source loader and end-to-end policy integration prove it.
 6. Give findings stable IDs derived from documented stable inputs. Keep finding identity separate from display text and line numbers that may shift.
 7. Add structured evidence: path, diff side, line/hunk location when genuinely available, evidence kind, bounded excerpt or matched value, and input-hash reference.
 8. Represent unavailable locations as unavailable/null. Never invent line numbers or infer a precise location from incomplete patches.
