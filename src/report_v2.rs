@@ -997,6 +997,9 @@ fn build_finding_evidence(
                 } else {
                     Vec::new()
                 };
+                // The shared scanner sorts and deduplicates these matches.
+                // Binary search gives deterministic logarithmic lookup without
+                // allocating another index; evidence remains in patch order.
                 let mut workflow_match_found = false;
                 for line in patch
                     .lines()
@@ -1004,8 +1007,8 @@ fn build_finding_evidence(
                 {
                     let matched = if rule_id == "GDN-WORKFLOW-001" {
                         workflow_matches
-                            .iter()
-                            .any(|candidate| candidate == line.trim())
+                            .binary_search_by(|candidate| candidate.as_str().cmp(line.trim()))
+                            .is_ok()
                     } else {
                         line.starts_with("+pub ") || line.starts_with("+    pub ")
                     };
@@ -1446,8 +1449,9 @@ mod tests {
     fn production_schema_v2_evidence_record_limit_is_visible() {
         let patch = format!(
             " permissions:\n{}",
-            (0..=MAX_EVIDENCE_PER_FINDING)
-                .map(|index| format!("+  contents-{index}: write\n"))
+            (0..8_192)
+                .rev()
+                .map(|index| format!("+  contents-{index:04}: write\n"))
                 .collect::<String>()
         );
         let input = snapshot(vec![changed_file(".github/workflows/ci.yml", Some(&patch))]);
@@ -1460,6 +1464,20 @@ mod tests {
             .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
             .unwrap();
         assert_eq!(finding.evidence.len(), MAX_EVIDENCE_PER_FINDING);
+        assert_eq!(
+            finding
+                .evidence
+                .first()
+                .and_then(|item| item.excerpt.as_deref()),
+            Some("+  contents-8191: write")
+        );
+        assert_eq!(
+            finding
+                .evidence
+                .last()
+                .and_then(|item| item.excerpt.as_deref()),
+            Some("+  contents-8092: write")
+        );
         assert!(finding.evidence.iter().all(|item| !item.truncated));
         assert!(!report.report_complete);
         assert!(
