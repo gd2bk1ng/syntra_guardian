@@ -1,17 +1,18 @@
 # G2 — Trusted-Base Policy Loading: Design and Implementation Plan
 
-**Status:** Design in progress; implementation not yet authorized by this document.
-**Baseline:** `main` at `3b44c747ccfee65e517423e024351dccbae59e4e`.
+**Status:** The G2-P0 trust-anchor decision is approved and recorded; G2-P1 parsing and exact-base loading are implemented in merged `main` as library components. G2-P2 CLI/report/policy-evaluation integration and follow-on hardening are implemented in the current open PR stack but remain unmerged. GitHub App installation, live authentication, and end-to-end SHA-256 smoke testing remain operational gates. This plan records the approved implementation contract; merge still requires explicit maintainer approval.
+**Baseline:** `main` at `36f49c2d91860ee017aa0f0878e20ebe56e7a0d3` (G2-P1 merge). The current proposed implementation is stacked separately and is not part of `main`.
 **Scope:** Establish a verifiable, fail-closed source for repository policy at the pull request's actual base commit. Preserve Guardian's compiled-in security invariants and read-only behavior.
 
 ## 1. Current verified state
 
-- `src/lib.rs` defines `PolicyOrigin`, `PolicyProvenance`, and provenance-shape validation. These are data types and validation helpers only; they do not retrieve policy or establish trust.
-- `src/main.rs` obtains `base.sha` from the GitHub pull-request response and passes it into `PullRequestSnapshot`. It does not currently fetch a policy file or verify a trusted base.
+- `src/lib.rs` defines `PolicyOrigin`, `PolicyProvenance`, and provenance-shape validation. These report types do not retrieve policy or establish trust.
+- The merged `policy_loader` module retrieves a policy blob through the exact base commit/tree path and verifies Git object identity and decoded content. The loader is a library boundary; it depends on a caller-supplied bounded transport and does not authenticate GitHub itself.
+- On merged `main`, `src/main.rs` obtains `base.sha` from the GitHub pull-request response and passes it into `PullRequestSnapshot`, but does not call `policy_loader` or apply a target policy.
 - `src/review.rs` evaluates compiled-in deterministic rules. The report identifies this source as `Guardian compiled-in deterministic rules`.
 - `docs/POLICY_MODEL.md` distinguishes Guardian's own trust policy from target-repository policy. A target repository's policy must never weaken Guardian's global security boundary.
 - The CLI currently emits schema v1. Schema-v2 report structures include richer policy provenance fields, but the CLI has not migrated to v2.
-- The existing GitHub client disables redirects, bounds response bodies, and uses read-only PR permissions. Any new GitHub API access must preserve those controls.
+- On `main`, GitHub App authentication requests `pull_requests: read` plus baseline Metadata read and does not request Contents. The open G2-P2 PR stack adds `contents: read` for exact Git-object retrieval and keeps all App permissions read-only. Any new GitHub API access must preserve redirect rejection, bounded responses, and finite timeouts.
 
 ## 2. Security distinction — two policy domains
 
@@ -211,7 +212,7 @@ Tests must use local deterministic fixtures/mock HTTP responses. Do not execute 
 - Review the GitHub exact-object retrieval strategy and threat model.
 - No production code changes in this slice.
 
-**G2-P1 implementation decisions (approved for this slice)**
+**G2-P1 implementation contract (implemented as library components in merged `main`)**
 
 Host trust-file handling:
 - The initial supported secure trust-config file implementation is Unix-only. On non-Unix platforms, policy-backed mode must fail closed with a clear unsupported-platform error until equivalent ACL, no-follow, and directory-handle guarantees are designed and tested. The existing compiled-in-only review mode remains available.
@@ -238,14 +239,14 @@ Compatibility and operation:
 - A matching allowlist entry makes the target policy required. Missing policy or any retrieval/validation uncertainty is a hard error.
 - G2-P1 returns verified source bytes plus typed provenance from a loader boundary; policy evaluation integration and any versioned report representation remain G2-P2. Do not claim that the CLI has applied a target policy until G2-P2 is implemented and verified.
 
-**G2-P1 — Bounded exact-revision loader**
+**G2-P1 — Bounded exact-revision loader (implemented in merged `main`)**
 - Implement the smallest read-only Git object retrieval path.
 - Verify repository, base ref, commit, tree entry, blob, file type, size, and digest.
 - Verify Unix trust-config parent-component and opened-file checks; non-Unix policy mode remains explicitly unsupported until separately reviewed.
 - Add deterministic unit and mock-HTTP adversarial tests.
 - Keep the loader independent from rule evaluation.
 
-**G2-P2 — Policy validation and evaluation integration**
+**G2-P2 — Policy validation and evaluation integration (implemented in the open, unmerged PR stack)**
 - Parse the strict versioned policy into typed internal values.
 - Keep Guardian invariants non-overridable.
 - Make policy load/validation failure block policy-dependent evaluation.
@@ -448,3 +449,11 @@ The configured repository-relative policy path is bounded by both the existing 5
 - A path using exactly 16 components is accepted; a path using 17 is rejected before network access. The conventional `.guardian/policy.toml` path remains unchanged.
 
 The new cap does not imply that a live GitHub request will complete or that GitHub App authentication is operational. Those remain separate operator smoke-test requirements.
+
+### 13.11 Current implementation and release state
+
+- Merged `main` includes the G2-P1 host trust-config parser and exact-base Git-object loader as library components. The default `main` CLI does not invoke them; it remains schema-v1 and compiled-in-rule only.
+- The current open PR stack adds explicit `--trust-config` plus `--report-format v2` policy-backed CLI operation, authenticated repository identity binding, strict target-policy parsing/evaluation, schema-v2 provenance, and the exact-path `GDN-POLICY-001` check.
+- The open stack also adds explicit repository hash-algorithm discovery, the required read-only `Contents` App permission, and additional collection/evidence/path-traversal bounds. These changes are proposed and tested on stacked PR branches, but they are not part of `main` until merged.
+- App installation and live authentication have not been verified. The SHA-256 endpoint and fixtures do not replace the dedicated live SHA-256 repository smoke test in section 13.9. Branch-protection/ruleset status remains not checked.
+- Do not describe the G2-P2 stack as released or operational until the stack is merged and the operator-run gates succeed. No merge is authorized by this status update.

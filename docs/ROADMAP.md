@@ -46,23 +46,24 @@ The current engine is deliberately bounded and lexical in places. Its clean repo
 
 ## G2 — Trusted GitHub identity and policy
 
-<badge>IMPLEMENTATION MERGED — OPERATIONAL SETUP AND POLICY LOADING REMAIN</badge>
+<badge>G2-P0 APPROVED; G2-P1 LOADER IN MAIN — P2 IN OPEN PR STACK — OPERATOR SMOKE TESTS PENDING</badge>
 
-- [x] Implement GitHub App authentication and repository-scoped installation-token handling (code merged; App not yet installed or live-tested).
-- [x] Restrict the App integration to read-only metadata and pull-request access; no Contents or write permission is requested or accepted.
+- [x] Implement GitHub App authentication and repository-scoped installation-token handling (code merged; `main` requests `Pull requests: read` plus baseline `Metadata: read`; App not yet installed or live-tested).
+- [x] Implement strict host trust-config parsing and exact-base Git commit/tree/blob retrieval as library components (G2-P1, merged to `main`; the default CLI does not invoke the loader yet).
+- [x] Keep the App integration read-only. On `main`, it requests Metadata and Pull requests read access; the open G2-P2 PR stack adds Contents read for exact Git-object retrieval and still rejects write/unknown permissions.
 - [x] Harden private-key file handling, credential-buffer lifetimes, and installation-token expiry validation.
 - [x] Add tests for configuration, file permissions, symlink handling, and token expiry.
 - [x] Complete the scoped G2 security review of authentication and CI boundaries; this is not an independent full security audit.
 - [x] Verify hosted CI on the exact PR heads and post-merge `main` commits.
-- [x] Merge the reviewed G2 changes after explicit maintainer approval.
+- [x] Merge the G2-P0/P1 foundation changes to `main` after explicit maintainer approval; G2-P2 integration remains in the open PR stack.
 - [ ] Generate and store the App private key locally; never commit it or paste it into chat.
 - [ ] Install the App only on explicitly selected repositories and verify the effective permissions.
 
 The App has not yet been installed, and no private key has been generated or live authentication smoke test completed. The merged authentication implementation is therefore not yet operational.
-- [ ] Load policy from the PR's actual trusted base commit, not from PR-controlled files or an assumed default branch.
+- [ ] Integrate the G2-P1 loader into an explicit CLI mode that verifies, parses, and evaluates target policy from the PR's exact trusted base commit (G2-P2). The implementation is in the open, unmerged PR stack; it is not part of the default `main` CLI.
 - [ ] Record policy source revision and content hash; fail closed when authoritative policy cannot be verified.
 
-The trusted-base policy loader is not implemented yet. Until it is, built-in review rules must not be described as policy loaded from a verified PR base.
+The G2-P1 trust-config parser and exact-base Git-object loader are implemented in `main` as library components. The `main` CLI does not call them or apply a target-repository policy. The open G2-P2 PR stack connects those components to explicit schema-v2 policy-backed operation, but remains unmerged. Until that integration is merged and operationally smoke-tested, the default CLI must be described as compiled-in-rule only.
 - [ ] Keep any future write/comment capability separate from the read-only inspection identity.
 
 The App integration must not be described as installed or operational until the maintainer completes local key generation and installation. Provenance metadata alone does not prove that a policy source is trusted.
@@ -87,7 +88,7 @@ G3.0, G3.1a–d, and the G3.2 test/API, workflow, and incomplete-listing correct
 
 The 18 synthetic fixtures characterize intended behavior and known limitations; they do not establish production accuracy. Eight live CLI observations provide bounded examples, not independent labels or statistically representative quality evidence; only the initial three establish the anonymous public-repository path. The five additional saved reports do not independently establish their authentication environment. Three local HTTP/collector integration tests verify selected pagination, patch-budget, and later-page failure paths against a localhost mock server, not live GitHub transport, rate-limit recovery, or every API failure mode. The repeated resource benchmark is synthetic, offline, and device-specific. It does not establish full-application memory use, concurrency, long-running behavior, authenticated private-repository operation, or universal 8 GiB compatibility.
 
-Trusted-base policy loading remains unimplemented. App installation/live authentication, finding lifecycle/deduplication, suppressions, caching, broader change-impact analysis, AI assistance, repair, and execution remain separate future work. Do not treat schema-v2 provenance fields as proof of trusted policy or expand G3 into later milestones.
+The G2-P1 parser and exact-base loader are merged as library code; CLI policy-backed evaluation and the G2-P2 permission, explicit object-format, and additional resource-bound work remain in the open, unmerged PR stack. App installation/live authentication and the end-to-end SHA-256 smoke test remain separate operational gates. Finding lifecycle/deduplication, suppressions, caching, broader change-impact analysis, AI assistance, repair, and execution remain separate future work. Do not treat schema-v2 provenance fields alone as proof that a live target policy was applied, or expand G3 into later milestones.
 
 ## G4 — Review productivity and optional AI assistance
 
@@ -178,7 +179,7 @@ These are engineering targets, not current claims:
 
 ## Delivery strategy
 
-Prioritize one useful, testable vertical slice at a time. G2 source hardening is merged and CI-verified; App installation/live authentication and trusted-base policy loading remain explicit follow-up gates. G3 implementation slices are merged; G3.3 bounded evaluation characterization is closed with explicit deferred gaps; complete the separate G3.4 documentation, review, and release gate before starting later milestones. Do not treat built-in rules as trusted-base policy until the loader is implemented and verified. Introduce AI only after deterministic findings are useful and measurable; build the context packer around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
+Prioritize one useful, testable vertical slice at a time. G2-P1 trust-config parsing and exact-base retrieval are merged as library components; G2-P2 CLI integration, target-policy evaluation, explicit object-format discovery, and additional resource bounds remain in the open, unmerged PR stack. App installation/live authentication and the SHA-256 smoke test remain operational gates. G3 implementation slices are merged; G3.3 bounded evaluation characterization is closed with explicit deferred gaps; complete the separate G3.4 documentation, review, and release gate before starting later milestones. Do not describe the default `main` CLI as applying trusted-base policy until the policy-backed integration is merged and verified. Introduce AI only after deterministic findings are useful and measurable; build the context packer around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
 
 At every handoff, record the exact branch and commit, working-tree status, verification results, unresolved risks, and the next smallest safe action.
 
