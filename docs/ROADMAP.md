@@ -55,7 +55,7 @@ The current engine is deliberately bounded and lexical in places. Its clean repo
 - [x] Add tests for configuration, file permissions, symlink handling, and token expiry.
 - [x] Complete the scoped G2 security review of authentication and CI boundaries; this is not an independent full security audit.
 - [x] Verify hosted CI on the exact PR heads and post-merge `main` commits.
-- [x] Merge the reviewed G2 changes after explicit maintainer approval.
+- [x] Merge the G2-P0/P1 foundation changes to `main` after explicit maintainer approval; G2-P2 integration remains in the open PR stack.
 - [ ] Generate and store the App private key locally; never commit it or paste it into chat.
 - [ ] Install the App only on explicitly selected repositories and verify the effective permissions.
 
