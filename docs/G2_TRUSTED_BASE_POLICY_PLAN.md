@@ -1,6 +1,6 @@
 # G2 — Trusted-Base Policy Loading: Design and Implementation Plan
 
-**Status:** G2-P0 design and G2-P1 parsing/exact-base loader are implemented in merged `main` as library components. G2-P2 CLI/report/policy-evaluation integration and follow-on hardening are implemented in the current open PR stack but remain unmerged. GitHub App installation, live authentication, and end-to-end SHA-256 smoke testing remain operational gates. This plan records the approved implementation contract; merge still requires explicit maintainer approval.
+**Status:** The G2-P0 trust-anchor decision is approved and recorded; G2-P1 parsing and exact-base loading are implemented in merged `main` as library components. G2-P2 CLI/report/policy-evaluation integration and follow-on hardening are implemented in the current open PR stack but remain unmerged. GitHub App installation, live authentication, and end-to-end SHA-256 smoke testing remain operational gates. This plan records the approved implementation contract; merge still requires explicit maintainer approval.
 **Baseline:** `main` at `36f49c2d91860ee017aa0f0878e20ebe56e7a0d3` (G2-P1 merge). The current proposed implementation is stacked separately and is not part of `main`.
 **Scope:** Establish a verifiable, fail-closed source for repository policy at the pull request's actual base commit. Preserve Guardian's compiled-in security invariants and read-only behavior.
 
