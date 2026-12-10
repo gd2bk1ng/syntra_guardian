@@ -678,14 +678,9 @@ fn get_json_with_limit_and_version<T: for<'de> Deserialize<'de>>(
     max_response_bytes: u64,
     api_version: &str,
 ) -> Result<T, String> {
-    get_json_with_limit_and_version_and_size(
-        url,
-        auth_token,
-        max_response_bytes,
-        api_version,
-    )
-    .map(|(value, _)| value)
-    .map_err(|error| error.into_message(url, max_response_bytes))
+    get_json_with_limit_and_version_and_size(url, auth_token, max_response_bytes, api_version)
+        .map(|(value, _)| value)
+        .map_err(|error| error.into_message(url, max_response_bytes))
 }
 
 fn get_json_with_limit_and_version_and_size<T: for<'de> Deserialize<'de>>(
@@ -695,9 +690,7 @@ fn get_json_with_limit_and_version_and_size<T: for<'de> Deserialize<'de>>(
     api_version: &str,
 ) -> Result<(T, u64), JsonFetchError> {
     let path = url.strip_prefix("https://api.github.com/").ok_or_else(|| {
-        JsonFetchError::Other(
-            "GitHub API request must use the exact HTTPS API origin".to_owned(),
-        )
+        JsonFetchError::Other("GitHub API request must use the exact HTTPS API origin".to_owned())
     })?;
     if path.is_empty()
         || path.starts_with('/')
@@ -1422,9 +1415,8 @@ mod http_tests {
             ("200 OK", second_body),
         ]);
 
-        let collection = collect_files_with_response_budget(
-            aggregate_limit,
-            |page, remaining_bytes| {
+        let collection =
+            collect_files_with_response_budget(aggregate_limit, |page, remaining_bytes| {
                 let url = format!(
                     "{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}"
                 );
@@ -1450,9 +1442,8 @@ mod http_tests {
                         error.into_message(&url, response_limit),
                     )),
                 }
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
 
         let requests = server.join().unwrap();
         assert_eq!(requests.len(), 2);
