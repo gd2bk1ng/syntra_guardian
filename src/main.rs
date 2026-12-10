@@ -643,9 +643,27 @@ fn get_github_json_with_version_and_limit<T: for<'de> Deserialize<'de>>(
     max_response_bytes: u64,
     api_version: &str,
 ) -> Result<T, String> {
-    let path = url
-        .strip_prefix("https://api.github.com/")
-        .ok_or_else(|| "GitHub API request must use the exact HTTPS API origin".to_owned())?;
+    get_github_json_with_version_and_limit_and_size(
+        url,
+        auth_token,
+        max_response_bytes,
+        api_version,
+    )
+    .map(|(value, _)| value)
+    .map_err(|error| error.into_message(url, max_response_bytes))
+}
+
+fn get_github_json_with_version_and_limit_and_size<T: for<'de> Deserialize<'de>>(
+    url: &str,
+    auth_token: Option<&str>,
+    max_response_bytes: u64,
+    api_version: &str,
+) -> Result<(T, u64), JsonFetchError> {
+    let path = url.strip_prefix("https://api.github.com/").ok_or_else(|| {
+        JsonFetchError::Other(
+            "GitHub API request must use the exact HTTPS API origin".to_owned(),
+        )
+    })?;
     if path.is_empty()
         || path.starts_with('/')
         || path.contains('#')
@@ -654,9 +672,11 @@ fn get_github_json_with_version_and_limit<T: for<'de> Deserialize<'de>>(
         || path.contains('\\')
         || path.bytes().any(|byte| byte.is_ascii_control())
     {
-        return Err("GitHub API request URL is malformed".to_owned());
+        return Err(JsonFetchError::Other(
+            "GitHub API request URL is malformed".to_owned(),
+        ));
     }
-    get_json_with_limit_and_version(url, auth_token, max_response_bytes, api_version)
+    get_json_with_limit_and_version_and_size(url, auth_token, max_response_bytes, api_version)
 }
 
 fn get_json_with_limit<T: for<'de> Deserialize<'de>>(
@@ -689,21 +709,6 @@ fn get_json_with_limit_and_version_and_size<T: for<'de> Deserialize<'de>>(
     max_response_bytes: u64,
     api_version: &str,
 ) -> Result<(T, u64), JsonFetchError> {
-    let path = url.strip_prefix("https://api.github.com/").ok_or_else(|| {
-        JsonFetchError::Other("GitHub API request must use the exact HTTPS API origin".to_owned())
-    })?;
-    if path.is_empty()
-        || path.starts_with('/')
-        || path.contains('#')
-        || path.contains('?')
-        || path.contains('@')
-        || path.contains('\\')
-        || path.bytes().any(|byte| byte.is_ascii_control())
-    {
-        return Err(JsonFetchError::Other(
-            "GitHub API request URL is malformed".to_owned(),
-        ));
-    }
     get_json_with_timeouts_and_size(
         url,
         auth_token,
@@ -817,7 +822,7 @@ fn fetch_file_page_with_budget(
         return Err(FilePageFetchError::ResponseByteLimitReached);
     }
     let response_limit = remaining_bytes.min(MAX_RESPONSE_BYTES);
-    match get_json_with_limit_and_version_and_size::<Vec<FileResponse>>(
+    match get_github_json_with_version_and_limit_and_size::<Vec<FileResponse>>(
         url,
         auth_token,
         response_limit,
