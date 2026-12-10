@@ -11,7 +11,7 @@
 use ring::digest::SHA1_FOR_LEGACY_USE_ONLY;
 use ring::digest::{Context, SHA256, digest};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
 use crate::policy_loader::{GitObjectFormat, VerifiedRepositoryIdentity, load_from_github_base};
@@ -997,15 +997,19 @@ fn build_finding_evidence(
                 } else {
                     Vec::new()
                 };
+                // The input patch is untrusted and may contain thousands of
+                // unique matches. Build an indexed membership set once rather
+                // than linearly scanning the complete match list for each line.
+                // The set is used only for lookup; evidence remains in patch order.
+                let workflow_match_set: HashSet<&str> =
+                    workflow_matches.iter().map(String::as_str).collect();
                 let mut workflow_match_found = false;
                 for line in patch
                     .lines()
                     .filter(|line| line.starts_with('+') && !line.starts_with("+++"))
                 {
                     let matched = if rule_id == "GDN-WORKFLOW-001" {
-                        workflow_matches
-                            .iter()
-                            .any(|candidate| candidate == line.trim())
+                        workflow_match_set.contains(line.trim())
                     } else {
                         line.starts_with("+pub ") || line.starts_with("+    pub ")
                     };
@@ -1446,8 +1450,9 @@ mod tests {
     fn production_schema_v2_evidence_record_limit_is_visible() {
         let patch = format!(
             " permissions:\n{}",
-            (0..=MAX_EVIDENCE_PER_FINDING)
-                .map(|index| format!("+  contents-{index}: write\n"))
+            (0..8_192)
+                .rev()
+                .map(|index| format!("+  contents-{index:04}: write\n"))
                 .collect::<String>()
         );
         let input = snapshot(vec![changed_file(".github/workflows/ci.yml", Some(&patch))]);
@@ -1460,6 +1465,14 @@ mod tests {
             .find(|finding| finding.rule_id == "GDN-WORKFLOW-001")
             .unwrap();
         assert_eq!(finding.evidence.len(), MAX_EVIDENCE_PER_FINDING);
+        assert_eq!(
+            finding.evidence.first().and_then(|item| item.excerpt.as_deref()),
+            Some("+  contents-8191: write")
+        );
+        assert_eq!(
+            finding.evidence.last().and_then(|item| item.excerpt.as_deref()),
+            Some("+  contents-8092: write")
+        );
         assert!(finding.evidence.iter().all(|item| !item.truncated));
         assert!(!report.report_complete);
         assert!(
