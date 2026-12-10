@@ -113,7 +113,7 @@ The current report does **not** contain:
 
 The report sets `schema_version: 1` and uses the literal policy source `Guardian compiled-in deterministic rules`. This accurately describes the rules' origin, but is not evidence that a target repository policy was loaded from a verified base revision.
 
-The report's `input_complete` currently equals patch completeness AND metadata-shape validity. It does not imply semantic completeness, rule correctness, trusted-base policy loading, or security-audit completeness.
+The report's `input_complete` currently equals patch completeness AND metadata-shape validity. It does not imply semantic completeness, rule correctness, that the CLI loaded or evaluated a target policy from a verified base revision, or security-audit completeness.
 
 ## 4. Existing test inventory
 
