@@ -9,7 +9,7 @@ use ring::digest::{Context, SHA1_FOR_LEGACY_USE_ONLY, SHA256, digest};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::policy::{MAX_POLICY_BYTES, TrustedRepository};
+use crate::policy::{MAX_POLICY_BYTES, MAX_POLICY_PATH_COMPONENTS, TrustedRepository};
 
 const MAX_ENCODED_BLOB_OVERHEAD: usize = 4096;
 
@@ -203,6 +203,16 @@ where
         return Err("trusted policy byte limit is outside the compiled-in bound".to_owned());
     }
 
+    // Resolve each configured path component through one Git tree request.
+    // Check the traversal bound before the first network request, even though
+    // TrustConfig already enforces the same invariant at its public boundary.
+    let components: Vec<_> = trusted_repository.policy_path().split('/').collect();
+    if components.len() > MAX_POLICY_PATH_COMPONENTS
+        || components.iter().any(|component| component.is_empty())
+    {
+        return Err("trusted policy path exceeds its component-count bound".to_owned());
+    }
+
     let base_url = format!(
         "https://api.github.com/repos/{}/git",
         repository_identity.full_name()
@@ -213,7 +223,6 @@ where
         return Err("GitHub commit response does not match the requested base revision".to_owned());
     }
 
-    let components: Vec<_> = trusted_repository.policy_path().split('/').collect();
     let mut tree_sha = commit.tree.sha;
     let mut final_blob: Option<(String, u64)> = None;
 
