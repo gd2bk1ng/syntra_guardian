@@ -16,6 +16,7 @@ pub enum InputCollectionStopReason {
     PageLimitReached,
     PatchByteLimitReached,
     FileCountLimitReached,
+    ResponseByteLimitReached,
 }
 
 /// Tracks the combined patch-byte budget while retaining only accepted files.
@@ -630,6 +631,10 @@ mod input_collection_tests {
         assert_eq!(
             serde_json::to_string(&InputCollectionStopReason::PatchByteLimitReached).unwrap(),
             "\"patch_byte_limit_reached\""
+        );
+        assert_eq!(
+            serde_json::to_string(&InputCollectionStopReason::ResponseByteLimitReached).unwrap(),
+            "\"response_byte_limit_reached\""
         );
     }
 

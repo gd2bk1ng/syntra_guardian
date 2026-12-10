@@ -21,6 +21,8 @@ mod github_app;
 
 const MAX_PAGES: u32 = 10;
 const MAX_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
+/// Maximum combined JSON response-body bytes across all changed-file pages.
+const MAX_PR_FILE_RESPONSE_BYTES_TOTAL: u64 = 16 * 1024 * 1024;
 const MAX_POLICY_COMMIT_RESPONSE_BYTES: u64 = 64 * 1024;
 const MAX_POLICY_TREE_RESPONSE_BYTES: u64 = 1024 * 1024;
 const MAX_POLICY_BLOB_RESPONSE_BYTES: u64 = 256 * 1024;
@@ -92,6 +94,38 @@ struct FileCollection {
     files: Vec<ChangedFile>,
     files_complete: bool,
     stop_reason: Option<InputCollectionStopReason>,
+}
+
+#[derive(Debug)]
+struct FilePage {
+    files: Vec<FileResponse>,
+    response_bytes: u64,
+}
+
+#[derive(Debug)]
+enum FilePageFetchError {
+    ResponseByteLimitReached,
+    Request(String),
+}
+
+#[derive(Debug)]
+enum JsonFetchError {
+    ResponseTooLarge,
+    Other(String),
+}
+
+impl JsonFetchError {
+    fn into_message(self, url: &str, max_response_bytes: u64) -> String {
+        match self {
+            Self::ResponseTooLarge if max_response_bytes == MAX_RESPONSE_BYTES => {
+                format!("GitHub response exceeded the 4 MiB limit: {url}")
+            }
+            Self::ResponseTooLarge => {
+                "GitHub response exceeded its resource-specific byte limit".to_owned()
+            }
+            Self::Other(message) => message,
+        }
+    }
 }
 
 fn main() {
@@ -309,10 +343,13 @@ fn run() -> Result<(), String> {
         .map(|repository| repository.full_name.clone())
         .unwrap_or_else(|| repo.to_owned());
 
-    let collection_result = collect_files(|page| {
-        let url = format!("{base_url}/files?per_page=100&page={page}");
-        get_json(&url, auth_token_ref)
-    });
+    let collection_result = collect_files_with_response_budget(
+        MAX_PR_FILE_RESPONSE_BYTES_TOTAL,
+        |page, remaining_bytes| {
+            let url = format!("{base_url}/files?per_page=100&page={page}");
+            fetch_file_page_with_budget(&url, auth_token_ref, remaining_bytes)
+        },
+    );
     let collection = match collection_result {
         Ok(collection) => collection,
         Err(_) if trust_config.is_some() => {
@@ -329,6 +366,12 @@ fn run() -> Result<(), String> {
         Some(InputCollectionStopReason::PatchByteLimitReached)
     ) {
         eprintln!("notice: stopping at the configured 2 MiB combined patch limit");
+    }
+    if matches!(
+        collection.stop_reason.as_ref(),
+        Some(InputCollectionStopReason::ResponseByteLimitReached)
+    ) {
+        eprintln!("notice: stopping at the configured 16 MiB combined PR file response-body limit");
     }
 
     let snapshot = PullRequestSnapshot {
@@ -477,24 +520,70 @@ fn policy_response_limit(url: &str) -> Result<u64, String> {
     }
 }
 
-/// Collect changed files through a bounded page-fetching adapter.
-///
-/// The callback keeps pagination and budget behavior testable without network
-/// access. A fetch error is propagated; no partial collection is returned as
-/// a successful result.
+/// Compatibility wrapper for collector tests that do not model HTTP bytes.
+#[cfg(test)]
 fn collect_files<F>(mut fetch_page: F) -> Result<FileCollection, String>
 where
     F: FnMut(u32) -> Result<Vec<FileResponse>, String>,
 {
+    collect_files_with_response_budget(
+        MAX_PR_FILE_RESPONSE_BYTES_TOTAL,
+        |page, _remaining_bytes| {
+            let files = fetch_page(page).map_err(FilePageFetchError::Request)?;
+            Ok(FilePage {
+                files,
+                response_bytes: 0,
+            })
+        },
+    )
+}
+
+/// Collect changed files through bounded pagination and a cumulative response-body budget.
+///
+/// Ordinary request failures reject the entire collection. Reaching the
+/// aggregate response-body budget preserves only prior complete pages and
+/// marks the snapshot explicitly incomplete.
+fn collect_files_with_response_budget<F>(
+    max_response_bytes_total: u64,
+    mut fetch_page: F,
+) -> Result<FileCollection, String>
+where
+    F: FnMut(u32, u64) -> Result<FilePage, FilePageFetchError>,
+{
+    if max_response_bytes_total == 0 {
+        return Err("aggregate PR file response budget must be nonzero".to_owned());
+    }
+
     let mut files = Vec::new();
     let mut files_complete = false;
     let mut patch_budget = PatchByteBudget::default();
     let mut stop_reason = None;
+    let mut response_bytes_used = 0_u64;
 
     'pages: for page in 1..=MAX_PAGES {
-        let batch = fetch_page(page)?;
-        let count = batch.len();
-        for file in batch {
+        let remaining_bytes = max_response_bytes_total - response_bytes_used;
+        if remaining_bytes == 0 {
+            stop_reason = Some(InputCollectionStopReason::ResponseByteLimitReached);
+            break;
+        }
+        let batch = match fetch_page(page, remaining_bytes) {
+            Ok(batch) => batch,
+            Err(FilePageFetchError::ResponseByteLimitReached) => {
+                stop_reason = Some(InputCollectionStopReason::ResponseByteLimitReached);
+                break;
+            }
+            Err(FilePageFetchError::Request(error)) => return Err(error),
+        };
+        if batch.response_bytes > remaining_bytes {
+            stop_reason = Some(InputCollectionStopReason::ResponseByteLimitReached);
+            break;
+        }
+        response_bytes_used = response_bytes_used
+            .checked_add(batch.response_bytes)
+            .ok_or_else(|| "aggregate PR file response byte accounting overflowed".to_owned())?;
+
+        let count = batch.files.len();
+        for file in batch.files {
             if files.len() >= MAX_FILES {
                 stop_reason = Some(InputCollectionStopReason::FileCountLimitReached);
                 break 'pages;
@@ -589,7 +678,40 @@ fn get_json_with_limit_and_version<T: for<'de> Deserialize<'de>>(
     max_response_bytes: u64,
     api_version: &str,
 ) -> Result<T, String> {
-    get_json_with_timeouts(
+    get_json_with_limit_and_version_and_size(
+        url,
+        auth_token,
+        max_response_bytes,
+        api_version,
+    )
+    .map(|(value, _)| value)
+    .map_err(|error| error.into_message(url, max_response_bytes))
+}
+
+fn get_json_with_limit_and_version_and_size<T: for<'de> Deserialize<'de>>(
+    url: &str,
+    auth_token: Option<&str>,
+    max_response_bytes: u64,
+    api_version: &str,
+) -> Result<(T, u64), JsonFetchError> {
+    let path = url.strip_prefix("https://api.github.com/").ok_or_else(|| {
+        JsonFetchError::Other(
+            "GitHub API request must use the exact HTTPS API origin".to_owned(),
+        )
+    })?;
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.contains('#')
+        || path.contains('?')
+        || path.contains('@')
+        || path.contains('\\')
+        || path.bytes().any(|byte| byte.is_ascii_control())
+    {
+        return Err(JsonFetchError::Other(
+            "GitHub API request URL is malformed".to_owned(),
+        ));
+    }
+    get_json_with_timeouts_and_size(
         url,
         auth_token,
         max_response_bytes,
@@ -599,6 +721,7 @@ fn get_json_with_limit_and_version<T: for<'de> Deserialize<'de>>(
     )
 }
 
+#[cfg(test)]
 fn get_json_with_timeouts<T: for<'de> Deserialize<'de>>(
     url: &str,
     auth_token: Option<&str>,
@@ -607,11 +730,35 @@ fn get_json_with_timeouts<T: for<'de> Deserialize<'de>>(
     connect_timeout: Duration,
     total_timeout: Duration,
 ) -> Result<T, String> {
+    get_json_with_timeouts_and_size(
+        url,
+        auth_token,
+        max_response_bytes,
+        api_version,
+        connect_timeout,
+        total_timeout,
+    )
+    .map(|(value, _)| value)
+    .map_err(|error| error.into_message(url, max_response_bytes))
+}
+
+fn get_json_with_timeouts_and_size<T: for<'de> Deserialize<'de>>(
+    url: &str,
+    auth_token: Option<&str>,
+    max_response_bytes: u64,
+    api_version: &str,
+    connect_timeout: Duration,
+    total_timeout: Duration,
+) -> Result<(T, u64), JsonFetchError> {
     if max_response_bytes == 0 {
-        return Err("GitHub response limit must be nonzero".to_owned());
+        return Err(JsonFetchError::Other(
+            "GitHub response limit must be nonzero".to_owned(),
+        ));
     }
     if connect_timeout.is_zero() || total_timeout.is_zero() {
-        return Err("GitHub request timeouts must be nonzero".to_owned());
+        return Err(JsonFetchError::Other(
+            "GitHub request timeouts must be nonzero".to_owned(),
+        ));
     }
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
@@ -628,30 +775,72 @@ fn get_json_with_timeouts<T: for<'de> Deserialize<'de>>(
         let authorization = Zeroizing::new(format!("Bearer {token}"));
         request = request.set("Authorization", authorization.as_str());
     }
-    let response = request.call().map_err(|error| match error {
-        ureq::Error::Status(code, _) => format!("GitHub API returned HTTP {code} for {url}"),
-        ureq::Error::Transport(error) => format!("GitHub API transport error: {error}"),
+    let response = request.call().map_err(|error| {
+        JsonFetchError::Other(match error {
+            ureq::Error::Status(code, _) => {
+                format!("GitHub API returned HTTP {code} for {url}")
+            }
+            ureq::Error::Transport(error) => {
+                format!("GitHub API transport error: {error}")
+            }
+        })
     })?;
     if !(200..300).contains(&response.status()) {
-        return Err(format!(
+        return Err(JsonFetchError::Other(format!(
             "GitHub API returned HTTP {} for {url}",
             response.status()
-        ));
+        )));
     }
-    let mut body = String::new();
+
+    // A one-byte sentinel distinguishes an exact-limit body from an oversized
+    // one. The sentinel is never parsed or retained in a successful response.
+    let read_limit = max_response_bytes.saturating_add(1);
+    let mut body = Vec::new();
     response
         .into_reader()
-        .take(max_response_bytes + 1)
-        .read_to_string(&mut body)
-        .map_err(|error| format!("could not read GitHub response: {error}"))?;
+        .take(read_limit)
+        .read_to_end(&mut body)
+        .map_err(|error| {
+            JsonFetchError::Other(format!("could not read GitHub response: {error}"))
+        })?;
     if body.len() as u64 > max_response_bytes {
-        if max_response_bytes == MAX_RESPONSE_BYTES {
-            return Err(format!("GitHub response exceeded the 4 MiB limit: {url}"));
-        }
-        return Err("GitHub response exceeded its resource-specific byte limit".to_owned());
+        return Err(JsonFetchError::ResponseTooLarge);
     }
-    serde_json::from_str(&body)
-        .map_err(|error| format!("could not parse GitHub response from {url}: {error}"))
+    let response_bytes = body.len() as u64;
+    let value = serde_json::from_slice(&body).map_err(|error| {
+        JsonFetchError::Other(format!(
+            "could not parse GitHub response from {url}: {error}"
+        ))
+    })?;
+    Ok((value, response_bytes))
+}
+
+fn fetch_file_page_with_budget(
+    url: &str,
+    auth_token: Option<&str>,
+    remaining_bytes: u64,
+) -> Result<FilePage, FilePageFetchError> {
+    if remaining_bytes == 0 {
+        return Err(FilePageFetchError::ResponseByteLimitReached);
+    }
+    let response_limit = remaining_bytes.min(MAX_RESPONSE_BYTES);
+    match get_json_with_limit_and_version_and_size::<Vec<FileResponse>>(
+        url,
+        auth_token,
+        response_limit,
+        DEFAULT_GITHUB_API_VERSION,
+    ) {
+        Ok((files, response_bytes)) => Ok(FilePage {
+            files,
+            response_bytes,
+        }),
+        Err(JsonFetchError::ResponseTooLarge) if remaining_bytes <= MAX_RESPONSE_BYTES => {
+            Err(FilePageFetchError::ResponseByteLimitReached)
+        }
+        Err(error) => Err(FilePageFetchError::Request(
+            error.into_message(url, response_limit),
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -717,6 +906,112 @@ mod collection_tests {
         assert_eq!(
             collection.stop_reason,
             Some(InputCollectionStopReason::PageLimitReached)
+        );
+    }
+
+    #[test]
+    fn aggregate_response_budget_accepts_exact_total_when_final_page_is_short() {
+        let collection = collect_files_with_response_budget(10, |page, remaining| {
+            assert_eq!(page, 1);
+            assert_eq!(remaining, 10);
+            Ok(FilePage {
+                files: files(2),
+                response_bytes: 10,
+            })
+        })
+        .unwrap();
+
+        assert_eq!(collection.files.len(), 2);
+        assert!(collection.files_complete);
+        assert_eq!(collection.stop_reason, None);
+    }
+
+    #[test]
+    fn aggregate_response_budget_stops_before_fetching_a_page_after_exact_full_page() {
+        let mut requested_pages = Vec::new();
+        let collection = collect_files_with_response_budget(10, |page, remaining| {
+            requested_pages.push(page);
+            assert_eq!(remaining, 10);
+            Ok(FilePage {
+                files: files(100),
+                response_bytes: 10,
+            })
+        })
+        .unwrap();
+
+        assert_eq!(requested_pages, vec![1]);
+        assert_eq!(collection.files.len(), 100);
+        assert!(!collection.files_complete);
+        assert_eq!(
+            collection.stop_reason,
+            Some(InputCollectionStopReason::ResponseByteLimitReached)
+        );
+    }
+
+    #[test]
+    fn aggregate_response_budget_rejects_oversized_next_page_and_keeps_prior_page() {
+        let mut requested_pages = Vec::new();
+        let collection = collect_files_with_response_budget(10, |page, remaining| {
+            requested_pages.push(page);
+            if page == 1 {
+                assert_eq!(remaining, 10);
+                Ok(FilePage {
+                    files: files(100),
+                    response_bytes: 6,
+                })
+            } else {
+                assert_eq!(remaining, 4);
+                Err(FilePageFetchError::ResponseByteLimitReached)
+            }
+        })
+        .unwrap();
+
+        assert_eq!(requested_pages, vec![1, 2]);
+        assert_eq!(collection.files.len(), 100);
+        assert!(!collection.files_complete);
+        assert_eq!(
+            collection.stop_reason,
+            Some(InputCollectionStopReason::ResponseByteLimitReached)
+        );
+    }
+
+    #[test]
+    fn aggregate_response_budget_defensively_rejects_overreported_page_bytes() {
+        let collection = collect_files_with_response_budget(10, |page, _remaining| {
+            assert_eq!(page, 1);
+            Ok(FilePage {
+                files: files(2),
+                response_bytes: 11,
+            })
+        })
+        .unwrap();
+
+        assert!(collection.files.is_empty());
+        assert!(!collection.files_complete);
+        assert_eq!(
+            collection.stop_reason,
+            Some(InputCollectionStopReason::ResponseByteLimitReached)
+        );
+    }
+
+    #[test]
+    fn aggregate_response_budget_preserves_request_errors_as_fail_closed_errors() {
+        let result = collect_files_with_response_budget(10, |page, _remaining| {
+            if page == 1 {
+                Ok(FilePage {
+                    files: files(100),
+                    response_bytes: 5,
+                })
+            } else {
+                Err(FilePageFetchError::Request(
+                    "simulated later-page HTTP failure".to_owned(),
+                ))
+            }
+        });
+
+        assert_eq!(
+            result.unwrap_err(),
+            "simulated later-page HTTP failure".to_owned()
         );
     }
 
@@ -1111,6 +1406,68 @@ mod http_tests {
         assert_eq!(collection.files.len(), 102);
         assert!(collection.files_complete);
         assert_eq!(collection.stop_reason, None);
+    }
+
+    #[test]
+    fn http_collection_enforces_aggregate_response_body_budget_across_pages() {
+        let first_page = (0..100)
+            .map(|index| api_file(index, Some("+first-page".to_owned())))
+            .collect();
+        let second_page = vec![api_file(100, Some("+second-page".to_owned()))];
+        let first_body = json_page(first_page);
+        let second_body = json_page(second_page);
+        let aggregate_limit = first_body.len() as u64 + 5;
+        let (origin, server) = mock_response_sequence(vec![
+            ("200 OK", first_body.clone()),
+            ("200 OK", second_body),
+        ]);
+
+        let collection = collect_files_with_response_budget(
+            aggregate_limit,
+            |page, remaining_bytes| {
+                let url = format!(
+                    "{origin}/repos/example/project/pulls/1/files?per_page=100&page={page}"
+                );
+                let response_limit = remaining_bytes.min(MAX_RESPONSE_BYTES);
+                match get_json_with_timeouts_and_size::<Vec<FileResponse>>(
+                    &url,
+                    None,
+                    response_limit,
+                    DEFAULT_GITHUB_API_VERSION,
+                    Duration::from_secs(10),
+                    GITHUB_REQUEST_DEADLINE,
+                ) {
+                    Ok((files, response_bytes)) => Ok(FilePage {
+                        files,
+                        response_bytes,
+                    }),
+                    Err(JsonFetchError::ResponseTooLarge)
+                        if remaining_bytes <= MAX_RESPONSE_BYTES =>
+                    {
+                        Err(FilePageFetchError::ResponseByteLimitReached)
+                    }
+                    Err(error) => Err(FilePageFetchError::Request(
+                        error.into_message(&url, response_limit),
+                    )),
+                }
+            },
+        )
+        .unwrap();
+
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(collection.files.len(), 100);
+        assert!(!collection.files_complete);
+        assert_eq!(
+            collection.stop_reason,
+            Some(InputCollectionStopReason::ResponseByteLimitReached)
+        );
+        assert!(
+            requests[1].starts_with(
+                "GET /repos/example/project/pulls/1/files?per_page=100&page=2 HTTP/1.1"
+            )
+        );
+        assert_eq!(first_body.len() as u64 + 5, aggregate_limit);
     }
 
     #[test]

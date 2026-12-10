@@ -270,6 +270,7 @@ fn canonical_input_hash(snapshot: &PullRequestSnapshot) -> Option<String> {
         Some(InputCollectionStopReason::PageLimitReached) => 1,
         Some(InputCollectionStopReason::PatchByteLimitReached) => 2,
         Some(InputCollectionStopReason::FileCountLimitReached) => 3,
+        Some(InputCollectionStopReason::ResponseByteLimitReached) => 4,
     }]);
 
     let mut files: Vec<&ChangedFile> = snapshot.files.iter().collect();
@@ -1759,6 +1760,25 @@ mod tests {
         assert_ne!(
             InputCoverage::from_snapshot(&original).canonical_hash,
             InputCoverage::from_snapshot(&changed).canonical_hash
+        );
+    }
+
+    #[test]
+    fn canonical_hash_binds_aggregate_response_budget_stop_reason() {
+        let mut page_limited = snapshot(vec![changed_file("src/a.rs", Some("+alpha"))]);
+        page_limited.files_complete = false;
+        page_limited.collection_stop_reason = Some(InputCollectionStopReason::PageLimitReached);
+        let mut response_limited = page_limited.clone();
+        response_limited.collection_stop_reason =
+            Some(InputCollectionStopReason::ResponseByteLimitReached);
+
+        assert_ne!(
+            InputCoverage::from_snapshot(&page_limited).canonical_hash,
+            InputCoverage::from_snapshot(&response_limited).canonical_hash
+        );
+        assert_eq!(
+            InputCoverage::from_snapshot(&response_limited).collection_stop_reason,
+            Some(InputCollectionStopReason::ResponseByteLimitReached)
         );
     }
 
