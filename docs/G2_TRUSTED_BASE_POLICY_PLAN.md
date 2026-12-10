@@ -437,3 +437,14 @@ This is an operator-run gate. It must be completed against a dedicated non-produ
 10. Confirm the command output and captured diagnostics contain no private key, installation token, JWT, or Authorization header. Share only redacted report metadata and sanitized error codes for review.
 
 Do not mark the live App or SHA-256 integration VERIFIED until this complete flow succeeds. If setup fails, retain the stable sanitized error code and non-secret environment facts; never paste credentials into issues, PR comments, chat, or logs.
+### 13.10 Trusted policy-path traversal bound
+
+The configured repository-relative policy path is bounded by both the existing 512-byte maximum and a new maximum of **16 non-empty path components**.
+
+- Trust-config parsing rejects a policy path with more than 16 components. This is specific to the operator-selected policy source path; it does not impose a component-count restriction on the target policy's `review_required_paths`, which are matched against the changed-file list without Git tree traversal.
+- The exact-base loader independently checks the component count before its first Git object request. This preserves the bound at the network boundary even if a future internal caller bypasses the public trust-config parser.
+- Each component requires one non-recursive Git tree request. The component ceiling therefore limits one policy load to at most 16 sequential tree requests, plus the commit and final blob requests.
+- Existing per-resource response-byte limits, redirect rejection, and per-request connect/read timeouts remain in force. This is a bound on the number of tree traversal requests, not an aggregate wall-clock deadline; system DNS resolution remains outside the strict ureq timeout guarantee.
+- A path using exactly 16 components is accepted; a path using 17 is rejected before network access. The conventional `.guardian/policy.toml` path remains unchanged.
+
+The new cap does not imply that a live GitHub request will complete or that GitHub App authentication is operational. Those remain separate operator smoke-test requirements.
