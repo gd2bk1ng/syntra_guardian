@@ -660,9 +660,7 @@ fn get_github_json_with_version_and_limit_and_size<T: for<'de> Deserialize<'de>>
     api_version: &str,
 ) -> Result<(T, u64), JsonFetchError> {
     let path = url.strip_prefix("https://api.github.com/").ok_or_else(|| {
-        JsonFetchError::Other(
-            "GitHub API request must use the exact HTTPS API origin".to_owned(),
-        )
+        JsonFetchError::Other("GitHub API request must use the exact HTTPS API origin".to_owned())
     })?;
     if path.is_empty()
         || path.starts_with('/')
