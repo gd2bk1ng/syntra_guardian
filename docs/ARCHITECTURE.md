@@ -23,7 +23,7 @@ The `guardian review OWNER/REPOSITORY PR_NUMBER` CLI retrieves pull-request meta
 
 The deterministic review path checks metadata shape, diff completeness, workflow changes, dependency manifests/lockfiles, Rust source/test-path signals, and potential public Rust API additions. These checks are conservative heuristics; they are not a semantic analyzer, complete YAML parser, SAST engine, or security audit.
 
-- Public repositories can be inspected anonymously. Optional GitHub App installation authentication or the legacy operator-managed `GITHUB_TOKEN` read-only fallback is supported by code; App installation and live authenticated operation remain unverified.
+- On `main`, public repositories can be inspected anonymously; optional GitHub App installation authentication or the legacy operator-managed `GITHUB_TOKEN` read-only fallback is supported by code. The open G2-P2 policy-backed mode requires the scoped App token and does not use the legacy fallback. App installation and live authenticated operation remain unverified.
 - The schema-v1 report remains the CLI's current JSON output. The production schema-v2 report model is built and tested by the evaluation corpus and resource benchmark; a CLI v2 output migration remains a separate decision.
 - The versioned 18-case synthetic corpus exercises production review and schema-v2 report construction, including expected outcomes, selected evidence, and deterministic serialization.
 - The CLI performs no GitHub comments, reviews, approvals, merges, pushes, or repository-setting changes, and does not execute PR-controlled code.
