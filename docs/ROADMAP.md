@@ -46,7 +46,7 @@ The current engine is deliberately bounded and lexical in places. Its clean repo
 
 ## G2 — Trusted GitHub identity and policy
 
-<badge>G2-P0/P1 IMPLEMENTED IN MAIN — P2 IN OPEN PR STACK — OPERATOR SMOKE TESTS PENDING</badge>
+<badge>G2-P0 APPROVED; G2-P1 LOADER IN MAIN — P2 IN OPEN PR STACK — OPERATOR SMOKE TESTS PENDING</badge>
 
 - [x] Implement GitHub App authentication and repository-scoped installation-token handling (code merged; `main` requests `Pull requests: read` plus baseline `Metadata: read`; App not yet installed or live-tested).
 - [x] Implement strict host trust-config parsing and exact-base Git commit/tree/blob retrieval as library components (G2-P1, merged to `main`; the default CLI does not invoke the loader yet).
