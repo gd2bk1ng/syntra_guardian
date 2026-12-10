@@ -94,9 +94,7 @@ impl TrustConfig {
             }
             validate_repository_path(&entry.policy_path)?;
             if entry.policy_path.split('/').count() > MAX_POLICY_PATH_COMPONENTS {
-                return Err(
-                    "trusted policy path contains too many path components".to_owned(),
-                );
+                return Err("trusted policy path contains too many path components".to_owned());
             }
             if entry.max_policy_bytes == 0 || entry.max_policy_bytes > MAX_POLICY_BYTES {
                 return Err(
@@ -478,8 +476,7 @@ max_policy_bytes = 65536
             .map(|index| format!("dir{index}"))
             .collect::<Vec<_>>()
             .join("/");
-        let accepted_source =
-            TRUST_CONFIG.replace(".guardian/policy.toml", &accepted_path);
+        let accepted_source = TRUST_CONFIG.replace(".guardian/policy.toml", &accepted_path);
         let accepted = TrustConfig::parse(&accepted_source).unwrap();
         assert_eq!(
             accepted
@@ -495,8 +492,7 @@ max_policy_bytes = 65536
             .map(|index| format!("dir{index}"))
             .collect::<Vec<_>>()
             .join("/");
-        let rejected_source =
-            TRUST_CONFIG.replace(".guardian/policy.toml", &rejected_path);
+        let rejected_source = TRUST_CONFIG.replace(".guardian/policy.toml", &rejected_path);
         let error = TrustConfig::parse(&rejected_source).unwrap_err();
         assert!(error.contains("too many path components"));
     }
