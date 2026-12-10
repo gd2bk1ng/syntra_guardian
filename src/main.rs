@@ -80,7 +80,7 @@ struct LoadedTargetPolicy {
     source: VerifiedPolicySource,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct FileResponse {
     filename: String,
     status: String,
