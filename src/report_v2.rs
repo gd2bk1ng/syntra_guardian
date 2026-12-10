@@ -11,7 +11,7 @@
 use ring::digest::SHA1_FOR_LEGACY_USE_ONLY;
 use ring::digest::{Context, SHA256, digest};
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[cfg(test)]
 use crate::policy_loader::{GitObjectFormat, VerifiedRepositoryIdentity, load_from_github_base};
@@ -997,19 +997,18 @@ fn build_finding_evidence(
                 } else {
                     Vec::new()
                 };
-                // The input patch is untrusted and may contain thousands of
-                // unique matches. Build an indexed membership set once rather
-                // than linearly scanning the complete match list for each line.
-                // The set is used only for lookup; evidence remains in patch order.
-                let workflow_match_set: HashSet<&str> =
-                    workflow_matches.iter().map(String::as_str).collect();
+                // The shared scanner sorts and deduplicates these matches.
+                // Binary search gives deterministic logarithmic lookup without
+                // allocating another index; evidence remains in patch order.
                 let mut workflow_match_found = false;
                 for line in patch
                     .lines()
                     .filter(|line| line.starts_with('+') && !line.starts_with("+++"))
                 {
                     let matched = if rule_id == "GDN-WORKFLOW-001" {
-                        workflow_match_set.contains(line.trim())
+                        workflow_matches
+                            .binary_search_by(|candidate| candidate.as_str().cmp(line.trim()))
+                            .is_ok()
                     } else {
                         line.starts_with("+pub ") || line.starts_with("+    pub ")
                     };
