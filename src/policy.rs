@@ -17,6 +17,11 @@ pub const MAX_TRUSTED_REPOSITORIES: usize = 256;
 pub const MAX_ALLOWED_BASE_REFS: usize = 64;
 pub const MAX_REVIEW_REQUIRED_PATHS: usize = 256;
 pub const MAX_POLICY_PATH_BYTES: usize = 512;
+/// Maximum number of path components in an operator-selected target-policy path.
+///
+/// The exact-base loader resolves each component with a separate Git tree
+/// request. This cap bounds the number of sequential traversal requests.
+pub const MAX_POLICY_PATH_COMPONENTS: usize = 16;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,6 +93,9 @@ impl TrustConfig {
                 }
             }
             validate_repository_path(&entry.policy_path)?;
+            if entry.policy_path.split('/').count() > MAX_POLICY_PATH_COMPONENTS {
+                return Err("trusted policy path contains too many path components".to_owned());
+            }
             if entry.max_policy_bytes == 0 || entry.max_policy_bytes > MAX_POLICY_BYTES {
                 return Err(
                     "trusted repository policy byte limit is outside the allowed range".to_owned(),
@@ -460,6 +468,33 @@ max_policy_bytes = 65536
             let source = TRUST_CONFIG.replace(".guardian/policy.toml", invalid_path);
             assert!(TrustConfig::parse(&source).is_err(), "{invalid_path}");
         }
+    }
+
+    #[test]
+    fn trust_config_bounds_policy_path_component_count() {
+        let accepted_path = (0..MAX_POLICY_PATH_COMPONENTS)
+            .map(|index| format!("dir{index}"))
+            .collect::<Vec<_>>()
+            .join("/");
+        let accepted_source = TRUST_CONFIG.replace(".guardian/policy.toml", &accepted_path);
+        let accepted = TrustConfig::parse(&accepted_source).unwrap();
+        assert_eq!(
+            accepted
+                .trusted_repository(123456789, "refs/heads/main")
+                .unwrap()
+                .policy_path()
+                .split('/')
+                .count(),
+            MAX_POLICY_PATH_COMPONENTS
+        );
+
+        let rejected_path = (0..=MAX_POLICY_PATH_COMPONENTS)
+            .map(|index| format!("dir{index}"))
+            .collect::<Vec<_>>()
+            .join("/");
+        let rejected_source = TRUST_CONFIG.replace(".guardian/policy.toml", &rejected_path);
+        let error = TrustConfig::parse(&rejected_source).unwrap_err();
+        assert!(error.contains("too many path components"));
     }
 
     #[test]
