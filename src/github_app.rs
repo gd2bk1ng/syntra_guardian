@@ -407,8 +407,7 @@ fn request_installation_token(
                     .into_reader()
                     .take(MAX_RESPONSE_BYTES + 1)
                     .read_to_end(&mut error_body);
-                let detail = if read_result.is_ok()
-                    && error_body.len() as u64 <= MAX_RESPONSE_BYTES
+                let detail = if read_result.is_ok() && error_body.len() as u64 <= MAX_RESPONSE_BYTES
                 {
                     installation_token_error_detail(code, &error_body)
                 } else {
@@ -743,11 +742,17 @@ mod tests {
             "github_validation_failed"
         );
         assert_eq!(
-            super::installation_token_error_detail(401, br#"{"message":"private data is ignored"}"#),
+            super::installation_token_error_detail(
+                401,
+                br#"{"message":"private data is ignored"}"#
+            ),
             "github_authentication_rejected"
         );
         assert_eq!(
-            super::installation_token_error_detail(403, br#"{"message":"private data is ignored"}"#),
+            super::installation_token_error_detail(
+                403,
+                br#"{"message":"private data is ignored"}"#
+            ),
             "github_access_denied"
         );
     }
