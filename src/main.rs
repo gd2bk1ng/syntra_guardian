@@ -251,10 +251,16 @@ fn trusted_auth_failure_message(error: &str) -> String {
             | "GitHub returned an expired installation token" => {
                 "installation_token_expiry_invalid"
             }
-            "GitHub installation token contains permissions outside the required read-only allowlist"
-            | "GitHub installation token is missing metadata: read"
-            | "GitHub installation token is missing contents: read"
-            | "GitHub installation token is missing pull_requests: read" => {
+            "GitHub installation token contains permissions outside the required read-only allowlist" => {
+                "installation_token_permissions_rejected"
+            }
+            _ if error
+                .strip_prefix("GitHub installation token is missing ")
+                .and_then(|value| value.strip_suffix(": read"))
+                .is_some_and(|permission| {
+                    matches!(permission, "metadata" | "contents" | "pull_requests")
+                }) =>
+            {
                 "installation_token_permissions_rejected"
             }
             "GitHub App authentication is unsupported on this platform until secure handle-relative key loading is available" => {
@@ -1650,6 +1656,12 @@ mod cli_tests {
         assert_eq!(
             trusted_auth_failure_message(
                 "GitHub installation token contains permissions outside the required read-only allowlist"
+            ),
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [installation_token_permissions_rejected]"
+        );
+        assert_eq!(
+            trusted_auth_failure_message(
+                "GitHub installation token is missing contents: read"
             ),
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [installation_token_permissions_rejected]"
         );
