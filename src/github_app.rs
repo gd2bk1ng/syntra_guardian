@@ -343,6 +343,7 @@ struct GitHubValidationErrors {
 #[derive(Deserialize)]
 struct GitHubValidationError {
     field: Option<String>,
+    code: Option<String>,
 }
 
 /// Convert GitHub's structured error response into a fixed, non-sensitive
@@ -360,6 +361,15 @@ fn installation_token_error_detail(status: u16, body: &[u8]) -> &'static str {
                     Some("repository_ids") => return "github_validation_field_repository_ids",
                     Some("permissions") => return "github_validation_field_permissions",
                     Some("installation_id") => return "github_validation_field_installation_id",
+                    _ => {}
+                }
+                match error.code.as_deref() {
+                    Some("missing") => return "github_validation_code_missing",
+                    Some("missing_field") => return "github_validation_code_missing_field",
+                    Some("invalid") => return "github_validation_code_invalid",
+                    Some("already_exists") => return "github_validation_code_already_exists",
+                    Some("unprocessable") => return "github_validation_code_unprocessable",
+                    Some("custom") => return "github_validation_code_custom",
                     _ => {}
                 }
             }
@@ -726,6 +736,44 @@ mod tests {
             super::installation_token_error_detail(422, body),
             "github_validation_field_permissions"
         );
+    }
+
+    #[test]
+    fn installation_token_error_details_classify_code_when_field_is_absent() {
+        let body = br#"{
+            "message": "Validation Failed",
+            "errors": [{
+                "resource": "Installation",
+                "code": "custom",
+                "message": "private repository details must not be exposed"
+            }]
+        }"#;
+        assert_eq!(
+            super::installation_token_error_detail(422, body),
+            "github_validation_code_custom"
+        );
+    }
+
+    #[test]
+    fn installation_token_error_details_classify_standard_validation_codes() {
+        for (code, expected) in [
+            ("missing", "github_validation_code_missing"),
+            ("missing_field", "github_validation_code_missing_field"),
+            ("invalid", "github_validation_code_invalid"),
+            ("already_exists", "github_validation_code_already_exists"),
+            ("unprocessable", "github_validation_code_unprocessable"),
+        ] {
+            let body = serde_json::json!({
+                "errors": [{"code": code}]
+            });
+            assert_eq!(
+                super::installation_token_error_detail(
+                    422,
+                    &serde_json::to_vec(&body).unwrap()
+                ),
+                expected
+            );
+        }
     }
 
     #[test]
