@@ -56,8 +56,8 @@ The current engine is deliberately bounded and lexical in places. Its clean repo
 - [x] Complete the scoped G2 security review of authentication and CI boundaries; this is not an independent full security audit.
 - [x] Verify hosted CI on the exact PR heads and post-merge `main` commits.
 - [x] Merge the G2-P0/P1 foundation changes to `main` after explicit maintainer approval; G2-P2 integration remains in the open PR stack.
-- [ ] Generate and store the App private key locally; never commit it or paste it into chat.
-- [ ] Install the App only on explicitly selected repositories and verify the effective permissions.
+- [x] Generate and store the App private key locally; never commit it or paste it into chat.
+- [x] Install the App with the maintainer-selected repository set; the trusted-mode smoke-test preflight confirmed the target repository installation and required read-only permissions.
 
 The Guardian App is installed and its private key is configured locally. On 2026-12-12, one controlled trusted-mode review succeeded against the dedicated private SHA-256 smoke repository on PR #57's exact Guardian head. This verifies the tested path only. The policy-backed CLI integration remains unmerged, and broader operational coverage, repeatability, and failure/recovery behavior remain outstanding.
 - [ ] Integrate the G2-P1 loader into an explicit CLI mode that verifies, parses, and evaluates target policy from the PR's exact trusted base commit (G2-P2). The implementation is in the open, unmerged PR stack; it is not part of the default `main` CLI.
