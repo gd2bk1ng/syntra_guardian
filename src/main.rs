@@ -809,6 +809,57 @@ fn get_github_json_with_version_and_limit<T: for<'de> Deserialize<'de>>(
     .map_err(|error| error.into_message(url, max_response_bytes))
 }
 
+/// Validate an API-relative path and query without permitting caller-controlled routing.
+fn validate_github_api_path_and_query(path_and_query: &str) -> Result<(), &'static str> {
+    let (path, query) = path_and_query
+        .split_once('?')
+        .map_or((path_and_query, None), |(path, query)| (path, Some(query)));
+
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.contains('#')
+        || path.contains('@')
+        || path.contains('\\')
+        || path.bytes().any(|byte| byte.is_ascii_control())
+    {
+        return Err("GitHub API request URL is malformed");
+    }
+
+    if let Some(query) = query {
+        let segments: Vec<&str> = path.split('/').collect();
+        let is_valid_repository_component = |component: &str| {
+            !component.is_empty()
+                && component != "."
+                && component != ".."
+                && component
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        };
+
+        let is_exact_pr_files_route = segments.len() == 6
+            && segments[0] == "repos"
+            && is_valid_repository_component(segments[1])
+            && is_valid_repository_component(segments[2])
+            && segments[3] == "pulls"
+            && segments[4]
+                .parse::<u64>()
+                .is_ok_and(|number| number > 0 && number.to_string() == segments[4])
+            && segments[5] == "files";
+        let is_bounded_pagination_query = query
+            .strip_prefix("per_page=100&page=")
+            .and_then(|page| page.parse::<u32>().ok().map(|number| (page, number)))
+            .is_some_and(|(page, number)| {
+                (1..=MAX_PAGES).contains(&number) && number.to_string() == page
+            });
+
+        if !is_exact_pr_files_route || !is_bounded_pagination_query {
+            return Err("GitHub API request URL is malformed");
+        }
+    }
+
+    Ok(())
+}
+
 fn get_github_json_with_version_and_limit_and_size<T: for<'de> Deserialize<'de>>(
     url: &str,
     auth_token: Option<&str>,
@@ -818,18 +869,8 @@ fn get_github_json_with_version_and_limit_and_size<T: for<'de> Deserialize<'de>>
     let path = url.strip_prefix("https://api.github.com/").ok_or_else(|| {
         JsonFetchError::Other("GitHub API request must use the exact HTTPS API origin".to_owned())
     })?;
-    if path.is_empty()
-        || path.starts_with('/')
-        || path.contains('#')
-        || path.contains('?')
-        || path.contains('@')
-        || path.contains('\\')
-        || path.bytes().any(|byte| byte.is_ascii_control())
-    {
-        return Err(JsonFetchError::Other(
-            "GitHub API request URL is malformed".to_owned(),
-        ));
-    }
+    validate_github_api_path_and_query(path)
+        .map_err(|message| JsonFetchError::Other(message.to_owned()))?;
     get_json_with_limit_and_version_and_size(url, auth_token, max_response_bytes, api_version)
 }
 
@@ -1990,6 +2031,37 @@ mod cli_tests {
             MAX_POLICY_BLOB_RESPONSE_BYTES
         );
         assert!(policy_response_limit("https://api.github.com/repos/a/b/pulls/1").is_err());
+    }
+
+    #[test]
+    fn github_api_url_validation_allows_only_bounded_pr_file_pagination_queries() {
+        for valid in [
+            "repos/example/project/pulls/1/files?per_page=100&page=1",
+            "repos/example/project/pulls/42/files?per_page=100&page=10",
+            "repos/example/project/git/commits/abc123",
+        ] {
+            assert_eq!(validate_github_api_path_and_query(valid), Ok(()), "{valid}");
+        }
+
+        for invalid in [
+            "repos/example/project/pulls/1/files?per_page=99&page=1",
+            "repos/example/project/pulls/1/files?per_page=100&page=0",
+            "repos/example/project/pulls/1/files?per_page=100&page=11",
+            "repos/example/project/pulls/1/files?per_page=100&page=01",
+            "repos/example/project/pulls/1/files?page=1&per_page=100",
+            "repos/example/project/pulls/1/files?per_page=100&page=1&page=2",
+            "repos/example/project/pulls/1?per_page=100&page=1",
+            "repos/example/project/issues/1/files?per_page=100&page=1",
+            "repos/../project/pulls/1/files?per_page=100&page=1",
+            "repos/example/project/pulls/0/files?per_page=100&page=1",
+            "repos/example/project/pulls/01/files?per_page=100&page=1",
+            "repos/example/project/pulls/1/files?redirect=1",
+        ] {
+            assert!(
+                validate_github_api_path_and_query(invalid).is_err(),
+                "unexpectedly accepted {invalid}"
+            );
+        }
     }
 
     #[test]
