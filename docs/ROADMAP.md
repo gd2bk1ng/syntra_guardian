@@ -46,9 +46,9 @@ The current engine is deliberately bounded and lexical in places. Its clean repo
 
 ## G2 — Trusted GitHub identity and policy
 
-<badge>G2-P0 APPROVED; G2-P1 LOADER IN MAIN — P2 IN OPEN PR STACK — OPERATOR SMOKE TESTS PENDING</badge>
+<badge>G2-P0 APPROVED; G2-P1 IN MAIN — P2 IN OPEN PR STACK — ONE LIVE SHA-256 SMOKE PASS; BROADER GATES PENDING</badge>
 
-- [x] Implement GitHub App authentication and repository-scoped installation-token handling (code merged; `main` requests `Pull requests: read` plus baseline `Metadata: read`; App not yet installed or live-tested).
+- [x] Implement GitHub App authentication and repository-scoped installation-token handling (code merged; `main` requests `Pull requests: read` plus baseline `Metadata: read`). The installed App's expanded `Contents: read` and `Pull requests: read` path was exercised successfully once by the unmerged G2-P2 stack against the dedicated private SHA-256 smoke repository; this does not change the permissions or behavior of `main`.
 - [x] Implement strict host trust-config parsing and exact-base Git commit/tree/blob retrieval as library components (G2-P1, merged to `main`; the default CLI does not invoke the loader yet).
 - [x] Keep the App integration read-only. On `main`, it requests Metadata and Pull requests read access; the open G2-P2 PR stack adds Contents read for exact Git-object retrieval and still rejects write/unknown permissions.
 - [x] Harden private-key file handling, credential-buffer lifetimes, and installation-token expiry validation.
@@ -56,10 +56,10 @@ The current engine is deliberately bounded and lexical in places. Its clean repo
 - [x] Complete the scoped G2 security review of authentication and CI boundaries; this is not an independent full security audit.
 - [x] Verify hosted CI on the exact PR heads and post-merge `main` commits.
 - [x] Merge the G2-P0/P1 foundation changes to `main` after explicit maintainer approval; G2-P2 integration remains in the open PR stack.
-- [ ] Generate and store the App private key locally; never commit it or paste it into chat.
-- [ ] Install the App only on explicitly selected repositories and verify the effective permissions.
+- [x] Generate and store the App private key locally; never commit it or paste it into chat.
+- [x] Install the App with the maintainer-selected repository set; the trusted-mode smoke-test preflight confirmed the target repository installation and required read-only permissions.
 
-The App has not yet been installed, and no private key has been generated or live authentication smoke test completed. The merged authentication implementation is therefore not yet operational.
+The Guardian App is installed and its private key is configured locally. On 2026-12-12, one controlled trusted-mode review succeeded against the dedicated private SHA-256 smoke repository on PR #57's exact Guardian head. This verifies the tested path only. The policy-backed CLI integration remains unmerged, and broader operational coverage, repeatability, and failure/recovery behavior remain outstanding.
 - [ ] Integrate the G2-P1 loader into an explicit CLI mode that verifies, parses, and evaluates target policy from the PR's exact trusted base commit (G2-P2). The implementation is in the open, unmerged PR stack; it is not part of the default `main` CLI.
 - [ ] Record policy source revision and content hash; fail closed when authoritative policy cannot be verified.
 
@@ -88,7 +88,7 @@ G3.0, G3.1a–d, and the G3.2 test/API, workflow, and incomplete-listing correct
 
 The 18 synthetic fixtures characterize intended behavior and known limitations; they do not establish production accuracy. Eight live CLI observations provide bounded examples, not independent labels or statistically representative quality evidence; only the initial three establish the anonymous public-repository path. The five additional saved reports do not independently establish their authentication environment. Three local HTTP/collector integration tests verify selected pagination, patch-budget, and later-page failure paths against a localhost mock server, not live GitHub transport, rate-limit recovery, or every API failure mode. The repeated resource benchmark is synthetic, offline, and device-specific. It does not establish full-application memory use, concurrency, long-running behavior, authenticated private-repository operation, or universal 8 GiB compatibility.
 
-The G2-P1 parser and exact-base loader are merged as library code; CLI policy-backed evaluation and the G2-P2 permission, explicit object-format, and additional resource-bound work remain in the open, unmerged PR stack. App installation/live authentication and the end-to-end SHA-256 smoke test remain separate operational gates. Finding lifecycle/deduplication, suppressions, caching, broader change-impact analysis, AI assistance, repair, and execution remain separate future work. Do not treat schema-v2 provenance fields alone as proof that a live target policy was applied, or expand G3 into later milestones.
+The G2-P1 parser and exact-base loader are merged as library code; CLI policy-backed evaluation and the G2-P2 permission, explicit object-format, and additional resource-bound work remain in the open, unmerged PR stack. One controlled App-authenticated SHA-256 end-to-end smoke test passed on PR #57's exact head against the dedicated private test repository. This verifies that single path, not the unmerged stack on `main` or broader operational reliability. Finding lifecycle/deduplication, suppressions, caching, broader change-impact analysis, AI assistance, repair, and execution remain separate future work. Do not treat schema-v2 provenance fields alone as proof that a live target policy was applied, or expand G3 into later milestones.
 
 ## G4 — Review productivity and optional AI assistance
 
@@ -179,7 +179,7 @@ These are engineering targets, not current claims:
 
 ## Delivery strategy
 
-Prioritize one useful, testable vertical slice at a time. G2-P1 trust-config parsing and exact-base retrieval are merged as library components; G2-P2 CLI integration, target-policy evaluation, explicit object-format discovery, and additional resource bounds remain in the open, unmerged PR stack. App installation/live authentication and the SHA-256 smoke test remain operational gates. G3 implementation slices are merged; G3.3 bounded evaluation characterization is closed with explicit deferred gaps; complete the separate G3.4 documentation, review, and release gate before starting later milestones. Do not describe the default `main` CLI as applying trusted-base policy until the policy-backed integration is merged and verified. Introduce AI only after deterministic findings are useful and measurable; build the context packer around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
+Prioritize one useful, testable vertical slice at a time. G2-P1 trust-config parsing and exact-base retrieval are merged as library components; G2-P2 CLI integration, target-policy evaluation, explicit object-format discovery, and additional resource bounds remain in the open, unmerged PR stack. One controlled App-authenticated SHA-256 smoke test passed on PR #57's exact head; broader operational testing and the unmerged status of G2-P2 remain explicit. G3 implementation slices are merged; G3.3 bounded evaluation characterization is closed with explicit deferred gaps; complete the separate G3.4 documentation, review, and release gate before starting later milestones. Do not describe the default `main` CLI as applying trusted-base policy until the policy-backed integration is merged and verified. Introduce AI only after deterministic findings are useful and measurable; build the context packer around trusted, bounded evidence. Add repair and execution capabilities behind separate controls. Persistent cross-repository collaboration comes after safe single-agent behavior is proven.
 
 At every handoff, record the exact branch and commit, working-tree status, verification results, unresolved risks, and the next smallest safe action.
 
@@ -188,6 +188,10 @@ At every handoff, record the exact branch and commit, working-tree status, verif
 
 **G3.3 is CLOSED as a bounded evaluation-characterization milestone.** The maintainer accepted the documented evidence and explicitly deferred the remaining gaps rather than treating them as passed. The evidence supports only the synthetic corpus, eight recorded public-PR observations with stated authentication limitations, deterministic collector and localhost HTTP integration tests, and repeated synthetic resource profiles on one Linux Mint 22.3 device.
 
-Deferred and unverified: independently labeled real-world quality data and production metrics; semantic Rust/API analysis; live GitHub pagination and page-fetch-failure behavior; connection/timeouts and rate-limit recovery; concurrent/long-running/full-application operation; private-repository/App-authenticated operation; and Debian 13/other platform validation. Do not claim these are implemented, tested, or solved. Do not claim production precision/recall, security effectiveness, or universal 8 GiB compatibility.
+Deferred and unverified: independently labeled real-world quality data and production metrics; semantic Rust/API analysis; live GitHub pagination and page-fetch-failure behavior; connection/timeouts and rate-limit recovery; concurrent/long-running/full-application operation; broader private-repository/App-authenticated operation beyond the single controlled SHA-256 smoke run; and Debian 13/other platform validation. Do not claim these are implemented, tested, or solved. Do not claim production precision/recall, security effectiveness, or universal 8 GiB compatibility.
 
 This closes only the bounded G3.3 characterization gate. It does not close G3.4. G3.4 documentation consistency, review, and release readiness remain in progress. Future work on deferred gaps requires separate scope and approval.
+
+### G2 operational evidence update — 2026-12-12
+
+One controlled trusted-mode end-to-end smoke test passed on Guardian PR #57's exact head against the dedicated private SHA-256 test repository. The report verified the SHA-256 object format, exact base-policy provenance, complete changed-file input, and the expected human-review finding. See `docs/G2_TRUSTED_BASE_POLICY_PLAN.md` section 13.12 for the exact fixture identities and bounded claims. This separate operational result is not part of the historical G3 evaluation dataset and does not establish production review quality or broad operational reliability.
