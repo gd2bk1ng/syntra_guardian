@@ -231,6 +231,12 @@ fn trusted_auth_failure_message(error: &str) -> String {
                     | "github_validation_field_repository_ids"
                     | "github_validation_field_permissions"
                     | "github_validation_field_installation_id"
+                    | "github_validation_code_missing"
+                    | "github_validation_code_missing_field"
+                    | "github_validation_code_invalid"
+                    | "github_validation_code_already_exists"
+                    | "github_validation_code_unprocessable"
+                    | "github_validation_code_custom"
                     | "github_validation_failed"
                     | "github_error_details_unavailable"
                     | "github_authentication_rejected"
@@ -1679,6 +1685,12 @@ mod cli_tests {
                 "GitHub rejected the App installation-token request (HTTP 422) [github_validation_field_permissions]"
             ),
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [github_http_status=422;github_validation_field_permissions]"
+        );
+        assert_eq!(
+            trusted_auth_failure_message(
+                "GitHub rejected the App installation-token request (HTTP 422) [github_validation_code_custom]"
+            ),
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [github_http_status=422;github_validation_code_custom]"
         );
         assert_eq!(
             trusted_auth_failure_message("GitHub App private key is not a valid RSA PEM key"),
