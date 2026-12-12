@@ -284,7 +284,7 @@ fn validate_token_permissions(
         }
     }
 
-    for required in ["metadata", "contents", "pull_requests"] {
+    for required in ["contents", "pull_requests"] {
         if permissions.get(required).map(String::as_str) != Some("read") {
             return Err(format!(
                 "GitHub installation token is missing {required}: read"
@@ -1034,13 +1034,22 @@ mod tests {
     }
 
     #[test]
-    fn token_permissions_require_metadata_read() {
+    fn token_permissions_accept_omitted_implicit_metadata_read() {
         let permissions = std::collections::BTreeMap::from([
             ("contents".to_owned(), "read".to_owned()),
             ("pull_requests".to_owned(), "read".to_owned()),
         ]);
-        let error = validate_token_permissions(&permissions).unwrap_err();
-        assert!(error.contains("metadata: read"));
+        assert!(validate_token_permissions(&permissions).is_ok());
+    }
+
+    #[test]
+    fn token_permissions_reject_metadata_write() {
+        let permissions = std::collections::BTreeMap::from([
+            ("metadata".to_owned(), "write".to_owned()),
+            ("contents".to_owned(), "read".to_owned()),
+            ("pull_requests".to_owned(), "read".to_owned()),
+        ]);
+        assert!(validate_token_permissions(&permissions).is_err());
     }
 
     #[test]
