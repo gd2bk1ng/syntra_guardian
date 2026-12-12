@@ -767,10 +767,7 @@ mod tests {
                 "errors": [{"code": code}]
             });
             assert_eq!(
-                super::installation_token_error_detail(
-                    422,
-                    &serde_json::to_vec(&body).unwrap()
-                ),
+                super::installation_token_error_detail(422, &serde_json::to_vec(&body).unwrap()),
                 expected
             );
         }
