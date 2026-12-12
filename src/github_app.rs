@@ -284,7 +284,7 @@ fn validate_token_permissions(
         }
     }
 
-    for required in ["metadata", "contents", "pull_requests"] {
+    for required in ["contents", "pull_requests"] {
         if permissions.get(required).map(String::as_str) != Some("read") {
             return Err(format!(
                 "GitHub installation token is missing {required}: read"
@@ -335,6 +335,144 @@ fn installation_token_request_body(repository_full_name: &str) -> Result<String,
     .to_string())
 }
 
+#[derive(Deserialize)]
+struct GitHubValidationErrors {
+    errors: Option<Vec<GitHubValidationError>>,
+}
+
+#[derive(Deserialize)]
+struct GitHubValidationError {
+    field: Option<String>,
+    code: Option<String>,
+}
+
+/// Convert GitHub's structured error response into a fixed, non-sensitive
+/// diagnostic. Unknown response fields, including message text, are ignored.
+fn installation_token_error_detail(status: u16, body: &[u8]) -> &'static str {
+    if status == 422 {
+        let Ok(value) = serde_json::from_slice::<GitHubValidationErrors>(body) else {
+            return "github_error_details_unavailable";
+        };
+        let Some(errors) = value.errors else {
+            return "github_validation_details_missing";
+        };
+        if errors.is_empty() {
+            return "github_validation_details_missing";
+        }
+
+        for error in errors {
+            match error.field.as_deref() {
+                Some("repositories") => return "github_validation_field_repositories",
+                Some("repository_ids") => return "github_validation_field_repository_ids",
+                Some("permissions") => return "github_validation_field_permissions",
+                Some("installation_id") => return "github_validation_field_installation_id",
+                _ => {}
+            }
+            match error.code.as_deref() {
+                Some("missing") => return "github_validation_code_missing",
+                Some("missing_field") => return "github_validation_code_missing_field",
+                Some("invalid") => return "github_validation_code_invalid",
+                Some("already_exists") => return "github_validation_code_already_exists",
+                Some("unprocessable") => return "github_validation_code_unprocessable",
+                Some("custom") => return "github_validation_code_custom",
+                _ => {}
+            }
+        }
+        return "github_validation_error_unclassified";
+    }
+
+    match status {
+        401 => "github_authentication_rejected",
+        403 => "github_access_denied",
+        404 => "github_resource_not_found",
+        _ => "github_error_unclassified",
+    }
+}
+
+#[derive(Deserialize)]
+struct RepositoryInstallationResponse {
+    id: u64,
+    #[serde(default)]
+    permissions: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    suspended_at: Option<String>,
+}
+
+fn validate_repository_installation_response(
+    response_body: &[u8],
+    expected_installation_id: u64,
+) -> Result<(), String> {
+    let installation: RepositoryInstallationResponse = serde_json::from_slice(response_body)
+        .map_err(|_| "GitHub returned an invalid repository-installation response".to_owned())?;
+
+    if installation.id != expected_installation_id {
+        return Err(
+            "configured GitHub App installation ID does not match the repository installation"
+                .to_owned(),
+        );
+    }
+    if installation.suspended_at.is_some() {
+        return Err("GitHub App installation is suspended".to_owned());
+    }
+    for required in ["contents", "pull_requests"] {
+        if installation.permissions.get(required).map(String::as_str) != Some("read") {
+            return Err(format!(
+                "GitHub App installation does not grant {required}: read"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Verify the configured installation is the one installed on the requested
+/// repository before creating an installation token. This is a read-only JWT
+/// endpoint and prevents repeated token-creation attempts with mismatched
+/// installation or repository configuration.
+fn verify_repository_installation(
+    agent: &ureq::Agent,
+    config: &AppConfig,
+    repository: &str,
+    authorization: &str,
+) -> Result<(), String> {
+    let url = format!("https://api.github.com/repos/{repository}/installation");
+    let response = agent
+        .get(&url)
+        .set("User-Agent", USER_AGENT)
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", API_VERSION)
+        .set("Authorization", authorization)
+        .call()
+        .map_err(|error| match error {
+            ureq::Error::Status(401, _) => {
+                "GitHub App JWT was rejected during repository installation lookup".to_owned()
+            }
+            ureq::Error::Status(403, _) => {
+                "GitHub denied repository installation lookup".to_owned()
+            }
+            ureq::Error::Status(404, _) => {
+                "GitHub App is not installed on the requested repository".to_owned()
+            }
+            ureq::Error::Status(_, _) => {
+                "GitHub repository installation lookup was rejected".to_owned()
+            }
+            ureq::Error::Transport(_) => {
+                "GitHub repository installation lookup failed at the transport layer".to_owned()
+            }
+        })?;
+
+    let mut response_body = Zeroizing::new(Vec::new());
+    response
+        .into_reader()
+        .take(MAX_RESPONSE_BYTES + 1)
+        .read_to_end(&mut response_body)
+        .map_err(|_| "could not read GitHub repository-installation response".to_owned())?;
+    if response_body.len() as u64 > MAX_RESPONSE_BYTES {
+        return Err("GitHub repository-installation response exceeded its size limit".to_owned());
+    }
+
+    validate_repository_installation_response(&response_body, config.installation_id)
+}
+
 fn request_installation_token(
     config: &AppConfig,
     repository: &str,
@@ -352,6 +490,7 @@ fn request_installation_token(
         .timeout(std::time::Duration::from_secs(30))
         .build();
     let authorization = Zeroizing::new(format!("Bearer {jwt}"));
+    verify_repository_installation(&agent, config, repository, authorization.as_str())?;
     let response = agent
         .post(&url)
         .set("User-Agent", USER_AGENT)
@@ -361,8 +500,21 @@ fn request_installation_token(
         .set("Authorization", authorization.as_str())
         .send_string(&body)
         .map_err(|error| match error {
-            ureq::Error::Status(code, _) => {
-                format!("GitHub rejected the App installation-token request (HTTP {code})")
+            ureq::Error::Status(code, response) => {
+                let mut error_body = Zeroizing::new(Vec::new());
+                let read_result = response
+                    .into_reader()
+                    .take(MAX_RESPONSE_BYTES + 1)
+                    .read_to_end(&mut error_body);
+                let detail = if read_result.is_ok() && error_body.len() as u64 <= MAX_RESPONSE_BYTES
+                {
+                    installation_token_error_detail(code, &error_body)
+                } else {
+                    "github_error_details_unavailable"
+                };
+                format!(
+                    "GitHub rejected the App installation-token request (HTTP {code}) [{detail}]"
+                )
             }
             ureq::Error::Transport(_) => {
                 "GitHub App installation-token request failed at the transport layer".to_owned()
@@ -635,6 +787,79 @@ mod tests {
     }
 
     #[test]
+    fn repository_installation_preflight_accepts_exact_installation_and_required_permissions() {
+        let body = serde_json::json!({
+            "id": 12345,
+            "permissions": {
+                "metadata": "read",
+                "contents": "read",
+                "pull_requests": "read"
+            },
+            "repository_selection": "selected",
+            "suspended_at": null
+        });
+        assert!(
+            super::validate_repository_installation_response(
+                &serde_json::to_vec(&body).unwrap(),
+                12345
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn repository_installation_preflight_rejects_mismatched_installation_id() {
+        let body = serde_json::json!({
+            "id": 12346,
+            "permissions": {"contents": "read", "pull_requests": "read"},
+            "suspended_at": null
+        });
+        let error = super::validate_repository_installation_response(
+            &serde_json::to_vec(&body).unwrap(),
+            12345,
+        )
+        .unwrap_err();
+        assert!(error.contains("does not match"));
+    }
+
+    #[test]
+    fn repository_installation_preflight_rejects_suspended_installation() {
+        let body = serde_json::json!({
+            "id": 12345,
+            "permissions": {"contents": "read", "pull_requests": "read"},
+            "suspended_at": "2030-01-01T00:00:00Z"
+        });
+        let error = super::validate_repository_installation_response(
+            &serde_json::to_vec(&body).unwrap(),
+            12345,
+        )
+        .unwrap_err();
+        assert!(error.contains("suspended"));
+    }
+
+    #[test]
+    fn repository_installation_preflight_rejects_missing_required_permissions() {
+        let body = serde_json::json!({
+            "id": 12345,
+            "permissions": {"contents": "read"},
+            "suspended_at": null
+        });
+        let error = super::validate_repository_installation_response(
+            &serde_json::to_vec(&body).unwrap(),
+            12345,
+        )
+        .unwrap_err();
+        assert!(error.contains("pull_requests: read"));
+    }
+
+    #[test]
+    fn repository_installation_preflight_rejects_malformed_response() {
+        let error =
+            super::validate_repository_installation_response(b"not-json", 12345).unwrap_err();
+        assert!(error.contains("invalid"));
+    }
+
+    #[test]
     fn installation_token_request_is_scoped_to_repository_name_and_read_only_permissions() {
         let body: serde_json::Value =
             serde_json::from_str(&installation_token_request_body("example/project").unwrap())
@@ -644,6 +869,110 @@ mod tests {
         assert_eq!(body["permissions"]["pull_requests"], "read");
         assert_eq!(body.as_object().unwrap().len(), 2);
         assert_eq!(body["repositories"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn installation_token_error_details_classify_repository_validation_without_echoing_body() {
+        let body = br#"{
+            "message": "Validation Failed",
+            "errors": [{
+                "resource": "Installation",
+                "field": "repositories",
+                "code": "invalid",
+                "message": "private repository name must not be exposed"
+            }]
+        }"#;
+        assert_eq!(
+            super::installation_token_error_detail(422, body),
+            "github_validation_field_repositories"
+        );
+    }
+
+    #[test]
+    fn installation_token_error_details_classify_permission_validation() {
+        let body = br#"{
+            "message": "Validation Failed",
+            "errors": [{"field": "permissions", "code": "invalid"}]
+        }"#;
+        assert_eq!(
+            super::installation_token_error_detail(422, body),
+            "github_validation_field_permissions"
+        );
+    }
+
+    #[test]
+    fn installation_token_error_details_classify_code_when_field_is_absent() {
+        let body = br#"{
+            "message": "Validation Failed",
+            "errors": [{
+                "resource": "Installation",
+                "code": "custom",
+                "message": "private repository details must not be exposed"
+            }]
+        }"#;
+        assert_eq!(
+            super::installation_token_error_detail(422, body),
+            "github_validation_code_custom"
+        );
+    }
+
+    #[test]
+    fn installation_token_error_details_classify_standard_validation_codes() {
+        for (code, expected) in [
+            ("missing", "github_validation_code_missing"),
+            ("missing_field", "github_validation_code_missing_field"),
+            ("invalid", "github_validation_code_invalid"),
+            ("already_exists", "github_validation_code_already_exists"),
+            ("unprocessable", "github_validation_code_unprocessable"),
+        ] {
+            let body = serde_json::json!({
+                "errors": [{"code": code}]
+            });
+            assert_eq!(
+                super::installation_token_error_detail(422, &serde_json::to_vec(&body).unwrap()),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn installation_token_error_details_reject_unknown_or_malformed_payloads() {
+        assert_eq!(
+            super::installation_token_error_detail(422, br#"not-json"#),
+            "github_error_details_unavailable"
+        );
+        assert_eq!(
+            super::installation_token_error_detail(
+                422,
+                br#"{"message":"Validation Failed","errors":[{"field":"unknown"}]}"#
+            ),
+            "github_validation_error_unclassified"
+        );
+        assert_eq!(
+            super::installation_token_error_detail(422, br#"{"message":"Validation Failed"}"#),
+            "github_validation_details_missing"
+        );
+        assert_eq!(
+            super::installation_token_error_detail(
+                422,
+                br#"{"message":"Validation Failed","errors":[]}"#
+            ),
+            "github_validation_details_missing"
+        );
+        assert_eq!(
+            super::installation_token_error_detail(
+                401,
+                br#"{"message":"private data is ignored"}"#
+            ),
+            "github_authentication_rejected"
+        );
+        assert_eq!(
+            super::installation_token_error_detail(
+                403,
+                br#"{"message":"private data is ignored"}"#
+            ),
+            "github_access_denied"
+        );
     }
 
     #[test]
@@ -720,13 +1049,22 @@ mod tests {
     }
 
     #[test]
-    fn token_permissions_require_metadata_read() {
+    fn token_permissions_accept_omitted_implicit_metadata_read() {
         let permissions = std::collections::BTreeMap::from([
             ("contents".to_owned(), "read".to_owned()),
             ("pull_requests".to_owned(), "read".to_owned()),
         ]);
-        let error = validate_token_permissions(&permissions).unwrap_err();
-        assert!(error.contains("metadata: read"));
+        assert!(validate_token_permissions(&permissions).is_ok());
+    }
+
+    #[test]
+    fn token_permissions_reject_metadata_write() {
+        let permissions = std::collections::BTreeMap::from([
+            ("metadata".to_owned(), "write".to_owned()),
+            ("contents".to_owned(), "read".to_owned()),
+            ("pull_requests".to_owned(), "read".to_owned()),
+        ]);
+        assert!(validate_token_permissions(&permissions).is_err());
     }
 
     #[test]

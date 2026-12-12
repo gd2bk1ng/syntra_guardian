@@ -211,17 +211,47 @@ fn select_auth_token(
 fn trusted_auth_failure_message(error: &str) -> String {
     const HTTP_REJECTION_PREFIX: &str = "GitHub rejected the App installation-token request (HTTP ";
 
-    let detail = if let Some(status) = error
-        .strip_prefix(HTTP_REJECTION_PREFIX)
-        .and_then(|value| value.strip_suffix(')'))
-        .filter(|status| {
-            status.len() == 3
-                && status.bytes().all(|byte| byte.is_ascii_digit())
-                && status
-                    .parse::<u16>()
-                    .is_ok_and(|code| (100..=599).contains(&code))
-        }) {
-        format!("github_http_status={status}")
+    let detail = if let Some(remainder) = error.strip_prefix(HTTP_REJECTION_PREFIX) {
+        let (status, category) = match remainder.split_once(") [") {
+            Some((status, category)) => (status, category.strip_suffix(']')),
+            None => (remainder.strip_suffix(')').unwrap_or(""), None),
+        };
+        let valid_status = status.len() == 3
+            && status.bytes().all(|byte| byte.is_ascii_digit())
+            && status
+                .parse::<u16>()
+                .is_ok_and(|code| (100..=599).contains(&code));
+
+        if !valid_status {
+            "unclassified_authentication_failure".to_owned()
+        } else if let Some(category) = category {
+            if matches!(
+                category,
+                "github_validation_field_repositories"
+                    | "github_validation_field_repository_ids"
+                    | "github_validation_field_permissions"
+                    | "github_validation_field_installation_id"
+                    | "github_validation_code_missing"
+                    | "github_validation_code_missing_field"
+                    | "github_validation_code_invalid"
+                    | "github_validation_code_already_exists"
+                    | "github_validation_code_unprocessable"
+                    | "github_validation_code_custom"
+                    | "github_validation_details_missing"
+                    | "github_validation_error_unclassified"
+                    | "github_error_details_unavailable"
+                    | "github_authentication_rejected"
+                    | "github_access_denied"
+                    | "github_resource_not_found"
+                    | "github_error_unclassified"
+            ) {
+                format!("github_http_status={status};{category}")
+            } else {
+                "unclassified_authentication_failure".to_owned()
+            }
+        } else {
+            format!("github_http_status={status}")
+        }
     } else {
         match error {
             "GitHub App authentication requires all three SYNTRA_GITHUB_APP_* variables" => {
@@ -236,6 +266,33 @@ fn trusted_auth_failure_message(error: &str) -> String {
             "could not sign GitHub App authentication JWT" => "jwt_signing_failed",
             "GitHub App installation-token request failed at the transport layer" => {
                 "installation_token_transport_failed"
+            }
+            "GitHub App JWT was rejected during repository installation lookup" => {
+                "github_app_jwt_rejected"
+            }
+            "GitHub denied repository installation lookup" => {
+                "github_access_denied"
+            }
+            "GitHub App is not installed on the requested repository" => {
+                "app_repository_installation_missing"
+            }
+            "configured GitHub App installation ID does not match the repository installation" => {
+                "app_installation_id_mismatch"
+            }
+            "GitHub App installation is suspended" => "app_installation_suspended",
+            _ if error
+                .strip_prefix("GitHub App installation does not grant ")
+                .and_then(|value| value.strip_suffix(": read"))
+                .is_some_and(|permission| matches!(permission, "contents" | "pull_requests")) =>
+            {
+                "app_installation_permissions_insufficient"
+            }
+            "GitHub repository installation lookup was rejected"
+            | "GitHub repository installation lookup failed at the transport layer"
+            | "could not read GitHub repository-installation response"
+            | "GitHub repository-installation response exceeded its size limit"
+            | "GitHub returned an invalid repository-installation response" => {
+                "repository_installation_preflight_failed"
             }
             "could not read GitHub installation-token response"
             | "GitHub installation-token response exceeded its size limit" => {
@@ -1646,6 +1703,30 @@ mod cli_tests {
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [github_http_status=401]"
         );
         assert_eq!(
+            trusted_auth_failure_message(
+                "GitHub rejected the App installation-token request (HTTP 422) [github_validation_field_repositories]"
+            ),
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [github_http_status=422;github_validation_field_repositories]"
+        );
+        assert_eq!(
+            trusted_auth_failure_message(
+                "GitHub rejected the App installation-token request (HTTP 422) [github_validation_field_permissions]"
+            ),
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [github_http_status=422;github_validation_field_permissions]"
+        );
+        assert_eq!(
+            trusted_auth_failure_message(
+                "GitHub rejected the App installation-token request (HTTP 422) [github_validation_code_custom]"
+            ),
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [github_http_status=422;github_validation_code_custom]"
+        );
+        assert_eq!(
+            trusted_auth_failure_message(
+                "GitHub rejected the App installation-token request (HTTP 422) [github_validation_details_missing]"
+            ),
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [github_http_status=422;github_validation_details_missing]"
+        );
+        assert_eq!(
             trusted_auth_failure_message("GitHub App private key is not a valid RSA PEM key"),
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [private_key_format_invalid]"
         );
@@ -1667,6 +1748,47 @@ mod cli_tests {
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [unclassified_authentication_failure]"
         );
         assert!(!unexpected.contains("do-not-disclose"));
+    }
+
+    #[test]
+    fn trusted_auth_diagnostic_classifies_repository_installation_preflight_failures() {
+        for (error, expected) in [
+            (
+                "GitHub App is not installed on the requested repository",
+                "app_repository_installation_missing",
+            ),
+            (
+                "configured GitHub App installation ID does not match the repository installation",
+                "app_installation_id_mismatch",
+            ),
+            (
+                "GitHub App installation is suspended",
+                "app_installation_suspended",
+            ),
+            (
+                "GitHub App installation does not grant pull_requests: read",
+                "app_installation_permissions_insufficient",
+            ),
+        ] {
+            assert_eq!(
+                trusted_auth_failure_message(error),
+                format!(
+                    "GDN-POLICY-AUTH-002: GitHub authentication could not be established [{expected}]"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn trusted_auth_diagnostic_rejects_unrecognized_error_categories() {
+        let diagnostic = trusted_auth_failure_message(
+            "GitHub rejected the App installation-token request (HTTP 422) [credential=do-not-disclose]",
+        );
+        assert_eq!(
+            diagnostic,
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [unclassified_authentication_failure]"
+        );
+        assert!(!diagnostic.contains("do-not-disclose"));
     }
 
     #[test]
