@@ -353,28 +353,32 @@ fn installation_token_error_detail(status: u16, body: &[u8]) -> &'static str {
         let Ok(value) = serde_json::from_slice::<GitHubValidationErrors>(body) else {
             return "github_error_details_unavailable";
         };
+        let Some(errors) = value.errors else {
+            return "github_validation_details_missing";
+        };
+        if errors.is_empty() {
+            return "github_validation_details_missing";
+        }
 
-        if let Some(errors) = value.errors {
-            for error in errors {
-                match error.field.as_deref() {
-                    Some("repositories") => return "github_validation_field_repositories",
-                    Some("repository_ids") => return "github_validation_field_repository_ids",
-                    Some("permissions") => return "github_validation_field_permissions",
-                    Some("installation_id") => return "github_validation_field_installation_id",
-                    _ => {}
-                }
-                match error.code.as_deref() {
-                    Some("missing") => return "github_validation_code_missing",
-                    Some("missing_field") => return "github_validation_code_missing_field",
-                    Some("invalid") => return "github_validation_code_invalid",
-                    Some("already_exists") => return "github_validation_code_already_exists",
-                    Some("unprocessable") => return "github_validation_code_unprocessable",
-                    Some("custom") => return "github_validation_code_custom",
-                    _ => {}
-                }
+        for error in errors {
+            match error.field.as_deref() {
+                Some("repositories") => return "github_validation_field_repositories",
+                Some("repository_ids") => return "github_validation_field_repository_ids",
+                Some("permissions") => return "github_validation_field_permissions",
+                Some("installation_id") => return "github_validation_field_installation_id",
+                _ => {}
+            }
+            match error.code.as_deref() {
+                Some("missing") => return "github_validation_code_missing",
+                Some("missing_field") => return "github_validation_code_missing_field",
+                Some("invalid") => return "github_validation_code_invalid",
+                Some("already_exists") => return "github_validation_code_already_exists",
+                Some("unprocessable") => return "github_validation_code_unprocessable",
+                Some("custom") => return "github_validation_code_custom",
+                _ => {}
             }
         }
-        return "github_validation_failed";
+        return "github_validation_error_unclassified";
     }
 
     match status {
@@ -942,7 +946,18 @@ mod tests {
                 422,
                 br#"{"message":"Validation Failed","errors":[{"field":"unknown"}]}"#
             ),
-            "github_validation_failed"
+            "github_validation_error_unclassified"
+        );
+        assert_eq!(
+            super::installation_token_error_detail(422, br#"{"message":"Validation Failed"}"#),
+            "github_validation_details_missing"
+        );
+        assert_eq!(
+            super::installation_token_error_detail(
+                422,
+                br#"{"message":"Validation Failed","errors":[]}"#
+            ),
+            "github_validation_details_missing"
         );
         assert_eq!(
             super::installation_token_error_detail(
