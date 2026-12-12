@@ -335,6 +335,36 @@ fn installation_token_request_body(repository_full_name: &str) -> Result<String,
     .to_string())
 }
 
+/// Convert GitHub's structured error response into a fixed, non-sensitive
+/// diagnostic. Never surface GitHub-provided message or validation text.
+fn installation_token_error_detail(status: u16, body: &[u8]) -> &'static str {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return "github_error_details_unavailable";
+    };
+
+    if let Some(errors) = value.get("errors").and_then(serde_json::Value::as_array) {
+        for error in errors {
+            match error.get("field").and_then(serde_json::Value::as_str) {
+                Some("repositories") => return "github_validation_field_repositories",
+                Some("repository_ids") => return "github_validation_field_repository_ids",
+                Some("permissions") => return "github_validation_field_permissions",
+                Some("installation_id") => return "github_validation_field_installation_id",
+                _ => {}
+            }
+        }
+    }
+
+    match value.get("message").and_then(serde_json::Value::as_str) {
+        Some("Bad credentials") => "github_app_jwt_rejected",
+        Some("Not Found") => "github_installation_not_found",
+        Some("Resource not accessible by integration") => {
+            "github_integration_access_denied"
+        }
+        Some("Validation Failed") if status == 422 => "github_validation_failed",
+        _ => "github_error_unclassified",
+    }
+}
+
 fn request_installation_token(
     config: &AppConfig,
     repository: &str,
@@ -361,8 +391,22 @@ fn request_installation_token(
         .set("Authorization", authorization.as_str())
         .send_string(&body)
         .map_err(|error| match error {
-            ureq::Error::Status(code, _) => {
-                format!("GitHub rejected the App installation-token request (HTTP {code})")
+            ureq::Error::Status(code, response) => {
+                let mut error_body = Zeroizing::new(Vec::new());
+                let read_result = response
+                    .into_reader()
+                    .take(MAX_RESPONSE_BYTES + 1)
+                    .read_to_end(&mut error_body);
+                let detail = if read_result.is_ok()
+                    && error_body.len() as u64 <= MAX_RESPONSE_BYTES
+                {
+                    installation_token_error_detail(code, &error_body)
+                } else {
+                    "github_error_details_unavailable"
+                };
+                format!(
+                    "GitHub rejected the App installation-token request (HTTP {code}) [{detail}]"
+                )
             }
             ureq::Error::Transport(_) => {
                 "GitHub App installation-token request failed at the transport layer".to_owned()
@@ -644,6 +688,54 @@ mod tests {
         assert_eq!(body["permissions"]["pull_requests"], "read");
         assert_eq!(body.as_object().unwrap().len(), 2);
         assert_eq!(body["repositories"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn installation_token_error_details_classify_repository_validation_without_echoing_body() {
+        let body = br#"{
+            "message": "Validation Failed",
+            "errors": [{
+                "resource": "Installation",
+                "field": "repositories",
+                "code": "invalid",
+                "message": "private repository name must not be exposed"
+            }]
+        }"#;
+        assert_eq!(
+            super::installation_token_error_detail(422, body),
+            "github_validation_field_repositories"
+        );
+    }
+
+    #[test]
+    fn installation_token_error_details_classify_permission_validation() {
+        let body = br#"{
+            "message": "Validation Failed",
+            "errors": [{"field": "permissions", "code": "invalid"}]
+        }"#;
+        assert_eq!(
+            super::installation_token_error_detail(422, body),
+            "github_validation_field_permissions"
+        );
+    }
+
+    #[test]
+    fn installation_token_error_details_reject_unknown_or_malformed_payloads() {
+        assert_eq!(
+            super::installation_token_error_detail(422, br#"not-json"#),
+            "github_error_details_unavailable"
+        );
+        assert_eq!(
+            super::installation_token_error_detail(
+                422,
+                br#"{"message":"Validation Failed","errors":[{"field":"unknown"}]}"#
+            ),
+            "github_validation_failed"
+        );
+        assert_eq!(
+            super::installation_token_error_detail(401, br#"{"message":"Bad credentials"}"#),
+            "github_app_jwt_rejected"
+        );
     }
 
     #[test]
