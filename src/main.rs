@@ -279,6 +279,13 @@ fn trusted_auth_failure_message(error: &str) -> String {
                 "app_installation_id_mismatch"
             }
             "GitHub App installation is suspended" => "app_installation_suspended"
+            _ if error
+                .strip_prefix("GitHub App installation does not grant ")
+                .and_then(|value| value.strip_suffix(": read"))
+                .is_some_and(|permission| matches!(permission, "contents" | "pull_requests")) =>
+            {
+                "app_installation_permissions_insufficient"
+            }
             "GitHub repository installation lookup was rejected"
             | "GitHub repository installation lookup failed at the transport layer"
             | "could not read GitHub repository-installation response"
@@ -1748,6 +1755,10 @@ mod cli_tests {
                 "app_installation_id_mismatch",
             ),
             ("GitHub App installation is suspended", "app_installation_suspended"),
+            (
+                "GitHub App installation does not grant pull_requests: read",
+                "app_installation_permissions_insufficient",
+            ),
         ] {
             assert_eq!(
                 trusted_auth_failure_message(error),
