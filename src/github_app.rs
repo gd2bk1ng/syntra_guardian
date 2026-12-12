@@ -385,6 +385,90 @@ fn installation_token_error_detail(status: u16, body: &[u8]) -> &'static str {
     }
 }
 
+#[derive(Deserialize)]
+struct RepositoryInstallationResponse {
+    id: u64,
+    #[serde(default)]
+    permissions: std::collections::BTreeMap<String, String>,
+    suspended_at: Option<String>,
+}
+
+fn validate_repository_installation_response(
+    response_body: &[u8],
+    expected_installation_id: u64,
+) -> Result<(), String> {
+    let installation: RepositoryInstallationResponse =
+        serde_json::from_slice(response_body)
+            .map_err(|_| "GitHub returned an invalid repository-installation response".to_owned())?;
+
+    if installation.id != expected_installation_id {
+        return Err(
+            "configured GitHub App installation ID does not match the repository installation"
+                .to_owned(),
+        );
+    }
+    if installation.suspended_at.is_some() {
+        return Err("GitHub App installation is suspended".to_owned());
+    }
+    for required in ["contents", "pull_requests"] {
+        if installation.permissions.get(required).map(String::as_str) != Some("read") {
+            return Err(format!(
+                "GitHub App installation does not grant {required}: read"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Verify the configured installation is the one installed on the requested
+/// repository before creating an installation token. This is a read-only JWT
+/// endpoint and prevents repeated token-creation attempts with mismatched
+/// installation or repository configuration.
+fn verify_repository_installation(
+    agent: &ureq::Agent,
+    config: &AppConfig,
+    repository: &str,
+    authorization: &str,
+) -> Result<(), String> {
+    let url = format!("https://api.github.com/repos/{repository}/installation");
+    let response = agent
+        .get(&url)
+        .set("User-Agent", USER_AGENT)
+        .set("Accept", "application/vnd.github+json")
+        .set("X-GitHub-Api-Version", API_VERSION)
+        .set("Authorization", authorization)
+        .call()
+        .map_err(|error| match error {
+            ureq::Error::Status(401, _) => {
+                "GitHub App JWT was rejected during repository installation lookup".to_owned()
+            }
+            ureq::Error::Status(403, _) => {
+                "GitHub denied repository installation lookup".to_owned()
+            }
+            ureq::Error::Status(404, _) => {
+                "GitHub App is not installed on the requested repository".to_owned()
+            }
+            ureq::Error::Status(_, _) => {
+                "GitHub repository installation lookup was rejected".to_owned()
+            }
+            ureq::Error::Transport(_) => {
+                "GitHub repository installation lookup failed at the transport layer".to_owned()
+            }
+        })?;
+
+    let mut response_body = Zeroizing::new(Vec::new());
+    response
+        .into_reader()
+        .take(MAX_RESPONSE_BYTES + 1)
+        .read_to_end(&mut response_body)
+        .map_err(|_| "could not read GitHub repository-installation response".to_owned())?;
+    if response_body.len() as u64 > MAX_RESPONSE_BYTES {
+        return Err("GitHub repository-installation response exceeded its size limit".to_owned());
+    }
+
+    validate_repository_installation_response(&response_body, config.installation_id)
+}
+
 fn request_installation_token(
     config: &AppConfig,
     repository: &str,
@@ -402,6 +486,7 @@ fn request_installation_token(
         .timeout(std::time::Duration::from_secs(30))
         .build();
     let authorization = Zeroizing::new(format!("Bearer {jwt}"));
+    verify_repository_installation(&agent, config, repository, authorization.as_str())?;
     let response = agent
         .post(&url)
         .set("User-Agent", USER_AGENT)
@@ -695,6 +780,79 @@ mod tests {
             }
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn repository_installation_preflight_accepts_exact_installation_and_required_permissions() {
+        let body = serde_json::json!({
+            "id": 12345,
+            "permissions": {
+                "metadata": "read",
+                "contents": "read",
+                "pull_requests": "read"
+            },
+            "repository_selection": "selected",
+            "suspended_at": null
+        });
+        assert!(
+            super::validate_repository_installation_response(
+                &serde_json::to_vec(&body).unwrap(),
+                12345
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn repository_installation_preflight_rejects_mismatched_installation_id() {
+        let body = serde_json::json!({
+            "id": 12346,
+            "permissions": {"contents": "read", "pull_requests": "read"},
+            "suspended_at": null
+        });
+        let error = super::validate_repository_installation_response(
+            &serde_json::to_vec(&body).unwrap(),
+            12345
+        )
+        .unwrap_err();
+        assert!(error.contains("does not match"));
+    }
+
+    #[test]
+    fn repository_installation_preflight_rejects_suspended_installation() {
+        let body = serde_json::json!({
+            "id": 12345,
+            "permissions": {"contents": "read", "pull_requests": "read"},
+            "suspended_at": "2030-01-01T00:00:00Z"
+        });
+        let error = super::validate_repository_installation_response(
+            &serde_json::to_vec(&body).unwrap(),
+            12345
+        )
+        .unwrap_err();
+        assert!(error.contains("suspended"));
+    }
+
+    #[test]
+    fn repository_installation_preflight_rejects_missing_required_permissions() {
+        let body = serde_json::json!({
+            "id": 12345,
+            "permissions": {"contents": "read"},
+            "suspended_at": null
+        });
+        let error = super::validate_repository_installation_response(
+            &serde_json::to_vec(&body).unwrap(),
+            12345
+        )
+        .unwrap_err();
+        assert!(error.contains("pull_requests: read"));
+    }
+
+    #[test]
+    fn repository_installation_preflight_rejects_malformed_response() {
+        let error =
+            super::validate_repository_installation_response(b"not-json", 12345).unwrap_err();
+        assert!(error.contains("invalid"));
     }
 
     #[test]
