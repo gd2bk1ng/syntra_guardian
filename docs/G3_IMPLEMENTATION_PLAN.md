@@ -3,7 +3,7 @@
 **Status:** Approved implementation plan — G3.0–G3.2 implementation slices merged; G3.3 CLOSED as bounded evaluation characterization with explicit deferred/unverified gaps; G3.4 documentation, review, and release gate IN PROGRESS.
 **Baseline:** `main` at the time this branch was created
 **Scope:** G3.0–G3.4 only
-**Implementation state:** G3.0, G3.1a–G3.1d, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. G3.3 is CLOSED as bounded evaluation characterization: the evidence includes an 18-case synthetic corpus, eight live public-PR observations with documented authentication limitations, collector/HTTP integration tests, and six synthetic resource profiles repeated across three independent processes. Independently labeled real-world quality data, semantic Rust/API analysis, additional live GitHub/transport/recovery cases, broader operational behavior, private-repository/App-authenticated operation, and Debian 13/other platform validation remain DEFERRED / UNVERIFIED. This is not a production-quality evaluation sign-off. G3.4 documentation, review, and release work remains IN PROGRESS; see `docs/G3_EVALUATION.md` for the bounded evidence and non-claims.
+**Implementation state:** G3.0, G3.1a–G3.1d, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. G3.3 is CLOSED as bounded evaluation characterization: the evidence includes an 18-case synthetic corpus, eight live public-PR observations with documented authentication limitations, collector/HTTP integration tests, and six synthetic resource profiles repeated across three independent processes. Independently labeled real-world quality data, semantic Rust/API analysis, additional live GitHub/transport/recovery cases, broader operational behavior, broader private-repository/App-authenticated operation beyond the single controlled smoke path, and Debian 13/other platform validation remain DEFERRED / UNVERIFIED. This is not a production-quality evaluation sign-off. G3.4 documentation, review, and release work remains IN PROGRESS; see `docs/G3_EVALUATION.md` for the bounded evidence and non-claims.
 
 ## 1. Purpose
 
@@ -258,8 +258,12 @@ This implementation plan was approved by the maintainer before G3 implementation
 
 **G3.3: CLOSED — bounded evaluation characterization.** The maintainer approved closure with reduced claims and explicit deferral of outstanding evaluation gaps. This is not a production-quality evaluation sign-off.
 
-Deferred/unverified work includes independently labeled real-world PRs and meaningful quality metrics; semantic Rust/API analysis; live GitHub pagination and page-fetch-failure behavior; connection and timeout handling; rate-limit reset/retry/recovery; concurrency, long-running and full-application resource behavior; private-repository/App-authenticated operation; and Debian 13/other platform validation. The existing evidence and non-claims are detailed in [G3_EVALUATION.md](G3_EVALUATION.md).
+Deferred/unverified work includes independently labeled real-world PRs and meaningful quality metrics; semantic Rust/API analysis; live GitHub pagination and page-fetch-failure behavior; connection and timeout handling; rate-limit reset/retry/recovery; concurrency, long-running and full-application resource behavior; broader private-repository/App-authenticated operation beyond the single controlled SHA-256 smoke test; and Debian 13/other platform validation. The existing evidence and non-claims are detailed in [G3_EVALUATION.md](G3_EVALUATION.md).
 
 Do not infer that deferred gaps passed. Do not claim production precision/recall, security effectiveness, or universal 8 GiB compatibility. No additional implementation or benchmark rerun is required for this bounded closure. Any work on deferred gaps requires a separately approved scope.
 
 **G3.4 remains IN PROGRESS** as the separate documentation, review, and release gate. This decision supersedes earlier status text above that says G3.3 must remain open pending the now-deferred gaps.
+
+### Post-G3.3 operational evidence update — 2026-12-12
+
+A single controlled App-authenticated end-to-end review against a dedicated private SHA-256 repository passed on Guardian PR #57's exact head. The result verifies the tested policy-provenance and changed-file retrieval path only. It does not change the historical G3.3 dataset, close the deferred evaluation gaps, establish broad operational readiness, or verify Debian 13 compatibility.
