@@ -394,6 +394,7 @@ struct RepositoryInstallationResponse {
     id: u64,
     #[serde(default)]
     permissions: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
     suspended_at: Option<String>,
 }
 
