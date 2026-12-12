@@ -1761,7 +1761,10 @@ mod cli_tests {
                 "configured GitHub App installation ID does not match the repository installation",
                 "app_installation_id_mismatch",
             ),
-            ("GitHub App installation is suspended", "app_installation_suspended"),
+            (
+                "GitHub App installation is suspended",
+                "app_installation_suspended",
+            ),
             (
                 "GitHub App installation does not grant pull_requests: read",
                 "app_installation_permissions_insufficient",
