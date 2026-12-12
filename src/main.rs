@@ -266,6 +266,26 @@ fn trusted_auth_failure_message(error: &str) -> String {
             "GitHub App installation-token request failed at the transport layer" => {
                 "installation_token_transport_failed"
             }
+            "GitHub App JWT was rejected during repository installation lookup" => {
+                "github_app_jwt_rejected"
+            }
+            "GitHub denied repository installation lookup" => {
+                "github_access_denied"
+            }
+            "GitHub App is not installed on the requested repository" => {
+                "app_repository_installation_missing"
+            }
+            "configured GitHub App installation ID does not match the repository installation" => {
+                "app_installation_id_mismatch"
+            }
+            "GitHub App installation is suspended" => "app_installation_suspended"
+            "GitHub repository installation lookup was rejected"
+            | "GitHub repository installation lookup failed at the transport layer"
+            | "could not read GitHub repository-installation response"
+            | "GitHub repository-installation response exceeded its size limit"
+            | "GitHub returned an invalid repository-installation response" => {
+                "repository_installation_preflight_failed"
+            }
             "could not read GitHub installation-token response"
             | "GitHub installation-token response exceeded its size limit" => {
                 "installation_token_response_unavailable"
@@ -1714,6 +1734,28 @@ mod cli_tests {
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [unclassified_authentication_failure]"
         );
         assert!(!unexpected.contains("do-not-disclose"));
+    }
+
+    #[test]
+    fn trusted_auth_diagnostic_classifies_repository_installation_preflight_failures() {
+        for (error, expected) in [
+            (
+                "GitHub App is not installed on the requested repository",
+                "app_repository_installation_missing",
+            ),
+            (
+                "configured GitHub App installation ID does not match the repository installation",
+                "app_installation_id_mismatch",
+            ),
+            ("GitHub App installation is suspended", "app_installation_suspended"),
+        ] {
+            assert_eq!(
+                trusted_auth_failure_message(error),
+                format!(
+                    "GDN-POLICY-AUTH-002: GitHub authentication could not be established [{expected}]"
+                )
+            );
+        }
     }
 
     #[test]
