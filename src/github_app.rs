@@ -402,9 +402,8 @@ fn validate_repository_installation_response(
     response_body: &[u8],
     expected_installation_id: u64,
 ) -> Result<(), String> {
-    let installation: RepositoryInstallationResponse =
-        serde_json::from_slice(response_body)
-            .map_err(|_| "GitHub returned an invalid repository-installation response".to_owned())?;
+    let installation: RepositoryInstallationResponse = serde_json::from_slice(response_body)
+        .map_err(|_| "GitHub returned an invalid repository-installation response".to_owned())?;
 
     if installation.id != expected_installation_id {
         return Err(
@@ -817,7 +816,7 @@ mod tests {
         });
         let error = super::validate_repository_installation_response(
             &serde_json::to_vec(&body).unwrap(),
-            12345
+            12345,
         )
         .unwrap_err();
         assert!(error.contains("does not match"));
@@ -832,7 +831,7 @@ mod tests {
         });
         let error = super::validate_repository_installation_response(
             &serde_json::to_vec(&body).unwrap(),
-            12345
+            12345,
         )
         .unwrap_err();
         assert!(error.contains("suspended"));
@@ -847,7 +846,7 @@ mod tests {
         });
         let error = super::validate_repository_installation_response(
             &serde_json::to_vec(&body).unwrap(),
-            12345
+            12345,
         )
         .unwrap_err();
         assert!(error.contains("pull_requests: read"));
