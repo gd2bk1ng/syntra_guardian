@@ -208,6 +208,72 @@ fn select_auth_token(
     }))
 }
 
+fn trusted_auth_failure_message(error: &str) -> String {
+    const HTTP_REJECTION_PREFIX: &str = "GitHub rejected the App installation-token request (HTTP ";
+
+    let detail = if let Some(status) = error
+        .strip_prefix(HTTP_REJECTION_PREFIX)
+        .and_then(|value| value.strip_suffix(')'))
+        .filter(|status| {
+            status.len() == 3
+                && status.bytes().all(|byte| byte.is_ascii_digit())
+                && status
+                    .parse::<u16>()
+                    .is_ok_and(|code| (100..=599).contains(&code))
+        }) {
+        format!("github_http_status={status}")
+    } else {
+        match error {
+            "GitHub App authentication requires all three SYNTRA_GITHUB_APP_* variables" => {
+                "app_configuration_incomplete"
+            }
+            "SYNTRA_GITHUB_APP_INSTALLATION_ID must be a positive integer" => {
+                "installation_id_invalid"
+            }
+            "system clock is before the Unix epoch"
+            | "system clock overflow while creating JWT" => "system_clock_invalid",
+            "GitHub App private key is not a valid RSA PEM key" => "private_key_format_invalid",
+            "could not sign GitHub App authentication JWT" => "jwt_signing_failed",
+            "GitHub App installation-token request failed at the transport layer" => {
+                "installation_token_transport_failed"
+            }
+            "could not read GitHub installation-token response"
+            | "GitHub installation-token response exceeded its size limit" => {
+                "installation_token_response_unavailable"
+            }
+            "GitHub returned an invalid installation-token response"
+            | "GitHub returned an incomplete installation-token response" => {
+                "installation_token_response_invalid"
+            }
+            "GitHub returned an invalid installation-token expiry timestamp"
+            | "GitHub returned an expired installation token" => {
+                "installation_token_expiry_invalid"
+            }
+            "GitHub installation token contains permissions outside the required read-only allowlist" => {
+                "installation_token_permissions_rejected"
+            }
+            _ if error
+                .strip_prefix("GitHub installation token is missing ")
+                .and_then(|value| value.strip_suffix(": read"))
+                .is_some_and(|permission| {
+                    matches!(permission, "metadata" | "contents" | "pull_requests")
+                }) =>
+            {
+                "installation_token_permissions_rejected"
+            }
+            "GitHub App authentication is unsupported on this platform until secure handle-relative key loading is available" => {
+                "platform_key_loading_unsupported"
+            }
+            _ if error.contains("private-key") || error.contains("private key") => {
+                "private_key_validation_failed"
+            }
+            _ => "unclassified_authentication_failure",
+        }.to_owned()
+    };
+
+    format!("GDN-POLICY-AUTH-002: GitHub authentication could not be established [{detail}]")
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
     let options = parse_cli_args(&args)?;
@@ -242,10 +308,8 @@ fn run() -> Result<(), String> {
 
     let app_token = match github_app::installation_token_for_repository(repo) {
         Ok(token) => token,
-        Err(_) if trust_config.is_some() => {
-            return Err(
-                "GDN-POLICY-AUTH-002: GitHub authentication could not be established".to_owned(),
-            );
+        Err(error) if trust_config.is_some() => {
+            return Err(trusted_auth_failure_message(&error));
         }
         Err(error) => return Err(error),
     };
@@ -1571,6 +1635,49 @@ mod cli_tests {
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn trusted_auth_diagnostic_exposes_only_allowlisted_failure_details() {
+        assert_eq!(
+            trusted_auth_failure_message(
+                "GitHub rejected the App installation-token request (HTTP 401)"
+            ),
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [github_http_status=401]"
+        );
+        assert_eq!(
+            trusted_auth_failure_message("GitHub App private key is not a valid RSA PEM key"),
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [private_key_format_invalid]"
+        );
+        assert_eq!(
+            trusted_auth_failure_message(
+                "GitHub installation token contains permissions outside the required read-only allowlist"
+            ),
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [installation_token_permissions_rejected]"
+        );
+        assert_eq!(
+            trusted_auth_failure_message("GitHub installation token is missing contents: read"),
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [installation_token_permissions_rejected]"
+        );
+
+        let unexpected =
+            trusted_auth_failure_message("unexpected response included credential=do-not-disclose");
+        assert_eq!(
+            unexpected,
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [unclassified_authentication_failure]"
+        );
+        assert!(!unexpected.contains("do-not-disclose"));
+    }
+
+    #[test]
+    fn trusted_auth_diagnostic_rejects_malformed_http_status_details() {
+        let diagnostic = trusted_auth_failure_message(
+            "GitHub rejected the App installation-token request (HTTP 999)",
+        );
+        assert_eq!(
+            diagnostic,
+            "GDN-POLICY-AUTH-002: GitHub authentication could not be established [unclassified_authentication_failure]"
+        );
     }
 
     #[test]
