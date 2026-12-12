@@ -268,7 +268,7 @@ fn trusted_auth_failure_message(error: &str) -> String {
                 "private_key_validation_failed"
             }
             _ => "unclassified_authentication_failure",
-        }
+        }.to_owned()
     };
 
     format!("GDN-POLICY-AUTH-002: GitHub authentication could not be established [{detail}]")
