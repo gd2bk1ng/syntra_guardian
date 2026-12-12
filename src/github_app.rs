@@ -335,32 +335,42 @@ fn installation_token_request_body(repository_full_name: &str) -> Result<String,
     .to_string())
 }
 
-/// Convert GitHub's structured error response into a fixed, non-sensitive
-/// diagnostic. Never surface GitHub-provided message or validation text.
-fn installation_token_error_detail(status: u16, body: &[u8]) -> &'static str {
-    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
-        return "github_error_details_unavailable";
-    };
+#[derive(Deserialize)]
+struct GitHubValidationErrors {
+    errors: Option<Vec<GitHubValidationError>>,
+}
 
-    if let Some(errors) = value.get("errors").and_then(serde_json::Value::as_array) {
-        for error in errors {
-            match error.get("field").and_then(serde_json::Value::as_str) {
-                Some("repositories") => return "github_validation_field_repositories",
-                Some("repository_ids") => return "github_validation_field_repository_ids",
-                Some("permissions") => return "github_validation_field_permissions",
-                Some("installation_id") => return "github_validation_field_installation_id",
-                _ => {}
+#[derive(Deserialize)]
+struct GitHubValidationError {
+    field: Option<String>,
+}
+
+/// Convert GitHub's structured error response into a fixed, non-sensitive
+/// diagnostic. Unknown response fields, including message text, are ignored.
+fn installation_token_error_detail(status: u16, body: &[u8]) -> &'static str {
+    if status == 422 {
+        let Ok(value) = serde_json::from_slice::<GitHubValidationErrors>(body) else {
+            return "github_error_details_unavailable";
+        };
+
+        if let Some(errors) = value.errors {
+            for error in errors {
+                match error.field.as_deref() {
+                    Some("repositories") => return "github_validation_field_repositories",
+                    Some("repository_ids") => return "github_validation_field_repository_ids",
+                    Some("permissions") => return "github_validation_field_permissions",
+                    Some("installation_id") => return "github_validation_field_installation_id",
+                    _ => {}
+                }
             }
         }
+        return "github_validation_failed";
     }
 
-    match value.get("message").and_then(serde_json::Value::as_str) {
-        Some("Bad credentials") => "github_app_jwt_rejected",
-        Some("Not Found") => "github_installation_not_found",
-        Some("Resource not accessible by integration") => {
-            "github_integration_access_denied"
-        }
-        Some("Validation Failed") if status == 422 => "github_validation_failed",
+    match status {
+        401 => "github_authentication_rejected",
+        403 => "github_access_denied",
+        404 => "github_resource_not_found",
         _ => "github_error_unclassified",
     }
 }
@@ -733,8 +743,12 @@ mod tests {
             "github_validation_failed"
         );
         assert_eq!(
-            super::installation_token_error_detail(401, br#"{"message":"Bad credentials"}"#),
-            "github_app_jwt_rejected"
+            super::installation_token_error_detail(401, br#"{"message":"private data is ignored"}"#),
+            "github_authentication_rejected"
+        );
+        assert_eq!(
+            super::installation_token_error_detail(403, br#"{"message":"private data is ignored"}"#),
+            "github_access_denied"
         );
     }
 
