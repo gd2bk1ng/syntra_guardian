@@ -309,11 +309,10 @@ fn repository_name_for_installation_token(repository_full_name: &str) -> Result<
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
     };
 
-    if !valid_component(owner)
-        || !valid_component(repository_name)
-        || repository_name.contains('/')
-    {
-        return Err("GitHub App token scope requires a valid OWNER/REPOSITORY identifier".to_owned());
+    if !valid_component(owner) || !valid_component(repository_name) || repository_name.contains('/') {
+        return Err(
+            "GitHub App token scope requires a valid OWNER/REPOSITORY identifier".to_owned(),
+        );
     }
 
     Ok(repository_name)
