@@ -295,15 +295,44 @@ fn validate_token_permissions(
     Ok(())
 }
 
-fn installation_token_request_body(repository: &str) -> String {
-    serde_json::json!({
-        "repositories": [repository],
+fn repository_name_for_installation_token(repository_full_name: &str) -> Result<&str, String> {
+    let Some((owner, repository_name)) = repository_full_name.split_once('/') else {
+        return Err("GitHub App token scope requires OWNER/REPOSITORY form".to_owned());
+    };
+
+    let valid_component = |component: &str| {
+        !component.is_empty()
+            && component != "."
+            && component != ".."
+            && component
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+
+    if !valid_component(owner)
+        || !valid_component(repository_name)
+        || repository_name.contains('/')
+    {
+        return Err("GitHub App token scope requires a valid OWNER/REPOSITORY identifier".to_owned());
+    }
+
+    Ok(repository_name)
+}
+
+fn installation_token_request_body(repository_full_name: &str) -> Result<String, String> {
+    // GitHub's installation-token API expects repository names here, not
+    // OWNER/REPOSITORY. The installation ID identifies the owning account;
+    // authenticated PR metadata is later bound to the trusted numeric repo ID.
+    let repository_name = repository_name_for_installation_token(repository_full_name)?;
+
+    Ok(serde_json::json!({
+        "repositories": [repository_name],
         "permissions": {
             "contents": "read",
             "pull_requests": "read"
         }
     })
-    .to_string()
+    .to_string())
 }
 
 fn request_installation_token(
@@ -315,7 +344,7 @@ fn request_installation_token(
         "https://api.github.com/app/installations/{}/access_tokens",
         config.installation_id
     );
-    let body = installation_token_request_body(repository);
+    let body = installation_token_request_body(repository)?;
 
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
@@ -606,13 +635,33 @@ mod tests {
     }
 
     #[test]
-    fn installation_token_request_is_scoped_to_read_only_repository_permissions() {
+    fn installation_token_request_is_scoped_to_repository_name_and_read_only_permissions() {
         let body: serde_json::Value =
-            serde_json::from_str(&installation_token_request_body("example/project")).unwrap();
-        assert_eq!(body["repositories"], serde_json::json!(["example/project"]));
+            serde_json::from_str(&installation_token_request_body("example/project").unwrap())
+                .unwrap();
+        assert_eq!(body["repositories"], serde_json::json!(["project"]));
         assert_eq!(body["permissions"]["contents"], "read");
         assert_eq!(body["permissions"]["pull_requests"], "read");
-        assert_eq!(body["permissions"].as_object().unwrap().len(), 2);
+        assert_eq!(body.as_object().unwrap().len(), 2);
+        assert_eq!(body["repositories"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn installation_token_request_rejects_malformed_repository_identifiers() {
+        for invalid in [
+            "project",
+            "/project",
+            "example/",
+            "example/project/extra",
+            "example/.",
+            "example/..",
+            "example/invalid repository",
+        ] {
+            assert!(
+                installation_token_request_body(invalid).is_err(),
+                "accepted malformed repository identifier: {invalid}"
+            );
+        }
     }
 
     #[test]
