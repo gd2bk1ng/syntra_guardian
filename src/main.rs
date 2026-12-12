@@ -279,7 +279,7 @@ fn trusted_auth_failure_message(error: &str) -> String {
             "configured GitHub App installation ID does not match the repository installation" => {
                 "app_installation_id_mismatch"
             }
-            "GitHub App installation is suspended" => "app_installation_suspended"
+            "GitHub App installation is suspended" => "app_installation_suspended",
             _ if error
                 .strip_prefix("GitHub App installation does not grant ")
                 .and_then(|value| value.strip_suffix(": read"))
