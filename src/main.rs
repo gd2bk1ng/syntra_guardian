@@ -209,8 +209,7 @@ fn select_auth_token(
 }
 
 fn trusted_auth_failure_message(error: &str) -> String {
-    const HTTP_REJECTION_PREFIX: &str =
-        "GitHub rejected the App installation-token request (HTTP ";
+    const HTTP_REJECTION_PREFIX: &str = "GitHub rejected the App installation-token request (HTTP ";
 
     let detail = if let Some(status) = error
         .strip_prefix(HTTP_REJECTION_PREFIX)
@@ -221,8 +220,7 @@ fn trusted_auth_failure_message(error: &str) -> String {
                 && status
                     .parse::<u16>()
                     .is_ok_and(|code| (100..=599).contains(&code))
-        })
-    {
+        }) {
         format!("github_http_status={status}")
     } else {
         match error {
@@ -1648,9 +1646,7 @@ mod cli_tests {
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [github_http_status=401]"
         );
         assert_eq!(
-            trusted_auth_failure_message(
-                "GitHub App private key is not a valid RSA PEM key"
-            ),
+            trusted_auth_failure_message("GitHub App private key is not a valid RSA PEM key"),
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [private_key_format_invalid]"
         );
         assert_eq!(
@@ -1660,15 +1656,12 @@ mod cli_tests {
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [installation_token_permissions_rejected]"
         );
         assert_eq!(
-            trusted_auth_failure_message(
-                "GitHub installation token is missing contents: read"
-            ),
+            trusted_auth_failure_message("GitHub installation token is missing contents: read"),
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [installation_token_permissions_rejected]"
         );
 
-        let unexpected = trusted_auth_failure_message(
-            "unexpected response included credential=do-not-disclose",
-        );
+        let unexpected =
+            trusted_auth_failure_message("unexpected response included credential=do-not-disclose");
         assert_eq!(
             unexpected,
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [unclassified_authentication_failure]"
