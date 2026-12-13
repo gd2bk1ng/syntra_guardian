@@ -14,6 +14,10 @@ Do not include real credentials, personal data, or third-party secrets in report
 
 ## Security posture
 
-Syntra Guardian is at an early design/bootstrap stage. It is not yet a production security product and has not undergone an independent security audit. Do not rely on it as the sole control protecting a repository or deployment.
+Syntra Guardian is an early-stage, implemented Rust prototype for bounded pull-request review. Its current implementation includes a deterministic review engine, bounded collection of pull-request file data, schema-v2 evidence and input-coverage reporting, and an optional trusted-base policy mode. Trusted-base mode uses host-controlled trust configuration, scoped GitHub App installation authentication, and policy verification against the pull request's exact base commit.
 
-The project will prioritize least privilege, trusted policy provenance, fail-closed behavior, adversarial testing, and explicit human authority.
+These mechanisms provide specific implementation safeguards; they do not establish that the review rules are comprehensive, that every relevant vulnerability will be detected, or that a repository's branch protection or rulesets are correctly configured. Input collection can be incomplete, and individual checks may therefore be reported as not evaluated. Findings are advisory evidence for maintainers, not an approval decision or a guarantee of safety.
+
+The project has not undergone an independent security audit and is not a production security product. Do not rely on it as the sole control protecting a repository, build pipeline, deployment, or release. Continue to use independent review, least-privilege credentials, host-enforced branch protections, and other appropriate security controls.
+
+The project prioritizes least privilege, trusted policy provenance, bounded resource use, fail-closed behavior, adversarial testing, and explicit human authority. Guardian does not execute pull-request content or submit GitHub reviews, approvals, comments, pushes, or merges.
