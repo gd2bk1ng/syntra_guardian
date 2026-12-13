@@ -6,14 +6,19 @@ Syntra Guardian is being built to inspect, review, plan, implement, test, and ex
 
 ## Current implementation
 
-**Current state on `main`: bounded, read-only deterministic pull-request review; merged G2-P1 host trust-config parsing and exact-base Git-object loading library components; a tested schema-v2 report model; and GitHub App authentication code. The default CLI still emits schema v1 and evaluates compiled-in rules only—it does not yet connect the G2-P1 loader to target-policy evaluation. G3.0–G3.2 implementation slices are merged; G3.3 is closed as a bounded evaluation-characterization milestone with explicit deferred gaps; G3.4 documentation and release review remain in progress.**
+**Current state on `main`: bounded, read-only deterministic pull-request review; an explicit trusted-base policy mode using `--trust-config PATH --report-format v2`; host-controlled trust configuration and exact-base Git-object verification; fail-closed schema-v2 target-policy evaluation; and scoped GitHub App authentication. The legacy invocation without those flags intentionally remains schema v1 and evaluates compiled-in rules only. G2-P0/P1/P2 implementation and hardening are merged. G3.0–G3.2 implementation slices are merged; G3.3 is closed as bounded evaluation characterization with explicit deferred gaps; G3.4 documentation and release review remain in progress.**
 
 The guardian CLI retrieves GitHub pull-request metadata and changed-file patches, then runs bounded deterministic checks. It does not execute pull-request code, write to GitHub, approve reviews, or merge pull requests.
 
-Example:
+Example of the legacy compiled-in-only invocation:
 
     cargo run --locked -- review gd2bk1ng/syntra_lang 14
 
+To opt into trusted-base policy evaluation, supply both required flags:
+
+    cargo run --locked -- review OWNER/REPOSITORY PR_NUMBER --trust-config PATH --report-format v2
+
+This mode loads and verifies the target repository's policy from the pull request's exact base commit. It requires the host trust configuration and GitHub App installation authentication; it does not fall back to `GITHUB_TOKEN`.
 ### GitHub App authentication
 
 The dedicated Syntra Guardian GitHub App can authenticate as an installation using a short-lived installation token. Configure all three variables to enable it:
@@ -24,7 +29,7 @@ The dedicated Syntra Guardian GitHub App can authenticate as an installation usi
 
 The private key must be a regular, non-symlink file with restrictive permissions. On Unix, group and other permissions must be disabled; use chmod 600. The key contents must never be placed in environment variables, command-line arguments, repository files, logs, or chat.
 
-Guardian signs an RS256 App JWT with a lifetime below GitHub's ten-minute maximum and exchanges it for an installation token. On `main`, it requests only `pull_requests: read` for the single repository being reviewed; Metadata remains GitHub's baseline read-only repository permission. The open, unmerged G2-P2 PR stack also requests `contents: read` for exact Git commit/tree/blob retrieval and validates that `metadata`, `contents`, and `pull_requests` are all read-only. Those expanded permissions are not part of the current `main` CLI. The staged trusted-policy mode requires that scoped App token and does not fall back to `GITHUB_TOKEN`. The token is held in process memory only. GitHub App authentication fails closed when only some configuration variables are present.
+Guardian signs an RS256 App JWT with a lifetime below GitHub's ten-minute maximum and exchanges it for an installation token. Before token creation, the installation preflight checks the configured installation ID, requires an explicit unsuspended state, and validates the required read-only `contents: read` and `pull_requests: read` permissions. The scoped installation token is restricted to the single repository under review; Metadata remains GitHub's baseline read-only permission. Write or unknown permissions are rejected. Trusted-base policy mode requires this App authentication path and does not fall back to `GITHUB_TOKEN`. The token is held in process memory only. GitHub App authentication fails closed when only some configuration variables are present.
 
 If App authentication is not configured, public repositories remain accessible anonymously. The legacy GITHUB_TOKEN may still be used as an operator-managed, read-only fallback. Do not use a write-capable token.
 
@@ -41,7 +46,7 @@ Current checks are conservative heuristics, not a full Rust semantic analyzer, Y
 - The installation token is restricted to the repository under review and the read permissions required by the current inspector.
 - No GitHub comments, reviews, approvals, merges, pushes, or repository-setting changes are performed.
 - No PR can provide its own approval policy.
-- On `main`, the default CLI does not apply a separately versioned target-policy file. The merged G2-P1 parser and exact-base loader are library components; the open G2-P2 PR stack wires them into explicit policy-backed CLI evaluation but remains unmerged. Guardian does not publish GitHub reviews.
+- The legacy CLI invocation (without `--trust-config` and `--report-format v2`) remains schema v1 and compiled-in-rule only. Supplying both flags enables explicit trusted-base mode: Guardian uses the host-controlled repository allowlist, requires the scoped read-only GitHub App token, loads policy from the PR's exact base commit, verifies the Git object and content identity, and fails closed if required policy cannot be verified. Target policy is additive and cannot weaken Guardian's compiled-in security invariants. Guardian does not publish GitHub reviews; branch-protection/ruleset enforcement is not established by policy provenance.
 - Human maintainers retain approval and merge authority.
 
 ## Development
