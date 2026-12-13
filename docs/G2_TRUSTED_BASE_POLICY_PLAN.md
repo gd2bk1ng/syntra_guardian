@@ -1,18 +1,18 @@
 # G2 — Trusted-Base Policy Loading: Design and Implementation Plan
 
-**Status (2026-12-13):** The G2-P0 trust-anchor decision is approved; G2-P1 parsing and exact-base loading are in merged `main` as library components. G2-P2 CLI/report/policy-evaluation integration and follow-on hardening remain in the open, unmerged PR stack. Two controlled end-to-end live SHA-256 smoke tests passed against the same dedicated private repository on Guardian heads `34e7131cbea1991d47708aa3d50334803927c478` (2026-12-12) and `3034ced4f1086c33ac1c405af62ac82f9baeed5f` (2026-12-13). The second run exercised the combined stack with the explicit installation-suspension parsing and bounded-pagination hardening. Both reports verified installation-scoped read-only authentication, exact base-policy provenance, SHA-256 Git object validation, complete changed-file collection, and the expected policy finding. These are two observations of the same fixture, not independent repository or installation coverage; they do not make the PR stack released or establish broader operational coverage. Branch-protection/ruleset status remains `not_checked`. Merge still requires explicit maintainer approval.
-**Baseline:** `main` at `36f49c2d91860ee017aa0f0878e20ebe56e7a0d3` (G2-P1 merge). The current proposed implementation is stacked separately and is not part of `main`.
+**Status (2026-12-13):** G2-P0 trust-anchor design is approved. G2-P1 host trust-config parsing and exact-base loading, and G2-P2 explicit trusted-policy CLI/report/evaluation integration and hardening, are merged into `main` at `2c7d238fb54a8246fdbc484bc229b5126c3527a0` through PRs #55–#57; documentation reconciliation was merged in PR #58. The ordinary CLI invocation remains compiled-in-rule-only and schema v1. Trusted-policy mode is explicit and requires both `--trust-config PATH` and `--report-format v2`; it uses repository-scoped read-only App authentication and evaluates the verified policy at the exact PR base. Two controlled live SHA-256 smoke tests passed against the same dedicated private repository on Guardian heads `34e7131cbea1991d47708aa3d50334803927c478` (2026-12-12) and `3034ced4f1086c33ac1c405af62ac82f9baeed5f` (2026-12-13). The second exercised the combined stack with explicit installation-suspension parsing and bounded-pagination hardening. These are two observations of one fixture, not independent repository or installation coverage. Post-merge CI run #271 passed on the resulting `main`. Branch-protection/ruleset status remains `not_checked`; broader compatibility and failure/recovery behavior remain unverified.
+**Historical baseline:** `main` at `36f49c2d91860ee017aa0f0878e20ebe56e7a0d3` (G2-P1 merge). The completed G2-P2 implementation is now in `main`; the verified post-merge head is `2c7d238fb54a8246fdbc484bc229b5126c3527a0`.
 **Scope:** Establish a verifiable, fail-closed source for repository policy at the pull request's actual base commit. Preserve Guardian's compiled-in security invariants and read-only behavior.
 
 ## 1. Current verified state
 
 - `src/lib.rs` defines `PolicyOrigin`, `PolicyProvenance`, and provenance-shape validation. These report types do not retrieve policy or establish trust.
 - The merged `policy_loader` module retrieves a policy blob through the exact base commit/tree path and verifies Git object identity and decoded content. The loader is a library boundary; it depends on a caller-supplied bounded transport and does not authenticate GitHub itself.
-- On merged `main`, `src/main.rs` obtains `base.sha` from the GitHub pull-request response and passes it into `PullRequestSnapshot`, but does not call `policy_loader` or apply a target policy.
-- `src/review.rs` evaluates compiled-in deterministic rules. The report identifies this source as `Guardian compiled-in deterministic rules`.
+- In ordinary mode, `src/main.rs` obtains PR base metadata and evaluates compiled-in deterministic rules. When the operator supplies both `--trust-config PATH` and `--report-format v2`, it loads the host trust config, verifies the trusted repository/ref pair, retrieves policy at the exact base commit through `policy_loader`, and applies the supported target-policy evaluation.
+- `src/review.rs` retains the compiled-in deterministic rule set as Guardian's invariant baseline. Explicit trusted-policy mode additionally evaluates the verified target policy; that policy cannot weaken Guardian's compiled-in security invariants.
 - `docs/POLICY_MODEL.md` distinguishes Guardian's own trust policy from target-repository policy. A target repository's policy must never weaken Guardian's global security boundary.
-- The CLI currently emits schema v1. Schema-v2 report structures include richer policy provenance fields, but the CLI has not migrated to v2.
-- On `main`, GitHub App authentication requests `pull_requests: read` plus baseline Metadata read and does not request Contents. The open G2-P2 PR stack adds `contents: read` for exact Git-object retrieval and keeps all App permissions read-only. Any new GitHub API access must preserve redirect rejection, bounded responses, and finite timeouts.
+- The ordinary CLI invocation emits schema v1. The explicit trusted-policy invocation requires `--report-format v2` and emits a complete schema-v2 report with policy provenance, input coverage, and evaluation results.
+- On `main`, the trusted-policy App path requests `contents: read` and `pull_requests: read`; Metadata is GitHub's baseline read-only permission and may be omitted from token-response permission data. A read-only repository-installation preflight checks the configured installation ID, unsuspended state, and required permissions. The token is scoped to the requested repository, write/unexpected permissions are rejected, and trusted mode does not fall back to `GITHUB_TOKEN`. Redirect rejection, bounded responses, and finite timeouts remain required.
 
 ## 2. Security distinction — two policy domains
 
@@ -237,7 +237,7 @@ Compatibility and operation:
 - `--trust-config PATH` enables required target-policy mode. If the flag is omitted, preserve the existing compiled-in-only CLI behavior and clearly identify that no target-repository policy was loaded. If the flag is present but malformed, unreadable, untrusted, or incomplete, fail the invocation; do not silently fall back.
 - If a trust config is supplied, the repository ID and exact base-ref pair must match. An unlisted repository or ref is a hard error, not a no-policy result.
 - A matching allowlist entry makes the target policy required. Missing policy or any retrieval/validation uncertainty is a hard error.
-- G2-P1 returns verified source bytes plus typed provenance from a loader boundary; policy evaluation integration and any versioned report representation remain G2-P2. Do not claim that the CLI has applied a target policy until G2-P2 is implemented and verified.
+- G2-P1 returns verified source bytes plus typed provenance from a loader boundary. G2-P2 connects that boundary to explicit schema-v2 CLI policy evaluation; this integration is now merged in `main`. Do not claim that an ordinary no-flags CLI invocation applied a target policy.
 
 **G2-P1 — Bounded exact-revision loader (implemented in merged `main`)**
 - Implement the smallest read-only Git object retrieval path.
@@ -246,7 +246,7 @@ Compatibility and operation:
 - Add deterministic unit and mock-HTTP adversarial tests.
 - Keep the loader independent from rule evaluation.
 
-**G2-P2 — Policy validation and evaluation integration (implemented in the open, unmerged PR stack)**
+**G2-P2 — Policy validation and evaluation integration (implemented and merged into `main` on 2026-12-13)**
 - Parse the strict versioned policy into typed internal values.
 - Keep Guardian invariants non-overridable.
 - Make policy load/validation failure block policy-dependent evaluation.
@@ -453,10 +453,10 @@ The new cap does not imply that a live GitHub request will complete or that GitH
 ### 13.11 Current implementation and release state
 
 - Merged `main` includes the G2-P1 host trust-config parser and exact-base Git-object loader as library components. The default `main` CLI does not invoke them; it remains schema-v1 and compiled-in-rule only.
-- The current open PR stack adds explicit `--trust-config` plus `--report-format v2` policy-backed CLI operation, authenticated repository identity binding, strict target-policy parsing/evaluation, schema-v2 provenance, and the exact-path `GDN-POLICY-001` check.
-- The open stack also adds explicit repository hash-algorithm discovery, the required read-only `Contents` App permission, and additional collection/evidence/path-traversal bounds. These changes are proposed and tested on stacked PR branches, but they are not part of `main` until merged.
-- Two controlled private-repository App-authenticated SHA-256 runs passed on Guardian heads `34e7131cbea1991d47708aa3d50334803927c478` and `3034ced4f1086c33ac1c405af62ac82f9baeed5f`; see sections 13.12 and 13.13. The second used the combined stack with explicit installation-suspension parsing and bounded-pagination hardening. These runs do not verify the unmerged integration on `main`, broader operational behavior, or every supported GitHub response path. Branch-protection/ruleset enforcement remains `not_checked`.
-- Do not describe the G2-P2 stack as released or operational until the stack is merged and the operator-run gates succeed. No merge is authorized by this status update.
+- The merged G2-P2 implementation adds explicit `--trust-config` plus `--report-format v2` policy-backed CLI operation, authenticated repository identity binding, strict target-policy parsing/evaluation, schema-v2 provenance, and the exact-path `GDN-POLICY-001` check.
+- The merged implementation also includes explicit repository hash-algorithm discovery, the required read-only `Contents` App permission, a read-only installation preflight, and additional collection/evidence/path-traversal bounds.
+- Two controlled private-repository App-authenticated SHA-256 runs passed on Guardian heads `34e7131cbea1991d47708aa3d50334803927c478` and `3034ced4f1086c33ac1c405af62ac82f9baeed5f`; see sections 13.12 and 13.13. The second used the combined stack with explicit installation-suspension parsing and bounded-pagination hardening. The second tested source tree is retained in merged `main`. These runs verify one fixture path, not broader operational behavior or every supported GitHub response path. Branch-protection/ruleset enforcement remains `not_checked`.
+- G2-P2 is merged and its exact-head and post-merge CI gates passed. Describe only the explicit trusted-policy mode as policy-backed; the ordinary no-flags CLI remains compiled-in-rule-only. Do not imply branch-protection verification, broad GitHub compatibility, production readiness, or SOC 2 attestation.
 
 ### 13.12 Controlled live SHA-256 trusted-mode smoke test — 2026-12-12
 
@@ -474,7 +474,7 @@ Test identity and evidence:
 - Changed-file input was complete (one file, one patch, no missing patches); `report_complete` was true and limitations were empty.
 - Branch protection remained `not_checked`; the smoke test did not attempt to prove or enforce it.
 
-The successful run demonstrates that the tested installation preflight, read-only token exchange, SHA-256 object retrieval, policy provenance, and bounded PR-file pagination path worked together for this fixture. It is not a production-readiness assessment, broad GitHub compatibility certification, review-quality evaluation, or SOC 2 attestation. The Guardian G2-P2 implementation remains in the open PR stack until explicitly reviewed and merged.
+The successful run demonstrates that the tested installation preflight, read-only token exchange, SHA-256 object retrieval, policy provenance, and bounded PR-file pagination path worked together for this fixture. It is not a production-readiness assessment, broad GitHub compatibility certification, review-quality evaluation, or SOC 2 attestation. G2-P2 has since been merged into `main` at `2c7d238fb54a8246fdbc484bc229b5126c3527a0`; the ordinary no-flags CLI remains compiled-in-rule-only.
 
 
 ### 13.13 Controlled repeat on the hardened combined stack — 2026-12-13
@@ -492,4 +492,4 @@ Test identity and report evidence:
 - Check results included the expected `GDN-POLICY-001` target-policy finding; finding rule IDs were `GDN-TEST-001`, `GDN-API-001`, and `GDN-POLICY-001`.
 - Limitations were empty. Branch protection remained `not_checked`; this run did not inspect or prove branch-protection/ruleset enforcement.
 
-The second run exercised the updated combined PR #57 stack, including the explicit installation-suspension-field handling added in PR #55 and the bounded pagination validation in PR #57. Together, the two runs verify the tested read-only App-authenticated SHA-256 policy retrieval and changed-file collection path on two Guardian commits against one fixture. They do not establish broad GitHub compatibility, repeatability across repositories/installations, failure/recovery behavior, production readiness, review quality, or SOC 2 attestation. The G2-P2 stack remains open and unmerged.
+The second run exercised the updated combined source tree, including explicit installation-suspension-field handling and bounded pagination. Together, the two runs verify the tested read-only App-authenticated SHA-256 policy retrieval and changed-file collection path on two Guardian commits against one fixture. They do not establish broad GitHub compatibility, repeatability across repositories/installations, failure/recovery behavior, production readiness, review quality, or SOC 2 attestation. G2-P2 is merged into `main` at `2c7d238fb54a8246fdbc484bc229b5126c3527a0`; post-merge CI run #271 passed. Branch protection remains `not_checked`.
