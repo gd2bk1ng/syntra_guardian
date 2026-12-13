@@ -394,8 +394,9 @@ struct RepositoryInstallationResponse {
     id: u64,
     #[serde(default)]
     permissions: std::collections::BTreeMap<String, String>,
-    #[serde(default)]
-    suspended_at: Option<String>,
+    // Only an explicit JSON null means the installation is unsuspended.
+    // Missing or incorrectly typed state must fail closed.
+    suspended_at: serde_json::Value,
 }
 
 fn validate_repository_installation_response(
@@ -411,8 +412,14 @@ fn validate_repository_installation_response(
                 .to_owned(),
         );
     }
-    if installation.suspended_at.is_some() {
-        return Err("GitHub App installation is suspended".to_owned());
+    match installation.suspended_at {
+        serde_json::Value::Null => {}
+        serde_json::Value::String(_) => {
+            return Err("GitHub App installation is suspended".to_owned());
+        }
+        _ => {
+            return Err("GitHub returned an invalid repository-installation response".to_owned());
+        }
     }
     for required in ["contents", "pull_requests"] {
         if installation.permissions.get(required).map(String::as_str) != Some("read") {
@@ -856,6 +863,35 @@ mod tests {
     fn repository_installation_preflight_rejects_malformed_response() {
         let error =
             super::validate_repository_installation_response(b"not-json", 12345).unwrap_err();
+        assert!(error.contains("invalid"));
+    }
+
+    #[test]
+    fn repository_installation_preflight_rejects_missing_suspension_state() {
+        let body = serde_json::json!({
+            "id": 12345,
+            "permissions": {"contents": "read", "pull_requests": "read"}
+        });
+        let error = super::validate_repository_installation_response(
+            &serde_json::to_vec(&body).unwrap(),
+            12345,
+        )
+        .unwrap_err();
+        assert!(error.contains("invalid"));
+    }
+
+    #[test]
+    fn repository_installation_preflight_rejects_invalid_suspension_state_type() {
+        let body = serde_json::json!({
+            "id": 12345,
+            "permissions": {"contents": "read", "pull_requests": "read"},
+            "suspended_at": false
+        });
+        let error = super::validate_repository_installation_response(
+            &serde_json::to_vec(&body).unwrap(),
+            12345,
+        )
+        .unwrap_err();
         assert!(error.contains("invalid"));
     }
 
