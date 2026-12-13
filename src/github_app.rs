@@ -20,7 +20,11 @@ use zeroize::Zeroizing;
 const API_VERSION: &str = "2022-11-28";
 const MAX_PRIVATE_KEY_BYTES: u64 = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
-const USER_AGENT: &str = concat!("syntra-guardian/", env!("CARGO_PKG_VERSION"), " (read-only GitHub App client)");
+const USER_AGENT: &str = concat!(
+    "syntra-guardian/",
+    env!("CARGO_PKG_VERSION"),
+    " (read-only GitHub App client)"
+);
 
 #[derive(Debug)]
 struct AppConfig {
