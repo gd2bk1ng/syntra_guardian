@@ -159,7 +159,7 @@ Fixture characteristics:
 
 The exact serialized output is the checked-in JSON file. The fixture is historical evidence of schema-v1 behavior for this controlled input, not a claim that the rules are correct or comprehensive.
 
-## 6. G3.0 decisions still requiring explicit resolution
+## 6. G3.0 historical decisions and recorded resolutions
 
 ### 6.1 Report schema compatibility — historical decision and implemented outcome
 
