@@ -161,18 +161,19 @@ The exact serialized output is the checked-in JSON file. The fixture is historic
 
 ## 6. G3.0 decisions still requiring explicit resolution
 
-### 6.1 Report schema compatibility
+### 6.1 Report schema compatibility — historical decision and implemented outcome
 
-The current public CLI emits schema v1, but the repository does not yet document a stable external consumer contract or a v1 migration policy.
+This subsection preserves the original G3.0 decision record from 2026-12-06. At that point, the approved design direction was to treat schema v2 as a breaking CLI transition and not initially maintain a schema-v1 compatibility mode. That was a planning decision, not a description of the eventual CLI behavior.
 
-**APPROVED:** Introduce schema v2 as a declared breaking-output transition, retain no v1 compatibility mode initially, and publish a field-by-field migration note. Reasons:
+**Implemented outcome on current main:** Guardian deliberately preserves the legacy schema-v1 invocation as the default and adds explicit schema-v2 opt-in:
 
-- The current project is at version 0.1.0 and the report is an early prototype.
-- The proposed v2 contract changes the shape and semantics materially, including structured evidence and explicit per-rule outcomes.
-- Maintaining two serializers and two semantic contracts would increase test and maintenance burden on the small-device/local-first project.
-- A v1 compatibility mode can be reconsidered if actual external consumers are identified before the v2 release.
+- No format or trust flags: schema v1 with compiled-in deterministic rules.
+- --report-format v2: schema v2 with compiled-in deterministic rules.
+- --trust-config PATH --report-format v2: schema v2 with host-controlled trusted-base policy evaluation.
 
-The maintainer approved this direction on 2026-12-06. This approves the design decision only; no serializer or runtime behavior is changed by this document.
+Trusted-base mode requires the host trust configuration and scoped GitHub App authentication. It verifies the target policy against the pull request's exact base commit and fails closed when required trust or policy evidence is unavailable. --trust-config without explicit --report-format v2 is rejected.
+
+The implementation therefore supersedes the original “no v1 compatibility mode initially” proposal. Schema v1 remains the default and its checked-in fixture remains unchanged; schema v2 is opt-in. This is the current compatibility contract, not a claim that every external consumer has been migrated or tested.
 
 ### 6.2 Initial rule version identifiers
 
@@ -206,3 +207,20 @@ The sections above intentionally preserve the pre-G3 implementation as a histori
 The schema-v1 fixture above is not regenerated from the corrected implementation: it remains the immutable record of the pre-G3 output. The schema-v2 rule metadata and finding identity use version 2 for these two rules. Neither rule performs semantic Rust analysis, test discovery, or test adequacy measurement.
 
 **Current status:** the G3.0 baseline artifacts and acceptance evidence are recorded. G3.0 is ready for maintainer review/closure. This document and the fixture do not change application runtime behavior.
+
+
+## 9. G3.4 documentation reconciliation — current CLI contract
+
+This historical baseline was captured before the later schema-v2 CLI and trusted-base policy work. Its source observations, pre-G3 rule inventory, and schema-v1 fixture remain historical records; they must not be read as a description of every current CLI mode.
+
+At the current implementation checkpoint, src/main.rs provides the following behavior:
+
+| Invocation | Report format | Policy source |
+|---|---|---|
+| guardian review OWNER/REPOSITORY PR_NUMBER | Schema v1 | Guardian compiled-in rules |
+| guardian review OWNER/REPOSITORY PR_NUMBER --report-format v2 | Schema v2 | Guardian compiled-in rules |
+| guardian review OWNER/REPOSITORY PR_NUMBER --trust-config PATH --report-format v2 | Schema v2 | Host-verified policy from the pull request's exact base commit |
+
+The trusted-base path requires the host-controlled trust configuration and GitHub App installation authentication. It checks the intended installation and repository, requires an explicit unsuspended installation state and the required read permissions, and verifies the policy's Git object and content identity. It does not fall back to GITHUB_TOKEN.
+
+These modes do not make pull-request content trusted or executable. Guardian remains a bounded review tool; findings are advisory, and branch-protection or ruleset enforcement is not established by successful policy verification. See README.md, docs/G3_SCHEMA_V2.md, and SECURITY.md for the current operational and security boundaries.
