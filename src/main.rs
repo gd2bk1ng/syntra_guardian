@@ -331,6 +331,44 @@ fn trusted_auth_failure_message(error: &str) -> String {
     format!("GDN-POLICY-AUTH-002: GitHub authentication could not be established [{detail}]")
 }
 
+/// Convert trusted-mode PR-file collection errors to fixed, non-sensitive diagnostics.
+/// GitHub URLs, response bodies, parser text, and transport details are never emitted.
+fn trusted_input_failure_message(error: &str) -> String {
+    let detail = if let Some(remainder) = error.strip_prefix("GitHub API returned HTTP ") {
+        let status = remainder
+            .split_once(" for ")
+            .map(|(status, _)| status)
+            .unwrap_or("");
+        let valid_status = status.len() == 3
+            && status.bytes().all(|byte| byte.is_ascii_digit())
+            && status
+                .parse::<u16>()
+                .is_ok_and(|code| (100..=599).contains(&code));
+
+        if valid_status {
+            format!("github_http_status={status}")
+        } else {
+            "github_file_collection_failed".to_owned()
+        }
+    } else if error.starts_with("GitHub API transport error: ") {
+        "github_transport_failure".to_owned()
+    } else if error.starts_with("could not read GitHub response: ") {
+        "github_response_read_failure".to_owned()
+    } else if error.starts_with("could not parse GitHub response from ") {
+        "github_response_invalid_json".to_owned()
+    } else if error.starts_with("GitHub response exceeded the 4 MiB limit: ")
+        || error == "GitHub response exceeded its resource-specific byte limit"
+    {
+        "github_response_too_large".to_owned()
+    } else {
+        "github_file_collection_failed".to_owned()
+    };
+
+    format!(
+        "GDN-POLICY-INPUT-001: pull request file input could not be collected completely [{detail}]"
+    )
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
     let options = parse_cli_args(&args)?;
@@ -473,11 +511,8 @@ fn run() -> Result<(), String> {
     );
     let collection = match collection_result {
         Ok(collection) => collection,
-        Err(_) if trust_config.is_some() => {
-            return Err(
-                "GDN-POLICY-INPUT-001: pull request file input could not be collected completely"
-                    .to_owned(),
-            );
+        Err(error) if trust_config.is_some() => {
+            return Err(trusted_input_failure_message(&error));
         }
         Err(error) => return Err(error),
     };
@@ -1692,6 +1727,64 @@ mod cli_tests {
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn trusted_input_diagnostic_classifies_safe_failure_details_without_echoing_input() {
+        let cases = [
+            (
+                "GitHub API returned HTTP 403 for https://api.github.com/repos/private/repo/pulls/1/files?page=1",
+                "github_http_status=403",
+            ),
+            (
+                "GitHub API transport error: connection failed; credential=do-not-disclose",
+                "github_transport_failure",
+            ),
+            (
+                "could not read GitHub response: private transport detail",
+                "github_response_read_failure",
+            ),
+            (
+                "could not parse GitHub response from https://api.github.com/private/repo: secret parser detail",
+                "github_response_invalid_json",
+            ),
+            (
+                "GitHub response exceeded the 4 MiB limit: https://api.github.com/private/repo",
+                "github_response_too_large",
+            ),
+            (
+                "unexpected response included credential=do-not-disclose",
+                "github_file_collection_failed",
+            ),
+        ];
+
+        for (error, expected_detail) in cases {
+            let diagnostic = trusted_input_failure_message(error);
+            assert_eq!(
+                diagnostic,
+                format!(
+                    "GDN-POLICY-INPUT-001: pull request file input could not be collected completely [{expected_detail}]"
+                )
+            );
+            assert!(!diagnostic.contains("private/repo"));
+            assert!(!diagnostic.contains("do-not-disclose"));
+            assert!(!diagnostic.contains("secret"));
+            assert!(!diagnostic.contains("private transport detail"));
+        }
+    }
+
+    #[test]
+    fn trusted_input_diagnostic_rejects_malformed_http_status_details() {
+        for error in [
+            "GitHub API returned HTTP 999 for https://api.github.com/repos/a/b",
+            "GitHub API returned HTTP 4xx for https://api.github.com/repos/a/b",
+            "GitHub API returned HTTP 403",
+        ] {
+            assert_eq!(
+                trusted_input_failure_message(error),
+                "GDN-POLICY-INPUT-001: pull request file input could not be collected completely [github_file_collection_failed]"
+            );
+        }
     }
 
     #[test]
