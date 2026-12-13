@@ -30,7 +30,11 @@ const GITHUB_REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 const DEFAULT_GITHUB_API_VERSION: &str = "2022-11-28";
 const HASH_ALGORITHM_API_VERSION: &str = "2026-03-10";
 const MAX_HASH_ALGORITHM_RESPONSE_BYTES: u64 = 16 * 1024;
-const USER_AGENT: &str = concat!("syntra-guardian/", env!("CARGO_PKG_VERSION"), " (read-only PR reviewer)");
+const USER_AGENT: &str = concat!(
+    "syntra-guardian/",
+    env!("CARGO_PKG_VERSION"),
+    " (read-only PR reviewer)"
+);
 
 #[derive(Deserialize)]
 struct PullRequestResponse {
@@ -1411,7 +1415,11 @@ mod http_tests {
         assert_eq!(payload.value, 7);
 
         let request = server.join().unwrap().to_ascii_lowercase();
-        assert!(request.contains(concat!("user-agent: syntra-guardian/", env!("CARGO_PKG_VERSION"), " (read-only pr reviewer)")));
+        assert!(request.contains(concat!(
+            "user-agent: syntra-guardian/",
+            env!("CARGO_PKG_VERSION"),
+            " (read-only pr reviewer)"
+        )));
         assert!(request.contains("accept: application/vnd.github+json"));
         assert!(request.contains("x-github-api-version: 2022-11-28"));
         assert!(request.contains("authorization: bearer local-test-token"));
