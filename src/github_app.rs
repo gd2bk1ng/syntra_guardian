@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 const API_VERSION: &str = "2022-11-28";
 const MAX_PRIVATE_KEY_BYTES: u64 = 16 * 1024;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
-const USER_AGENT: &str = "syntra-guardian/0.2 (read-only GitHub App client)";
+const USER_AGENT: &str = concat!("syntra-guardian/", env!("CARGO_PKG_VERSION"), " (read-only GitHub App client)");
 
 #[derive(Debug)]
 struct AppConfig {
@@ -564,6 +564,18 @@ fn parse_installation_token_response(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn github_app_user_agent_uses_package_version() {
+        assert_eq!(
+            super::USER_AGENT,
+            concat!(
+                "syntra-guardian/",
+                env!("CARGO_PKG_VERSION"),
+                " (read-only GitHub App client)"
+            )
+        );
+    }
+
     #[cfg(unix)]
     use super::{MAX_PRIVATE_KEY_BYTES, open_private_key_file};
     use super::{
