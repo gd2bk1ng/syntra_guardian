@@ -1,6 +1,6 @@
 # G2 — Trusted-Base Policy Loading: Design and Implementation Plan
 
-**Status:** The G2-P0 trust-anchor decision is approved and recorded; G2-P1 parsing and exact-base loading are implemented in merged `main` as library components. G2-P2 CLI/report/policy-evaluation integration and follow-on hardening are implemented in the current open PR stack but remain unmerged. GitHub App installation, live authentication, and end-to-end SHA-256 smoke testing remain operational gates. This plan records the approved implementation contract; merge still requires explicit maintainer approval.
+**Status (2026-12-13):** The G2-P0 trust-anchor decision is approved; G2-P1 parsing and exact-base loading are in merged `main` as library components. G2-P2 CLI/report/policy-evaluation integration and follow-on hardening remain in the open, unmerged PR stack. Two controlled end-to-end live SHA-256 smoke tests passed against the same dedicated private repository on Guardian heads `34e7131cbea1991d47708aa3d50334803927c478` (2026-12-12) and `3034ced4f1086c33ac1c405af62ac82f9baeed5f` (2026-12-13). The second run exercised the combined stack with the explicit installation-suspension parsing and bounded-pagination hardening. Both reports verified installation-scoped read-only authentication, exact base-policy provenance, SHA-256 Git object validation, complete changed-file collection, and the expected policy finding. These are two observations of the same fixture, not independent repository or installation coverage; they do not make the PR stack released or establish broader operational coverage. Branch-protection/ruleset status remains `not_checked`. Merge still requires explicit maintainer approval.
 **Baseline:** `main` at `36f49c2d91860ee017aa0f0878e20ebe56e7a0d3` (G2-P1 merge). The current proposed implementation is stacked separately and is not part of `main`.
 **Scope:** Establish a verifiable, fail-closed source for repository policy at the pull request's actual base commit. Preserve Guardian's compiled-in security invariants and read-only behavior.
 
@@ -385,12 +385,12 @@ The P2.1 review identified two integration gaps that are corrected by this follo
 
 **Live validation boundary**
 
-- GitHub's SHA-256 support is public preview and may change. The repository hash-algorithm endpoint and unit fixtures do not prove end-to-end GitHub Git Database API behavior for a live SHA-256 repository.
-- A live smoke test still requires a dedicated SHA-256-format GitHub test repository, a GitHub App installation with the read-only permissions above, and a host trust-config entry for that repository's immutable numeric ID and exact base ref.
+- GitHub's SHA-256 support is public preview and may change. The repository hash-algorithm endpoint and unit fixtures alone do not prove end-to-end GitHub Git Database API behavior. The two controlled live SHA-256 smoke tests are recorded in sections 13.12 and 13.13; their results are limited to the specific repository, installation, PR, fixture, and respective Guardian commits.
+- A repeat or expansion of the live smoke test must continue to use a dedicated non-production SHA-256 repository, an explicitly selected App installation, the read-only permissions above, and a host trust-config entry bound to the repository's immutable numeric ID and exact base ref.
 - Do not use the production Syntra Guardian repository for this test; its object format is already fixed and cannot be converted in place.
 - Do not store private keys or installation tokens in the repository, trust config, command history, CI logs, or review output. Use a restricted local private-key file and short-lived installation token flow.
 - The live test must verify the API reports `sha256`, authenticated PR base metadata matches the allowlist, the exact base commit/tree/blob are fetched and verified, and schema-v2 reports `git_object_format: "sha256"` with a 64-character base and blob object ID.
-- Until that live test is recorded, SHA-256 integration remains **UNVERIFIED** despite deterministic local fixture coverage.
+- The controlled end-to-end SHA-256 integration path is **VERIFIED for the two runs recorded in sections 13.12 and 13.13**, on two Guardian commits against the same fixture. Broader compatibility, repeatability across repositories/installations, and failure/recovery behavior remain **UNVERIFIED**.
 
 ### 13.8 GitHub App private-key path hardening
 
@@ -437,7 +437,7 @@ This is an operator-run gate. It must be completed against a dedicated non-produ
 9. Verify the resulting schema-v2 report records `git_object_format: "sha256"`, a 64-character base commit SHA and Git blob SHA, the expected repository ID/full name, exact base ref, policy path, SHA-256 content digest, successful source verification/parse, and the expected `GDN-POLICY-001` exact-path finding. Branch-protection status must remain `not_checked`.
 10. Confirm the command output and captured diagnostics contain no private key, installation token, JWT, or Authorization header. Share only redacted report metadata and sanitized error codes for review.
 
-Do not mark the live App or SHA-256 integration VERIFIED until this complete flow succeeds. If setup fails, retain the stable sanitized error code and non-secret environment facts; never paste credentials into issues, PR comments, chat, or logs.
+Both controlled runs recorded in sections 13.12 and 13.13 passed. They exercise the same dedicated fixture on two Guardian commits and do not establish cross-repository or cross-installation repeatability. If a future setup fails, retain only stable sanitized error codes and non-secret environment facts; never paste credentials into issues, PR comments, chat, or logs.
 ### 13.10 Trusted policy-path traversal bound
 
 The configured repository-relative policy path is bounded by both the existing 512-byte maximum and a new maximum of **16 non-empty path components**.
@@ -455,5 +455,41 @@ The new cap does not imply that a live GitHub request will complete or that GitH
 - Merged `main` includes the G2-P1 host trust-config parser and exact-base Git-object loader as library components. The default `main` CLI does not invoke them; it remains schema-v1 and compiled-in-rule only.
 - The current open PR stack adds explicit `--trust-config` plus `--report-format v2` policy-backed CLI operation, authenticated repository identity binding, strict target-policy parsing/evaluation, schema-v2 provenance, and the exact-path `GDN-POLICY-001` check.
 - The open stack also adds explicit repository hash-algorithm discovery, the required read-only `Contents` App permission, and additional collection/evidence/path-traversal bounds. These changes are proposed and tested on stacked PR branches, but they are not part of `main` until merged.
-- App installation and live authentication have not been verified. The SHA-256 endpoint and fixtures do not replace the dedicated live SHA-256 repository smoke test in section 13.9. Branch-protection/ruleset status remains not checked.
+- Two controlled private-repository App-authenticated SHA-256 runs passed on Guardian heads `34e7131cbea1991d47708aa3d50334803927c478` and `3034ced4f1086c33ac1c405af62ac82f9baeed5f`; see sections 13.12 and 13.13. The second used the combined stack with explicit installation-suspension parsing and bounded-pagination hardening. These runs do not verify the unmerged integration on `main`, broader operational behavior, or every supported GitHub response path. Branch-protection/ruleset enforcement remains `not_checked`.
 - Do not describe the G2-P2 stack as released or operational until the stack is merged and the operator-run gates succeed. No merge is authorized by this status update.
+
+### 13.12 Controlled live SHA-256 trusted-mode smoke test — 2026-12-12
+
+**Result: PASS for one controlled end-to-end run.** The maintainer ran the trusted-mode CLI once on exact Guardian head `34e7131cbea1991d47708aa3d50334803927c478` against the dedicated private repository `gd2bk1ng/syntra-guardian-sha256-smoke`.
+
+Test identity and evidence:
+
+- Smoke-test PR #1: `https://github.com/gd2bk1ng/syntra-guardian-sha256-smoke/pull/1`; it remained open and draft.
+- Base commit: `1048d26d52268edddd533326494bbb4387edbfbef80ccd551ca3509ec2c4a3ee`.
+- Head commit: `ebce8be711fafa28cb9cab2f26f1466cd2c7724f489ccb9c0964813e4ada58f1`.
+- The PR contained exactly one changed path, `src/lib.rs`.
+- The live report identified the SHA-256 Git object format and verified the exact base commit, policy blob identity, and policy content hash.
+- The operator-configured numeric repository trust entry and exact `refs/heads/main` base ref matched.
+- The policy was parsed and evaluated; the changed `src/lib.rs` produced the expected `GDN-POLICY-001` human-review finding.
+- Changed-file input was complete (one file, one patch, no missing patches); `report_complete` was true and limitations were empty.
+- Branch protection remained `not_checked`; the smoke test did not attempt to prove or enforce it.
+
+The successful run demonstrates that the tested installation preflight, read-only token exchange, SHA-256 object retrieval, policy provenance, and bounded PR-file pagination path worked together for this fixture. It is not a production-readiness assessment, broad GitHub compatibility certification, review-quality evaluation, or SOC 2 attestation. The Guardian G2-P2 implementation remains in the open PR stack until explicitly reviewed and merged.
+
+
+### 13.13 Controlled repeat on the hardened combined stack — 2026-12-13
+
+**Result: PASS for one additional controlled end-to-end run.** The maintainer invoked the trusted-mode CLI exactly once on Guardian head `3034ced4f1086c33ac1c405af62ac82f9baeed5f` (PR #57's current exact head). The invocation exited 0 and produced a complete schema-v2 report. This is the second successful run of the same dedicated fixture first tested on 2026-12-12; it is not a second repository, installation, or independent PR fixture.
+
+Test identity and report evidence:
+
+- Dedicated private repository: `gd2bk1ng/syntra-guardian-sha256-smoke`, immutable numeric repository ID `1492558926`.
+- Smoke-test PR #1 remained open and draft. Its base commit was `1048d26d52268edddd533326494bbb4387edbfbef80ccd551ca3509ec2c4a3ee`; its head commit was `ebce8be711fafa28cb9cab2f26f1466cd2c7724f489ccb9c0964813e4ada58f1`. The fixture's single changed path remains `src/lib.rs`.
+- Report schema version was 2; `report_complete` was `true`.
+- Trust configuration matched repository ID `1492558926` and exact base ref `refs/heads/main`; policy source verification was `verified`, parsing was `parsed`, and evaluation state was `findings`.
+- Verified policy source: base commit `1048d26d52268edddd533326494bbb4387edbfbef80ccd551ca3509ec2c4a3ee`; path `.guardian/policy.toml`; Git object format `sha256`; blob SHA `cf9c0d2164b54430ffdfab419fec8350a4f651cc5b925de79beaadb1355dae48`; content SHA-256 `5c9fba2e9661ffff2ebf45f46eb8a9013dac43888755f097646ee92bb3863aac`.
+- Input coverage was complete: one file, one patch, zero missing patches, 167 patch bytes, no collection stop reason. The report's canonical input hash was `8ade6fd567f5bab0714aa6b00b4e7bacec7b53fbd34fc4b791e95df880c6d2b2`.
+- Check results included the expected `GDN-POLICY-001` target-policy finding; finding rule IDs were `GDN-TEST-001`, `GDN-API-001`, and `GDN-POLICY-001`.
+- Limitations were empty. Branch protection remained `not_checked`; this run did not inspect or prove branch-protection/ruleset enforcement.
+
+The second run exercised the updated combined PR #57 stack, including the explicit installation-suspension-field handling added in PR #55 and the bounded pagination validation in PR #57. Together, the two runs verify the tested read-only App-authenticated SHA-256 policy retrieval and changed-file collection path on two Guardian commits against one fixture. They do not establish broad GitHub compatibility, repeatability across repositories/installations, failure/recovery behavior, production readiness, review quality, or SOC 2 attestation. The G2-P2 stack remains open and unmerged.
