@@ -1,16 +1,24 @@
 # Report schema v2 contract
 
-**Status:** G3.1a schema contract, G3.1b input provenance/coverage, G3.1c stable finding identity/structured evidence, G3.1d opaque GitHub App token compatibility, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. G3.3 is CLOSED as bounded evaluation characterization with explicit deferred/unverified gaps. CLI output remains schema v1; its JSON shape is unchanged while deterministic rule outcomes are corrected. Schema-v2 construction is exercised by the synthetic evaluation corpus and offline resource benchmark.
+**Status:** G3.1a schema contract, G3.1b input provenance/coverage, G3.1c stable finding identity/structured evidence, G3.1d opaque GitHub App token compatibility, and the G3.2 test/API, workflow, and incomplete-listing correctness slices are merged. G3.3 is CLOSED as bounded evaluation characterization with explicit deferred/unverified gaps. The CLI preserves schema v1 as its default and supports explicit schema-v2 output. Trusted-base policy evaluation is available only through the explicit schema-v2 CLI mode described below. The checked-in schema-v1 fixture remains the immutable historical regression reference.
 
 ## Compatibility
 
-Guardian's existing review engine and CLI continue to emit schema v1. The checked-in schema-v1 fixture remains the immutable regression reference.
+Guardian supports two explicitly selected report formats and two policy-source modes:
 
-The eventual v2 CLI transition is a declared breaking output change. There is no v1 compatibility mode initially. The CLI must not emit v2 semantics under a v1 schema label or a mixed payload.
+- **Legacy invocation (no format or trust flags):** emits schema v1 and evaluates Guardian's compiled-in deterministic rules. This remains the default for compatibility with existing invocations.
+- **--report-format v2:** opts into schema-v2 output while continuing to use the compiled-in rules.
+- **--trust-config PATH --report-format v2:** opts into schema-v2 output and trusted-base policy evaluation. The host-side trust configuration controls which repository is eligible; Guardian retrieves the policy from the pull request's exact base commit, verifies Git object and content identity, and fails closed when required trust or policy evidence cannot be established. This mode requires the scoped GitHub App installation-authentication path and does not fall back to GITHUB_TOKEN.
+
+The CLI rejects --trust-config unless --report-format v2 is also supplied. It does not silently switch formats or mix schema-v2 fields into a schema-v1 payload.
+
+The checked-in schema-v1 fixture remains unchanged as the historical regression reference. Keeping schema v1 as the default is an intentional compatibility choice; schema v2 is an explicit opt-in, not an automatic migration.
 
 ## Schema-v2 structure
 
 The Rust contract is defined in `src/report_v2.rs` and exported as `syntra_guardian::report_v2`. Input collection provenance is represented by `InputCollectionStopReason` and converted into `InputCoverage` with `InputCoverage::from_snapshot`.
+
+The explicit schema-v2 CLI path and the library builder construct a v2 report from the bounded snapshot and selected, host-established metadata. In compiled-in mode, the policy source is represented as compiled-in. In trusted-base mode, policy provenance is marked verified only after the host-side trust and exact-base Git-object/content checks succeed. The builder does not infer trust or fabricate provenance.
 
 A v2 report contains:
 
@@ -133,9 +141,8 @@ A report is complete only when the underlying schema-v1 review input is complete
 - G3.1b adds bounded input-coverage accounting and canonical input hashing.
 - G3.1c implements versioned finding identity, duplicate/conflict validation, bounded structured evidence, and a production schema-v2 builder; merged in PR #14 with local verification and GitHub CI passed.
 - G3.1d adds opaque installation-token format compatibility; merged in PR #15 with local verification and post-merge CI passed.
-- G3.2 increments GDN-TEST-001 and GDN-API-001 to rule version 2 for corrected evidence interpretation; later workflow and incomplete-listing slices increment GDN-WORKFLOW-001, GDN-TEST-001, and GDN-API-001 to version 3 and GDN-DEPENDENCY-001 to version 2. CLI JSON remains schema v1 until a separately approved migration.
-- The CLI continues to emit schema v1.
-- The v1 regression fixture remains unchanged.
-- Policy verification and build-revision claims remain absent unless genuinely established.
-
-Schema-v2 report construction is available as a library API. Wiring it to the CLI is a separate compatibility decision and is not part of G3.1c.
+- G3.2 increments GDN-TEST-001 and GDN-API-001 to rule version 2 for corrected evidence interpretation; later workflow and incomplete-listing slices increment GDN-WORKFLOW-001, GDN-TEST-001, and GDN-API-001 to version 3 and GDN-DEPENDENCY-001 to version 2.
+- The CLI preserves schema v1 for the legacy invocation; --report-format v2 explicitly opts into schema-v2 output.
+- --trust-config PATH is accepted only with --report-format v2 and selects the host-verified trusted-base policy path.
+- The v1 regression fixture remains unchanged as a historical compatibility reference.
+- Policy verification, build revision, and input-hash claims remain absent unless genuinely established by the corresponding implementation path.
