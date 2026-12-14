@@ -875,3 +875,29 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Normative reference was verified against W3C's current Level 3 Recommendation published 25 August 2026; the document now pins the dated recommendation URI while retaining the stable publication alias. See https://www.w3.org/TR/2026/REC-webauthn-3-20260825/.
 - Design structure (10 sections), exact parent metadata, required client-data and B8 markers, W3C reference, local links, and `git diff --check` **PASS**.
 - The new PR #43 head and fresh exact-head Guardian CI, MSRV, CodeQL Rust/Actions, and license policy remain **PENDING / UNVERIFIED** until push/read-back.
+## Incremental checkpoint — 2026-12-14: PR #44 Slice B implementation plan rebase and MSRV correction
+
+### Hosted status of current parents
+
+- PR #41 exact head `773eb333cfa29ffbee00ba79621fc078dac02a93`: all required hosted checks **PASS** (Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, Dependabot).
+- PR #42 exact head `155f01253fbbd7bfc2e25995a0ab5c5a6e7263d0`: all required hosted checks **PASS** (Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, Dependabot).
+- PR #43 exact head `2216f395160fff9c39de36fdd7cd1f68db4df1e3`: Guardian CI, Rust 1.88 MSRV, CodeQL Actions, and Dependabot **PASS**; CodeQL Rust remains **IN PROGRESS** at the latest poll.
+
+### PR #44 implementation-plan rebase and current dependency finding
+
+- PR #44 `docs(agent): plan Phase B Slice B implementation` was rebased from its recorded old parent PR #43 head `7eb4b4e60226ce5cdae0dc8897c5100a56fd5ee7` onto updated PR #43 head `2216f395160fff9c39de36fdd7cd1f68db4df1e3`. The five PR-specific documentation commits replayed cleanly.
+- New local PR #44 head before the current plan amendment/checkpoint: `78d1b36c1a5a2034b61bae0b221aa79091210402`; merge base exactly equals PR #43 head `2216f39...`.
+- Unique PR #44 patch remains a single document: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` (458 lines). No source, tests, Cargo files, dependencies, lockfile, workflows, credentials, permissions, runtime behavior, or production adapters changed.
+- Updated stale plan metadata to exact PR #43 head `2216f395160fff9c39de36fdd7cd1f68db4df1e3`.
+- A fresh 2026-12-14 registry/docs.rs review corrected the stale `webauthn-rs` version note. The latest listed stable release is 0.6.3, published 2026-12-10; its normalized manifest declares Rust 1.89 and MPL-2.0. Its docs describe the safe high-level `webauthn-rs` API vs the lower-level unsafe `webauthn-rs-core`, and note that the 0.6.x line uses RustCrypto for core cryptography. Guardian's current required MSRV remains Rust 1.88; therefore 0.6.3 is **incompatible with current policy** and must not be added under that MSRV.
+- Version 0.5.5 declares Rust 1.88 and MPL-2.0. It is now explicitly a B0 evaluation candidate only, not approved or selected. B0 must review its complete dependency tree, crypto backend, API, vulnerabilities/advisories, license obligations, and required parser/raw-byte handling. If it is unsuitable, a separate explicit maintainer decision is required to raise Guardian's MSRV to at least 1.89 and update CI/toolchain policy before considering 0.6.3. No MSRV increase or dependency change is made by this plan amendment.
+- Updated B0, unresolved-decision, and reference sections with pinned version/manifest links and the explicit MSRV decision gate. The plan still requires exact browser/origin/port/library/algorithm evidence and written approval before source or dependency changes.
+- Documentation validation **PASS**: 17 level-two sections remain present; all required version/MSRV/license/B0 markers are present; no trailing whitespace; `git diff --check` passes.
+- Current local plan branch is not yet pushed. Remote PR #44 remains at original head `d3448357d941c7e9e04d99e9bb7f44174bfa1cb6`. Push must use a force-with-lease against that exact old head and verify the remote SHA and PR base.
+
+### Next actions
+
+1. Commit the updated plan and append this checkpoint, push PR #44 with a force-with-lease against `d344835...`, verify remote head/base, and update PR metadata.
+2. Poll PR #43 CodeQL Rust; do not consider the parent fully verified until successful.
+3. Rebase PR #45 from recorded old parent PR #44 head `d3448357d941c7e9e04d99e9bb7f44174bfa1cb6` onto the new PR #44 head. Keep its SyntraKey/security authenticator comparison documentation-only and do not start its prototype.
+4. Keep Slice B B0 blocked until browser/origin and dependency/MSRV choices are resolved with evidence and explicit approval. This plan does not authorize implementation.
