@@ -310,3 +310,32 @@
 - The rebased PR #39 head is local only at this checkpoint. Before pushing, verify remote PR #39 still points to exact old head `78bda8c253bbadb3d5701d52df761550989fb035`; then update with `--force-with-lease` against that exact SHA and read back both remote head and PR base.
 - PR #39 must remain **OPEN / DRAFT** pending fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, license checks, and file-by-file review. Do not merge or mark ready.
 - After PR #39 is pushed and all required hosted checks pass, rebase PR #40 from its recorded old base PR #39 head `78bda8c...` onto the new PR #39 head. Preserve its design-only/no-runtime-change boundary. Continue the remaining stack sequentially and verify each exact parent/head/check set before advancing.
+
+
+## Incremental checkpoint — 2026-12-14: PR #40 authorization-ingress design rebase
+
+### Current verified parent stack
+
+- PR #37 branch head `18279d9e48eb2f1507cb52819b2854aba09ace1f` is based on PR #36 `812ab0e...`; all required hosted checks are **PASS** (Guardian CI, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions).
+- PR #38 branch head `13b5401ee36de303edcbc8ed0d41d1cdf0eefe42` is based on PR #37 `18279d9...`. Guardian CI, Rust 1.88 MSRV, and CodeQL Actions are **PASS**; CodeQL Rust was still **IN PROGRESS** at this checkpoint.
+- PR #39 branch head `a69b91a422d8335106fcc10c8d09bd0a020f58d1` is based on PR #38 `13b5401...`. Its rebased source/test head `849674ae9816ba7d38fd3427207af2b42e605c82` passed exact local format, locked check, 214 locked tests, strict Clippy, and diff checks. Fresh exact-head hosted checks are pending.
+
+### PR #40 design-only checkpoint rebased
+
+- PR #40 `docs(agent): design authenticated durable authorization` was replayed from recorded old parent PR #39 head `0aeedcf8804c84c6262afe5f9e20d55f7324e4f2` onto new PR #39 head `a69b91a422d8335106fcc10c8d09bd0a020f58d1`. All five document-only commits replayed cleanly.
+- New local PR #40 head: `fa78124a1bf16338b5e7a5c74dd05925ac18d522`; merge base exactly equals updated PR #39 `a69b91a...`.
+- The unique patch remains a single document: `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md` (508 lines). No source, tests, dependencies, workflows, permissions, rulesets, branch protection, credentials, or runtime behavior changed.
+- Design review verified coverage for a configured maintainer principal and registered credential; host-controlled bootstrap/enrollment/replacement/recovery; explicit exact-scope presentation and approval; origin/RP/challenge binding; host-generated authoritative request identity; atomic challenge/event consumption, grant issuance, and evidence append; database-enforced request uniqueness; SQLite WAL and durability boundary; crash/restart and ambiguous-response reconciliation; revocation and expiry; evidence integrity; consistent backup/restore and anti-rollback; external-side-effect exactly-once limits; adversarial verification; and separately gated implementation slices.
+- The design explicitly excludes a second human reviewer, agent-mediated enrollment/approval/recovery, agent access to keys/database/approval channel, real adapters, production side effects, multi-host coordination, and SOC 2 certification claims. WebAuthn is a proposed initial adapter only; no dependency or implementation was added. SQLite is a design recommendation for a later separately approved single-host storage slice, not an active store.
+- `git diff --check` and document-structure/content review **PASS**. A first automated exact-phrase marker check was discarded as too literal; actual document language and sections were inspected directly and cover the intended topics.
+- PR #40 is still at its original remote head `f6382ca8007e71eaf7afcd45af42e87aa8c631ca` until this checkpoint is committed/pushed with a lease. Its base branch now resolves to PR #39 new head `a69b91a...`.
+
+### Immediate next actions
+
+1. Commit this checkpoint and push PR #40 using a lease against old remote head `f6382ca...`; verify remote SHA and PR base SHA.
+2. Update the PR body with the exact new head/base and design-only findings; keep the PR draft and do not merge/mark ready as a proxy for implementation approval.
+3. Continue PR #41 through #45 sequentially, replaying only each branch's commits after its recorded old parent SHA onto the newly rebased parent. Preserve all existing worktrees, docs, branch refs, and original historical checkpoint commits.
+4. Poll the exact-hosted CodeQL Rust result for PR #38 and all fresh hosted checks for #39/#40. Queued, running, cancelled, neutral, skipped, or absent checks remain unverified.
+5. No authenticator, SyntraKey, WebAuthn, SQLite, IPC, system identity, package, credential, or production coordinator code may be implemented until its own B0 decisions/evidence gates and explicit approval checkpoint are satisfied.
+
+The manual checkpoint file remains an operator-maintained record, not a Guardian runtime checkpoint, durable audit log, or compliance evidence store.
