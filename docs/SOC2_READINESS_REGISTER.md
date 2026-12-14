@@ -1,0 +1,101 @@
+# SOC 2 Readiness — Operating Control Register (Draft)
+
+**Status:** DRAFT — internal readiness planning only. This document is not a SOC 2 report, audit opinion, certification, legal opinion, or assertion that any control has operated effectively over an examination period.
+
+**System:** Syntra Guardian project and any future service or distribution operation that management elects to include in a SOC examination. The in-scope entity, system boundary, service commitments, locations, personnel, data, and subservice organizations have not yet been formally approved.
+
+**Last reconciled:** 2026-12-14. Evidence references must be refreshed when the relevant configuration or implementation changes.
+
+## 1. Purpose and scope decision
+
+This register separates repository and software-engineering evidence from organization-level operating controls. A passing build, GitHub ruleset, CodeQL run, or dependency inventory is evidence for a narrow technical activity; it does not establish that the organization's controls are suitably designed or operated consistently over time.
+
+Before mapping this register to formal criteria, management must define the entity and system to be examined. The current shipped Guardian product is a local, bounded, read-only CLI that calls GitHub APIs when explicitly invoked. It is not currently a hosted review service and does not contain an LLM, RAG service, agent runtime, or persistent agent memory. A future hosted service, managed review operation, SaaS dashboard, agent, or data-processing feature would change the system boundary and risk assessment. The GitHub repository, GitHub Actions, GitHub App, dependency ecosystem, developer machines, credential handling, release/distribution process, and any third-party service relied upon must be considered when deciding what belongs in scope.
+
+The AICPA describes SOC as a suite of CPA assurance offerings concerning system-level controls at service organizations and entity-level controls at other organizations. Its published 2017 Trust Services Criteria resource has revised points of focus from 2022 and covers Security, Availability, Processing Integrity, Confidentiality, and Privacy. The AICPA's SOC resources page also lists a **proposed 2027** Trust Services Criteria and Description Criteria exposure draft dated November 16, 2026. Therefore, this draft intentionally does not hard-code official criterion numbers or claim that a particular criteria version or set of categories applies. Confirm the scope, applicable criteria, and engagement period with a qualified independent CPA before relying on this register for an examination.
+
+References:
+
+- [AICPA — 2017 Trust Services Criteria (with Revised Points of Focus — 2022)](https://www.aicpa-cima.com/resources/download/2017-trust-services-criteria-with-revised-points-of-focus-2022)
+- [AICPA — System and Organization Controls: SOC Suite of Services](https://www.aicpa-cima.com/resources/landing/system-and-organization-controls-soc-suite-of-services/)
+
+## 2. Status definitions
+
+Use these labels consistently:
+
+- **VERIFIED (narrow evidence):** the specific technical or process fact stated is supported by a dated artifact. This is not an auditor's conclusion about suitability or operating effectiveness.
+- **PARTIAL:** a technical component exists, but ownership, policy, operation cadence, evidence, independent review, or verification is missing.
+- **GAP:** no implemented control or sufficient evidence is currently recorded.
+- **NOT ASSESSED:** scope or applicability has not been determined.
+- **NOT APPLICABLE:** use only after management documents and approves the rationale; do not use as a shortcut for an unassessed item.
+
+A control must not be marked VERIFIED solely because a policy document exists. Record design, implementation, owner, operation, exceptions, remediation, and dated evidence separately.
+
+## 3. Draft operating control register
+
+Owner is shown as a **role**, not an assigned individual. Until management formally assigns responsibility, “Repository maintainer” is a proposed interim owner only. A single maintainer is not independent oversight and creates a segregation-of-duties limitation that must be addressed or explicitly accepted in the scope and risk assessment.
+
+| ID | Control objective and minimum operating activity | Proposed owner | Proposed cadence / trigger | Current status | Evidence needed / known gap |
+|---|---|---|---|---|---|
+| SCOPE-01 | Maintain an approved system description: entity, services, users, trust boundaries, data flows, production/development environments, locations, service commitments, exclusions, and subservice organizations. | Management / system owner | At initial scope; annually; on material service or architecture change | NOT ASSESSED | No approved system description or SOC scope decision. Confirm whether the current local CLI/distribution operation is a service-organization system and define any future hosted-service boundary separately. |
+| GOV-01 | Approve security, acceptable-use, access, change, incident, data-handling, retention, vendor, and continuity policies with accountable owners. | Management | Annual review; after material change or incident | GAP | No approved policy suite or policy-approval/effective-date register is recorded. This document is a draft register, not policy approval. |
+| GOV-02 | Assign control owners, decision authority, escalation paths, and an independent oversight/review mechanism. | Management | On role changes; quarterly review of ownership | PARTIAL | A single repository maintainer currently performs development and merge operations. No independent control owner or reviewer is evidenced. |
+| RISK-01 | Maintain an organization-level risk register covering assets, threats, likelihood/impact, treatment, residual risk, accountable owners, and acceptance decisions. | Risk owner / management | At least annually; on material change, incident, or new capability | PARTIAL | Product threat-model documents exist, including future AI/agent/RAG risks, but they are not a complete enterprise risk register and do not document management risk acceptance. |
+| IAM-01 | Provision unique named identities; require MFA where supported; grant least privilege; promptly revoke access on departure or role change; prohibit shared credentials. | Access administrator | On join/change/leave; quarterly access review | PARTIAL | `Protect main` is active with no bypass actors. Repository collaborator/team access, organization access, MFA enforcement, and all connected-app scopes still require an evidence-backed review. |
+| IAM-02 | Review GitHub members, collaborators, teams, App installations, repository selections, tokens, and local administrator access; remove unnecessary access. | Access administrator | Quarterly and after personnel changes | GAP | No dated access-review register or signed review record exists. |
+| IAM-03 | Store private keys and secrets in approved restricted locations; limit access; rotate and revoke on exposure or role change; never commit, log, or paste secrets into reports/chat. | Credential custodian | On creation/rotation; after incident; quarterly inventory | PARTIAL | The local Guardian config directory and App key were observed with restrictive permissions (directory `0700`, key `0600`). A documented rotation/revocation procedure, access list, and evidence of periodic review are not yet recorded. Never put secret values in this register. |
+| SDLC-01 | Route changes to protected branches through pull requests; prohibit force pushes/deletion; require linear history and resolved review conversations. | Repository maintainer | Every change; quarterly ruleset verification | VERIFIED (narrow evidence) | `Protect main` ruleset `28842501` was API-read-back verified on 2026-12-14: active on `main`, no bypass actors, deletion/force-push protection, PR required, linear history, conversation resolution, rebase-only merge, and strict status checks. Zero approvals are configured for the current single-maintainer model; independent review remains a gap. |
+| SDLC-02 | Run required CI, MSRV, and CodeQL checks on each proposed main-branch change; block merge until required contexts pass; retain exact commit/run evidence. | CI owner / repository maintainer | Every PR and material workflow change | VERIFIED (narrow evidence) | `Format, check, test, clippy`, `Rust 1.88 MSRV`, `CodeQL (rust)`, and `CodeQL (actions)` are required. The current mainline checkpoint and recent exact PR heads passed. This does not prove all code defects are found. |
+| SDLC-03 | Perform documented change risk review, test impact analysis, reviewer assignment, approval/exception handling, and rollback planning for material changes. | Engineering owner | Every material change | PARTIAL | PR-based change control and automated tests exist. Independent human approval is zero and rollback/release approval procedures are not documented. Define compensating controls before any Type 2 period. |
+| VULN-01 | Monitor dependency and code-scanning advisories; assign severity; triage, remediate, document exceptions, and verify fixes within approved response targets. | Security owner | Continuous intake; at least weekly triage; on disclosure | PARTIAL | RustSec audit, Dependabot updates, and CodeQL workflows exist. Repository-level Dependabot alert and secret-scanning settings remain unverified, and no approved severity/response SLA or exception register exists. |
+| VULN-02 | Track vulnerabilities and security incidents to closure with severity, affected versions/assets, decision, fix commit, retest, and customer/regulatory assessment where applicable. | Security / incident owner | Per finding or incident | GAP | No central vulnerability/incident register or documented closure evidence process is recorded. |
+| INC-01 | Maintain an incident-response plan covering intake, severity, containment, investigation, communications, evidence preservation, recovery, and post-incident review. | Incident commander / management | Annual review; after incident or material service change | GAP | No approved incident-response policy, contact tree, notification decision process, or incident log is recorded. |
+| INC-02 | Exercise incident response, including a credential exposure and a compromised dependency/workflow scenario; record findings and remediation. | Incident commander | At least annually; after major plan change | GAP | No tabletop or exercise evidence exists. |
+| OPS-01 | Retain security-relevant operational evidence: ruleset snapshots, access reviews, CI run IDs/commit SHAs, CodeQL and RustSec results, exceptions, and incident records. Restrict access and define retention. | Operations / evidence custodian | Continuous collection; quarterly evidence review | PARTIAL | Git history and GitHub Actions records exist, but no approved evidence-retention schedule, controlled evidence repository, or periodic completeness review is documented. |
+| BCP-01 | Define backup, recovery, and continuity requirements for source, configuration, evidence, signing materials, and required service dependencies; test restoration. | Operations owner | Backup schedule; restore test at least annually | GAP | No approved backup/recovery plan, recovery objectives, restoration test, or documented protected backup of critical evidence is recorded. Never treat a Git remote alone as proof of recoverability. |
+| DATA-01 | Classify source code, customer/user content, reports, credentials, logs, and personal information; document where each is stored, transmitted, and accessed. | Data owner / privacy owner | At scope definition; on new data type or integration | NOT ASSESSED | Guardian is local-first, but repositories and PRs may still contain sensitive or personal information. A formal data inventory/classification and data-flow record is absent. |
+| DATA-02 | Define retention, deletion, secure disposal, backup expiry, and legal-hold handling for source snapshots, reports, evidence, logs, and credentials. | Data owner / operations | Annual review; at termination or deletion request | GAP | No approved retention/deletion schedule or disposal evidence process is recorded. |
+| PRIV-01 | Determine whether personal information is collected or processed in the in-scope service; document purpose, minimization, access, retention, disclosures, and applicable obligations. | Privacy owner / management | At scope definition; on new processing | NOT ASSESSED | No formal privacy applicability assessment or data-subject request process is recorded. Do not assume “local-first” means personal data is never encountered. |
+| TPRM-01 | Maintain a vendor/subservice inventory and assess security, availability, confidentiality, processing, contractual commitments, access, and material changes. | Vendor owner / management | Before onboarding; annually; on material change | GAP | GitHub, Actions, CodeQL, RustSec, crates.io, build/toolchain providers, and any future service provider should be scoped. No approved vendor inventory or due-diligence record is present. |
+| TPRM-02 | Maintain a complete dependency and license inventory; evaluate license expressions; approve a policy; automate policy enforcement and exceptions. | Engineering / legal owner | Every dependency change; quarterly review | PARTIAL | `cargo metadata --locked` reports 106 packages, 18 distinct license expressions, and zero missing license declarations/files. This is inventory only; the license policy is not approved. Review CDLA-Permissive-2.0, LGPL alternatives, and compound expressions before distribution. |
+| REL-01 | Control production releases: authorized release approval, reproducible build inputs, SBOM, dependency/license inventory, artifact checksums, signing, provenance/attestation, distribution channel, and rollback/withdrawal. | Release owner | Every release | GAP | No tag/release has been authorized or created. SBOM, checksums, signing, provenance, release approval, and rollback procedures remain release gates. |
+| COMP-01 | Maintain competence and security-awareness evidence for personnel with privileged development, release, or operational access. | Management / people owner | On onboarding; periodic refresh; role change | GAP | No formal role-based training or competence record is maintained. |
+
+## 4. Evidence handling standard (proposed)
+
+For each operating control, retain an evidence record with:
+
+1. Control ID and objective.
+2. Named accountable owner and evidence custodian.
+3. Period covered, event date, and review date.
+4. Source artifact, immutable URL or repository path, and exact commit/run/configuration ID.
+5. Evidence integrity hash where practical.
+6. Reviewer, exception, remediation action, and closure evidence.
+7. Access classification and retention/disposal date.
+
+Do not store private keys, access tokens, customer source snapshots, or raw secrets in the register. Prefer references and cryptographic hashes to sensitive artifact contents. Define a retention schedule and access boundary before using this as audit evidence.
+
+## 5. Initial priority sequence
+
+These are proposed readiness activities, not completed controls or committed deadlines:
+
+1. **Scope and ownership:** decide the entity/system boundary, services and commitments, applicable trust-services categories, control owners, evidence custodian, and independent review arrangements.
+2. **Access and change management:** verify all repository/organization/App access; record a dated access review; retain the exact ruleset; decide how independent review will be achieved while the project has one maintainer.
+3. **Vulnerability and incident operations:** approve severity definitions and remediation targets; create a finding/incident register; approve an incident plan and perform a tabletop exercise.
+4. **Data and third parties:** document data flows, classification, retention, vendor/subservice inventory, and a license-approval policy.
+5. **Continuity and releases:** define backup/recovery objectives and test restoration; define release authorization, SBOM, checksums, signing, and provenance before the first distribution release.
+6. **Independent readiness review:** have a qualified CPA or appropriate assurance adviser confirm scope and applicable criteria before claiming readiness for a SOC examination.
+
+## 6. Decisions required before this register can be approved
+
+- Which legal entity and service/system are in scope, and is the current local CLI/source-distribution operation part of that system?
+- Which Trust Services Categories and service commitments are relevant?
+- Who is the formally accountable control owner, evidence custodian, security/incident lead, and independent reviewer?
+- How will independent review and segregation of duties be achieved with a single maintainer?
+- What severity definitions and remediation targets should apply to vulnerabilities and incidents?
+- Which data classifications, retention periods, backup objectives, and recovery objectives should be approved?
+- Which vendors/subservice organizations are in scope, and what due diligence is required?
+- Which third-party license expressions are permitted, and who approves exceptions?
+- What examination type and period, if any, should be discussed with an independent CPA?
+
+Until those decisions are documented and the controls are implemented and operated with retained evidence, the project should describe this only as **SOC 2 readiness work in progress**. It must not claim SOC 2 compliance, certification, or an assurance report.
