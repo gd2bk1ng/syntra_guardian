@@ -59,14 +59,16 @@ Branch refs use a deliberately conservative ASCII subset: full `refs/heads/` pre
 
 ### 2.2 Path semantics
 
-Paths are exact, case-sensitive, repository-relative POSIX-style strings. They must be ASCII and:
-- cannot be absolute, empty, or end in slash;
-- cannot contain empty, `.`, or `..` components;
-- cannot contain backslash, colon, glob metacharacters, spaces, or control bytes;
-- cannot exceed 1,024 bytes;
-- are limited to 4,096 distinct entries.
+Paths are exact, case-sensitive, repository-relative POSIX-style strings, using the same restrictive lexical namespace as the Phase B capability-coordinator prototype. They must be ASCII and:
+- are limited to 256 entries and 128 KiB of aggregate path bytes;
+- cannot exceed 512 bytes per path, 32 components per path, or 128 bytes per component;
+- cannot be absolute or contain empty, `.` or `..` components;
+- cannot have components ending in dot/space, contain backslash, colon, control bytes, or Windows-invalid `<>:"|?*` characters;
+- cannot contain a Windows device-name stem (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`–`COM9`, or `LPT1`–`LPT9`), including when followed by an extension;
+- cannot contain a `.git` component, in any ASCII case;
+- cannot contain case-insensitive collisions at any component prefix (for example, `Src/lib.rs` and `src/tests.rs` are rejected together).
 
-This intentionally rejects Unicode paths instead of choosing a Unicode normalization rule that could make visually similar path strings ambiguous. The empty set grants no path access. There is no wildcard syntax.
+Interior spaces are allowed; trailing spaces are not. This intentionally rejects Unicode paths instead of choosing a Unicode normalization rule that could make visually similar path strings ambiguous. The empty set grants no path access. There is no wildcard syntax. These are lexical checks only; a future filesystem adapter still requires descriptor-relative path resolution and symlink/mount/race protections.
 
 ### 2.3 Budgets
 
@@ -74,7 +76,7 @@ Budgets use integers only. The per-operation map must contain exactly one entry 
 
 ### 2.4 Network and secret policy
 
-Network egress is either denied or an allowlist of 1–256 exact DNS names for HTTPS over TCP port 443 only. Names must be lowercase ASCII DNS labels, with no wildcard, scheme, port, trailing dot, IP literal, or empty label. The schema does not itself enforce egress; a future adapter must enforce the same value at the actual network boundary.
+Network egress is either denied or an allowlist of 1–256 exact DNS names for HTTPS over TCP port 443 only. Names must be lowercase ASCII DNS labels, with no wildcard, scheme, port, trailing dot, IPv4/IPv6 literal, or empty label. IPv4 literals are explicitly rejected by the validator; IPv6 literals cannot satisfy the DNS-label grammar. The schema does not itself enforce egress; a future adapter must enforce the same value at the actual network boundary.
 
 Secret visibility is a closed enum and is digest-bound. `None` permits no secret metadata or values; `MetadataOnly` permits non-secret metadata but no secret values. Schema v1 cannot represent explicit secret-reference access because it carries no exact reference identifiers; that capability requires a future schema version that binds every reference. This is a declared maximum, not evidence that any secret-handling control is already implemented.
 

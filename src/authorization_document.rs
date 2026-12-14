@@ -4,7 +4,7 @@
 //! authenticate a principal, collect approval, issue a challenge, create a
 //! grant, persist state, or authorize an operation.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ring::digest::{SHA256, digest};
 
@@ -12,10 +12,13 @@ const SCHEMA_VERSION: u16 = 1;
 const DOMAIN_SEPARATOR: &[u8] = b"SYNTRA-GUARDIAN-AUTHORIZATION-DOCUMENT\0";
 const MAX_IDENTIFIER_BYTES: usize = 128;
 const MAX_SUMMARY_BYTES: usize = 4_096;
-const MAX_PATH_BYTES: usize = 1_024;
+const MAX_ALLOWED_PATH_BYTES: usize = 128 * 1024;
+const MAX_PATH_BYTES: usize = 512;
+const MAX_PATH_COMPONENTS: usize = 32;
+const MAX_PATH_COMPONENT_BYTES: usize = 128;
 const MAX_REPOSITORY_NAME_BYTES: usize = 255;
 const MAX_BRANCH_REF_BYTES: usize = 1_024;
-const MAX_PATHS: usize = 4_096;
+const MAX_PATHS: usize = 256;
 const MAX_NETWORK_HOSTS: usize = 256;
 
 /// The only operation vocabulary represented by this authorization schema.
@@ -171,12 +174,7 @@ impl AuthorizationDocument {
         {
             return Err(DocumentError::InvalidOperations);
         }
-        if self.allowed_paths.len() > MAX_PATHS {
-            return Err(DocumentError::TooManyPaths);
-        }
-        for path in &self.allowed_paths {
-            validate_path(path)?;
-        }
+        validate_allowed_paths(&self.allowed_paths)?;
         validate_budgets(&self.budgets, &self.operations)?;
 
         if let NetworkEgress::AllowListed(hosts) = &self.network_egress {
@@ -430,28 +428,88 @@ fn validate_branch_ref(value: &str) -> Result<(), DocumentError> {
     Ok(())
 }
 
+fn validate_allowed_paths(paths: &BTreeSet<String>) -> Result<(), DocumentError> {
+    if paths.len() > MAX_PATHS {
+        return Err(DocumentError::TooManyPaths);
+    }
+
+    let mut total_bytes = 0usize;
+    let mut canonical_prefixes = BTreeMap::<String, String>::new();
+    for path in paths {
+        total_bytes = total_bytes
+            .checked_add(path.len())
+            .filter(|total| *total <= MAX_ALLOWED_PATH_BYTES)
+            .ok_or(DocumentError::TooManyPaths)?;
+        validate_path(path)?;
+
+        let mut prefix = String::new();
+        for component in path.split('/') {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(component);
+            let folded = prefix.to_ascii_lowercase();
+            match canonical_prefixes.get(&folded) {
+                Some(existing) if existing != &prefix => {
+                    return Err(DocumentError::InvalidPath);
+                }
+                Some(_) => {}
+                None => {
+                    canonical_prefixes.insert(folded, prefix.clone());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn validate_path(value: &str) -> Result<(), DocumentError> {
     if value.is_empty()
         || value.len() > MAX_PATH_BYTES
         || value.starts_with('/')
         || value.ends_with('/')
         || !value.is_ascii()
-        || value.contains('\\')
-        || value.contains(':')
-        || value.contains('*')
-        || value.contains('?')
-        || value.contains('[')
-        || value.contains(']')
-        || value
-            .split('/')
-            .any(|part| part.is_empty() || part == "." || part == "..")
-        || value
-            .bytes()
-            .any(|byte| byte.is_ascii_control() || byte == b' ')
     {
         return Err(DocumentError::InvalidPath);
     }
+
+    let mut component_count = 0usize;
+    for component in value.split('/') {
+        component_count += 1;
+        if component_count > MAX_PATH_COMPONENTS
+            || component.is_empty()
+            || component.len() > MAX_PATH_COMPONENT_BYTES
+            || component == "."
+            || component == ".."
+            || component.ends_with('.')
+            || component.ends_with(' ')
+            || component.eq_ignore_ascii_case(".git")
+            || is_windows_device_name(component)
+            || component.bytes().any(|byte| {
+                byte <= 0x1f
+                    || byte == 0x7f
+                    || matches!(byte, b'<' | b'>' | b':' | b'"' | b'\\' | b'|' | b'?' | b'*')
+            })
+        {
+            return Err(DocumentError::InvalidPath);
+        }
+    }
     Ok(())
+}
+
+fn is_windows_device_name(component: &str) -> bool {
+    let stem = component.split('.').next().unwrap_or(component);
+    if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+        .iter()
+        .any(|reserved| stem.eq_ignore_ascii_case(reserved))
+    {
+        return true;
+    }
+
+    let bytes = stem.as_bytes();
+    bytes.len() == 4
+        && (stem[..3].eq_ignore_ascii_case("COM") || stem[..3].eq_ignore_ascii_case("LPT"))
+        && matches!(bytes[3], b'1'..=b'9')
 }
 
 fn validate_dns_name(value: &str) -> Result<(), DocumentError> {
@@ -459,6 +517,7 @@ fn validate_dns_name(value: &str) -> Result<(), DocumentError> {
         || value.len() > 253
         || !value.is_ascii()
         || value != value.to_ascii_lowercase()
+        || value.parse::<std::net::Ipv4Addr>().is_ok()
     {
         return Err(DocumentError::InvalidNetworkPolicy);
     }
@@ -900,6 +959,67 @@ mod tests {
             document.validate(),
             Err(DocumentError::InvalidNetworkPolicy)
         );
+
+        let mut document = fixture();
+        document.network_egress = NetworkEgress::AllowListed(BTreeSet::from(["192.0.2.1".into()]));
+        assert_eq!(
+            document.validate(),
+            Err(DocumentError::InvalidNetworkPolicy),
+            "IPv4 literals are not DNS names"
+        );
+    }
+
+    #[test]
+    fn portable_path_namespace_matches_capability_coordinator() {
+        for invalid_path in [
+            ".git/config",
+            "src/.Git/config",
+            "CON.txt",
+            "nested/Lpt9.log",
+            "component./file",
+            "component /file ",
+            "bad<name>/file",
+            "bad>name/file",
+            "bad|name/file",
+            r#"bad"name/file"#,
+        ] {
+            let mut document = fixture();
+            document.allowed_paths = BTreeSet::from([invalid_path.into()]);
+            assert_eq!(
+                document.validate(),
+                Err(DocumentError::InvalidPath),
+                "path should be rejected: {invalid_path:?}"
+            );
+        }
+
+        let mut document = fixture();
+        document.allowed_paths = BTreeSet::from(["Src/lib.rs".into(), "src/tests.rs".into()]);
+        assert_eq!(document.validate(), Err(DocumentError::InvalidPath));
+
+        let mut document = fixture();
+        document.allowed_paths = BTreeSet::from(["a".repeat(MAX_PATH_BYTES + 1)]);
+        assert_eq!(document.validate(), Err(DocumentError::InvalidPath));
+
+        let mut document = fixture();
+        document.allowed_paths = BTreeSet::from(["a".repeat(MAX_PATH_COMPONENT_BYTES + 1)]);
+        assert_eq!(document.validate(), Err(DocumentError::InvalidPath));
+
+        let mut document = fixture();
+        document.allowed_paths =
+            BTreeSet::from([std::iter::repeat_n("a", MAX_PATH_COMPONENTS + 1)
+                .collect::<Vec<_>>()
+                .join("/")]);
+        assert_eq!(document.validate(), Err(DocumentError::InvalidPath));
+
+        let mut document = fixture();
+        document.allowed_paths = (0..=MAX_PATHS)
+            .map(|index| format!("directory-{index}/file.rs"))
+            .collect();
+        assert_eq!(document.validate(), Err(DocumentError::TooManyPaths));
+
+        let mut document = fixture();
+        document.allowed_paths = BTreeSet::from(["directory with spaces/file.rs".into()]);
+        assert_eq!(document.validate(), Ok(()), "interior spaces remain valid");
     }
 
     #[test]
