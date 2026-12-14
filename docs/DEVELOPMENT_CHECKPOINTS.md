@@ -215,3 +215,12 @@
 - Append-only checkpoint documentation is included in the same PR update. PR #38 remains **DRAFT** until fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and review gates pass.
 - PR #39 and descendants #40–#45 remain untouched. Their recorded old bases and worktrees must be preserved. Rebase them sequentially only after PR #38's new remote head is fixed; wait for the currently running PR #45 exact-head checks to finish before invalidating that head through downstream rebases.
 - No PR is marked ready or merged by this checkpoint. The full Phase B stack remains test-only/design-only and all separate authentication, durability, SyntraKey, production-integration, and SOC 2 gates remain outstanding.
+
+
+## Incremental checkpoint — 2026-12-14: PR #38 traceability matrix synchronized
+
+- Updated `docs/PHASE_B_CAPABILITY_TRACEABILITY.md` to describe the new settlement counter preflight, evidence-append failure fallback, and fail-closed no-partial-mutation behavior introduced at source/test head `8489058640d7d3babf0081855eb5659995c8ac28`.
+- The matrix now links both new settlement overflow tests and accurately records the remaining test-coverage gap: maximum-value cases for aggregate spent operations, output bytes, and execution units remain open. The implementation preflights all four aggregate dimensions through the shared all-or-nothing `add_usage` helper; current maximum-value tests explicitly exercise input bytes and per-operation spent count.
+- Documentation-only synchronization; no Rust source, tests, dependencies, runtime behavior, or authority boundary changed in this checkpoint.
+- Validation: `git diff --check` **PASS**; no trailing whitespace. The Rust gates remain those verified on source/test head `8489058640d7d3babf0081855eb5659995c8ac28`; this document-only commit does not change that tested source.
+- Fresh hosted checks must be observed on the final pushed PR head. PR #38 remains **DRAFT** and stacked on PR #37.
