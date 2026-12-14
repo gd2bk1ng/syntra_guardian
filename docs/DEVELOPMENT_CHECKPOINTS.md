@@ -118,3 +118,26 @@
 - The tests used the current mainline lockfile and current Guardian source; the build reused the existing target directory and was limited to two Cargo jobs. Hosted checks for the new pushed head have not yet been run and are **PENDING / UNVERIFIED**.
 - Before changing GitHub, exact PR #36 metadata still identified remote head `9836e61...`; no remote branch was changed by the local rebase. The rebased branch remains isolated in its dedicated worktree until its checkpoint commit is created and exact-head checks are completed.
 - Production limitations remain unchanged: the coordinator is an in-process test prototype, not a security boundary; no authenticated human approval, durable/cross-process replay protection, complete operation/evidence binding, adapter-owned pre-start proof, bounded durable retention, or production side-effect adapter is provided. B1–B4 and B6–B8 remain open; B5 reserved-counter underflow is addressed by descendant PR #38, while unbounded state remains open. Slice B / SyntraKey B0 remains PARTIAL / BLOCKED.
+## Incremental checkpoint — 2026-12-14: PR #36 hosted gates and PR #37 rebase
+
+### PR #36 exact-head hosted verification
+
+- PR #36 remains **OPEN / DRAFT**, branch `implementation/phase-b-capability-coordinator`, head `812ab0e287b9a54063bb5abd408d4b2fc6969361`, base `main` at `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`.
+- All exact-head required hosted checks are now **PASS**: Guardian Format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions. The CodeQL Rust job completed successfully; no cancelled or in-progress result is being counted as a pass.
+- Exact local gates remain as recorded above: 202 tests, zero failures, plus format, locked check, strict locked Clippy, and diff checks. The last source/test commit is `3fedb9fade6ea51bfed037d69cca5779f4540074`; `812ab0e` is a documentation-only follow-up.
+- No PR review submissions or inline review threads were present at the time of this checkpoint. The PR remains draft pending a coordinated final review of the full dependency stack and explicit maintainer decision; no production capability or side-effect authority is enabled.
+
+### PR #37 hardening branch rebased and locally verified
+
+- PR #37 `test(agent): harden capability coordinator invariants` was previously based on PR #36's original parent commit `19ee2af1197d12a91fb6ec203d9732b1f0ff3616`. The correct recorded old base was used to replay only its seven PR-specific commits onto the updated PR #36 head `812ab0e287b9a54063bb5abd408d4b2fc6969361`.
+- The rebase completed without conflicts. New local head: `10b7d100bb327152b60192b4b5246c56c7aa43b8`; merge base exactly equals the updated PR #36 head.
+- The PR #37 unique patch remains limited to `src/agent_capability.rs` and `docs/PHASE_B_CAPABILITY_TRACEABILITY.md` (40 lines). The traceability document maps the coordinator's contracts, state transitions, authorization inputs, budget effects, evidence/failure semantics, and adversarial tests.
+- Additional hardening covers forged/unknown/stale-generation handle rejection, mutex-poisoning fail-closed behavior, accounting invariants for released/completed/unknown outcomes, and monotonic rejection-evidence sequencing under contention. The implementation remains test-only and disconnected from production CLI and real adapters.
+- Exact local verification on `10b7d100bb327152b60192b4b5246c56c7aa43b8`: `git diff --check` **PASS**; `cargo fmt --all -- --check` **PASS**; `cargo check --all-targets --locked` **PASS**; `cargo test --all-targets --locked` **PASS** (206 tests: 99 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary; zero failures); `cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**.
+- The local rebased branch is not yet pushed at this checkpoint. Remote PR #37 remains at original head `8589314f17ed8bd30b2270714e6517cdf4263c32`, with its base branch ref now resolving to PR #36 head `812ab0e...`.
+
+### Preserved successors and immediate handoff
+
+- PRs #38–#45 remain open drafts and were not modified. Their previously recorded exact heads and sequential parent relationships remain preserved. No refs or worktrees were deleted.
+- Next actions: (1) commit this checkpoint, push PR #37 with a lease against exact remote head `8589314...`, verify remote SHA, (2) confirm PR #37 base resolves to `812ab0e...`, verify exact PR diff and hosted checks, (3) rebase PR #38 onto the new PR #37 head using recorded old base `8589314...`, then proceed sequentially through #45.
+- Continue keeping all capability-coordinator work test-only. Do not merge PR #36/#37 or advance later design/implementation gates solely because CI passes. Complete file-by-file review and keep all unresolved authorization, durability, operational, and security limitations visible.
