@@ -1035,3 +1035,28 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Rust format/check/test/Clippy were not rerun because this PR changes documentation only; no Rust source or dependency changed.
 - Fresh exact-head hosted Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and Dependabot checks are required after push. The historical Guardian CI run on old head `9e27e25` is not evidence for the rebased head.
 - Keep PR #45 **DRAFT**. Push only with a force-with-lease against old remote head `9e27e2500e1f6b3a02a2bea9cabd8d4e3df5f787`, verify the remote read-back and PR base, then poll exact-head checks. Keep all B0 implementation decisions and SyntraKey adoption separately gated.
+
+
+## Incremental checkpoint — 2026-12-14: PR #45 SyntraKey amendment rebased onto current PR #44
+
+### Parent and rebase reconciliation
+
+- PR #45 was rebased from its immediately previous parent PR #44 head `ddc23cccba65035a5303e7b2b5668b4185468255` onto updated PR #44 head `1d8d80781265ff60ee3be35f101aba4a10951646`.
+- All four PR-specific commits replayed. The only conflict was the append-only checkpoint tail; it was resolved by retaining the updated PR #44 implementation-plan checkpoint and prior PR #45 SyntraKey checkpoint. The plan document auto-merged; no historical checkpoint was deleted or rewritten.
+- Updated the plan's parent implementation-plan metadata to PR #44 `1d8d807...`, while retaining the separate design basis PR #43 `d120686...`.
+- Updated the SyntraKey assessment parent checkpoint to PR #44 `1d8d807...` and recorded an evidence refresh date of 2026-12-14.
+- Local PR #45 head after metadata/evidence refresh: `d12e1a92376cdf3eb0a63eac00592ebb64fe6e5c`; exact merge base equals PR #44 `1d8d807...`.
+
+### Evidence and scope
+
+- The plan continues to distinguish Guardian as WebAuthn RP, browser as WebAuthn client, and SyntraKey as a separate FIDO2/CTAP2 authenticator. Linux UHID remains a candidate integration path, not a verified platform claim.
+- The refreshed assessment records `webauthn-rs` 0.6.3 as the latest observed RP candidate (Rust 1.89, MPL-2.0) and 0.5.5 as a Rust-1.88-compatible evaluation candidate only. Neither is approved or selected. Guardian's current MSRV remains Rust 1.88; any increase requires a separate maintainer decision and CI/toolchain change.
+- SyntraKey implementation remains blocked pending explicit licensing, protocol completeness, actual UP/UV and ClientPIN semantics, browser-to-UHID interoperability, credential/key protection, service boundary, packaging, and independent review gates. `soft-fido2` remains an AGPL-3.0 reference, not an approved dependency; `passkey-rs` remains a permissive reference with documented virtual-UHID/ClientPIN gaps.
+- Unique PR #45 patch remains documentation-only: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`, `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`, and this append-only checkpoint log. No source, tests, dependencies, credentials, workflows, permissions, runtime behavior, SyntraKey prototype, or production integration changed.
+
+### Validation and remote handoff
+
+- `git diff --check` **PASS**; no conflict markers or trailing whitespace; relative Markdown link validation **PASS**.
+- Rust gates were not rerun because this rebase and evidence refresh change documentation only. The earlier exact PR #45 head `3d26752...` had Guardian CI and CodeQL pass, but those results do not apply to this new head.
+- PR #45 remote branch remains at previous head `3d26752c158ce9891aaf03e5f5f5ef59cd803131` until a force-with-lease push is performed and read back. Its base must resolve to PR #44 new head `1d8d807...` before push.
+- PRs #40–#44 must be pushed and pass fresh exact-head hosted checks in order before PR #45 is pushed. Keep PR #45 **DRAFT**; no authenticator dependency, implementation, merge, release, or production authorization is approved.
