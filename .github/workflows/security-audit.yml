@@ -36,6 +36,7 @@ jobs:
           persist-credentials: false
 
       - name: Install cargo-audit
+        working-directory: ${{ runner.temp }}
         run: cargo install cargo-audit --version 0.22.2 --locked
 
       - name: Audit committed lockfile
