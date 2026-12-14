@@ -446,34 +446,31 @@ fn verify_repository_installation(
     authorization: &str,
 ) -> Result<(), String> {
     let url = format!("https://api.github.com/repos/{repository}/installation");
-    let response = agent
+    let mut response = agent
         .get(&url)
-        .set("User-Agent", USER_AGENT)
-        .set("Accept", "application/vnd.github+json")
-        .set("X-GitHub-Api-Version", API_VERSION)
-        .set("Authorization", authorization)
+        .header("User-Agent", USER_AGENT)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", API_VERSION)
+        .header("Authorization", authorization)
         .call()
-        .map_err(|error| match error {
-            ureq::Error::Status(401, _) => {
-                "GitHub App JWT was rejected during repository installation lookup".to_owned()
-            }
-            ureq::Error::Status(403, _) => {
-                "GitHub denied repository installation lookup".to_owned()
-            }
-            ureq::Error::Status(404, _) => {
-                "GitHub App is not installed on the requested repository".to_owned()
-            }
-            ureq::Error::Status(_, _) => {
-                "GitHub repository installation lookup was rejected".to_owned()
-            }
-            ureq::Error::Transport(_) => {
-                "GitHub repository installation lookup failed at the transport layer".to_owned()
-            }
+        .map_err(|_| {
+            "GitHub repository installation lookup failed at the transport layer".to_owned()
         })?;
+
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(match status {
+            401 => "GitHub App JWT was rejected during repository installation lookup".to_owned(),
+            403 => "GitHub denied repository installation lookup".to_owned(),
+            404 => "GitHub App is not installed on the requested repository".to_owned(),
+            _ => "GitHub repository installation lookup was rejected".to_owned(),
+        });
+    }
 
     let mut response_body = Zeroizing::new(Vec::new());
     response
-        .into_reader()
+        .body_mut()
+        .as_reader()
         .take(MAX_RESPONSE_BYTES + 1)
         .read_to_end(&mut response_body)
         .map_err(|_| "could not read GitHub repository-installation response".to_owned())?;
@@ -495,46 +492,49 @@ fn request_installation_token(
     );
     let body = installation_token_request_body(repository)?;
 
-    let agent = ureq::AgentBuilder::new()
-        .redirects(0)
-        .timeout_connect(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(30))
+    let agent_config = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .timeout_connect(Some(std::time::Duration::from_secs(10)))
+        .timeout_global(Some(std::time::Duration::from_secs(30)))
         .build();
+    let agent = ureq::Agent::new_with_config(agent_config);
     let authorization = Zeroizing::new(format!("Bearer {jwt}"));
     verify_repository_installation(&agent, config, repository, authorization.as_str())?;
-    let response = agent
+    let mut response = agent
         .post(&url)
-        .set("User-Agent", USER_AGENT)
-        .set("Accept", "application/vnd.github+json")
-        .set("Content-Type", "application/json")
-        .set("X-GitHub-Api-Version", API_VERSION)
-        .set("Authorization", authorization.as_str())
-        .send_string(&body)
-        .map_err(|error| match error {
-            ureq::Error::Status(code, response) => {
-                let mut error_body = Zeroizing::new(Vec::new());
-                let read_result = response
-                    .into_reader()
-                    .take(MAX_RESPONSE_BYTES + 1)
-                    .read_to_end(&mut error_body);
-                let detail = if read_result.is_ok() && error_body.len() as u64 <= MAX_RESPONSE_BYTES
-                {
-                    installation_token_error_detail(code, &error_body)
-                } else {
-                    "github_error_details_unavailable"
-                };
-                format!(
-                    "GitHub rejected the App installation-token request (HTTP {code}) [{detail}]"
-                )
-            }
-            ureq::Error::Transport(_) => {
-                "GitHub App installation-token request failed at the transport layer".to_owned()
-            }
+        .header("User-Agent", USER_AGENT)
+        .header("Accept", "application/vnd.github+json")
+        .header("Content-Type", "application/json")
+        .header("X-GitHub-Api-Version", API_VERSION)
+        .header("Authorization", authorization.as_str())
+        .send(body.as_str())
+        .map_err(|_| {
+            "GitHub App installation-token request failed at the transport layer".to_owned()
         })?;
+
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        let mut error_body = Zeroizing::new(Vec::new());
+        let read_result = response
+            .body_mut()
+            .as_reader()
+            .take(MAX_RESPONSE_BYTES + 1)
+            .read_to_end(&mut error_body);
+        let detail = if read_result.is_ok() && error_body.len() as u64 <= MAX_RESPONSE_BYTES {
+            installation_token_error_detail(status, &error_body)
+        } else {
+            "github_error_details_unavailable"
+        };
+        return Err(format!(
+            "GitHub rejected the App installation-token request (HTTP {status}) [{detail}]"
+        ));
+    }
 
     let mut response_body = Zeroizing::new(Vec::new());
     response
-        .into_reader()
+        .body_mut()
+        .as_reader()
         .take(MAX_RESPONSE_BYTES + 1)
         .read_to_end(&mut response_body)
         .map_err(|_| "could not read GitHub installation-token response".to_owned())?;
