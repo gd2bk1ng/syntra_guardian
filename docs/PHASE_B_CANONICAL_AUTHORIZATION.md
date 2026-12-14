@@ -1,7 +1,7 @@
 # Phase B Slice A: Canonical Authorization Document
 
 **Status:** Slice A implementation proposal; isolated data model only
-**Parent:** PR #40, `f6382ca8007e71eaf7afcd45af42e87aa8c631ca`
+**Parent:** PR #40, `bddf815b05a1b550f32ac85879dccd5559260b09`
 **Implementation branch:** `implementation/phase-b-canonical-authorization-document`
 **Schema:** Authorization document v1
 **Assurance boundary:** Deterministic validation, encoding, digest, and state-transition vocabulary. Not an authenticator, approval service, grant issuer, durable store, or production security boundary.
