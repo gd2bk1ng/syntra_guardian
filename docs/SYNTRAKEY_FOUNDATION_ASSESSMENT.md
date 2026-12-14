@@ -154,14 +154,14 @@ The user's confirmed development environment is Linux Mint 22.3 Zena, x86_64, Ru
 | soft-fido2 is the closest functional prototype reference | Assessment complete; prototype use not yet approved |
 | soft-fido2 is an approved production dependency | Not approved |
 | passkey-rs is a drop-in UHID/ClientPIN solution | Rejected for current feature gap |
-| webauthn-rs 0.6.2 is approved for Guardian | Not approved; B0 review remains |
+| webauthn-rs 0.6.3 is approved for Guardian | Not approved: Rust 1.89 exceeds Guardian MSRV 1.88; 0.5.5 remains an unapproved B0 evaluation candidate |
 | TPM-backed credential protection exists | Not established |
 | Native biometric integration exists | Not established |
 | Browser interoperability on the user's machine is verified | Not verified |
 | SyntraKey repository or source code has been created | No |
 | Guardian dependencies or source have been changed | No |
 
-**Next authorized work:** incorporate the role distinction, candidate findings, and SyntraKey compatibility gates into the Guardian Slice B B0 design. Any new SyntraKey repository, prototype, dependency, cryptographic code, service, packaging, or production integration requires a separate explicit approval.
+**Next authorized work:** complete the read-only B0 compatibility preflight: verify exact Debian/browser builds, localhost WebAuthn behavior, candidate RP library/dependency/licence/advisory details, and (if available) browser-to-UHID interoperability and authenticator classification. The role distinction and SyntraKey gates are already incorporated into the Slice B plan. No dependency, SyntraKey prototype, cryptographic code, service, packaging, or production integration is authorized; each requires a separate explicit approval.
 
 ## 8. Primary evidence and source snapshots
 
@@ -197,7 +197,8 @@ The conclusions above are based on the following public source snapshots. Branch
 
 ### Guardian relying-party candidate and standards
 
-- [webauthn-rs 0.6.2 documentation and release metadata](https://docs.rs/crate/webauthn-rs/0.6.2)
+- [webauthn-rs 0.6.3 documentation and manifest](https://docs.rs/crate/webauthn-rs/0.6.3) — Rust 1.89/MPL-2.0; not compatible with Guardian current Rust 1.88 MSRV.
+- [webauthn-rs 0.5.5 manifest](https://docs.rs/crate/webauthn-rs/0.5.5/source/Cargo.toml) — Rust 1.88/MPL-2.0; B0 evaluation candidate only, not selected or approved.
 - [W3C Web Authentication Level 3](https://www.w3.org/TR/webauthn-3/)
 - [FIDO CTAP specifications](https://fidoalliance.org/specifications/)
 - [Linux UHID userspace API documentation](https://docs.kernel.org/hid/uhid.html)

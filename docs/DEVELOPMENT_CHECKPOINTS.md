@@ -1078,3 +1078,20 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - At checkpoint time, stable format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions were all **IN PROGRESS**. These are the required exact-head gates; parent checks are not substitutes.
 - This checkpoint is documentation-only. No source, tests, dependencies, lockfiles, credentials, workflows, permissions, runtime behavior, SyntraKey prototype, production integration, merge, or release changed or was authorized.
 - Keep PR #45 **DRAFT**. Poll the exact-head runs above; if any fail, inspect the failing job and make only a minimal, verified correction. Do not advance to implementation or merge without separate approval.
+
+
+## Incremental checkpoint — 2026-12-14: SyntraKey assessment stale decision-record correction
+
+### Audit finding and correction
+
+- A second review of PR #45's complete SyntraKey assessment found three stale references in its final decision/evidence section: an obsolete \`webauthn-rs\` 0.6.2 label, a source link to 0.6.2, and a next-work statement saying the role distinction still needed to be added to the Slice B plan.
+- Corrected the decision record to state that 0.6.3 is not approved because it declares Rust 1.89 while Guardian remains on Rust 1.88; 0.5.5 remains a B0 evaluation candidate only. Updated source references to 0.6.3 and 0.5.5 manifests.
+- Corrected the next-work statement: the RP/client/authenticator role distinction and SyntraKey gates are already incorporated in the Slice B plan. Remaining work is read-only B0 compatibility preflight; no dependency, prototype, cryptographic code, service, packaging, or production integration is authorized.
+- A targeted stale-reference scan found no remaining \`webauthn-rs 0.6.2\` decision/source references or obsolete "incorporate the role distinction" instruction.
+
+### Verification and hosted-check handoff
+
+- Before this correction, PR #45 head \`133af1397995477ebfe9066f470edc80486b2d2a\` had Guardian CI run #378 stable and Rust 1.88 jobs **PASS**, CodeQL Actions **PASS**, and CodeQL Rust **IN PROGRESS**. Those results do not apply to the correction commit that follows.
+- The correction is documentation-only. \`git diff --check\` and relative-link validation for both feature documents pass; exact parent remains PR #44 \`1d8d80781265ff60ee3be35f101aba4a10951646\`.
+- Push only with a force-with-lease against the recorded current remote head \`133af1397995477ebfe9066f470edc80486b2d2a\`, verify the remote SHA, then require fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions before considering PR #45 complete.
+- PR #45 remains **DRAFT**. No implementation or merge is authorized.
