@@ -47,7 +47,9 @@ Do not execute pull-request code with privileged credentials. Do not use pull_re
 
 ## Findings and AI
 
-Deterministic findings must identify the rule and evidence. Later AI review must be labeled advisory, cite inspected evidence, distinguish fact from inference, and never approve or merge a change. Model output must be treated as untrusted input.
+Deterministic findings must identify the rule and evidence. The current CLI does not call an LLM, use embeddings/RAG, spawn agents, or maintain agent memory. Any future AI review must be advisory, cite immutable inspected evidence, distinguish fact from inference, and never approve, merge, suppress findings silently, or authorize tools. Model output and every agent handoff remain untrusted input.
+
+Multi-LLM poisoning/collusion, agentjacking, tool/MCP poisoning, RAG backdoors, memory poisoning, retrieval manipulation, context truncation, secret exfiltration, and resource-amplification threats are covered by [the AI, Agent, and Retrieval Threat Model](AI_THREAT_MODEL.md). That document defines mandatory design and adversarial-verification gates before G5 AI assistance, G7 agents/execution, or any RAG/persistent-memory feature. It is a future-feature threat model, not a claim that the current deterministic reviewer detects or prevents all such attacks.
 
 ## Limits
 
