@@ -1,6 +1,6 @@
 # Syntra Guardian
 
-**An open-source, model-agnostic, local-first tool for bounded, read-only GitHub pull-request review in the Syntra ecosystem.**
+**An open-source, local-first tool for bounded, deterministic, read-only GitHub pull-request review in the Syntra ecosystem.**
 
 Syntra Guardian retrieves pull-request metadata and changed-file patches, applies deterministic checks, and produces structured reports with evidence and explicit input-coverage limitations. Its optional trusted-base mode verifies host-controlled policy against the pull request's exact base commit. It supports SyntraLang, Syntra Kernel, Syntra OS, and external repositories without requiring those projects to depend on Guardian.
 
@@ -42,6 +42,7 @@ Current checks are conservative heuristics, not a full Rust semantic analyzer, Y
 ## Security boundaries
 
 - PR contents are untrusted data and are never executed.
+- The current CLI has no LLM, embedding, RAG index, agent runtime, or model-provider integration; these are separately gated future capabilities.
 - The CLI performs GitHub GET requests for review data; App authentication additionally performs the required token-exchange POST.
 - The installation token is restricted to the repository under review and the read permissions required by the current inspector.
 - No GitHub comments, reviews, approvals, merges, pushes, or repository-setting changes are performed.

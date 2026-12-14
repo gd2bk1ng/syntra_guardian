@@ -2,7 +2,7 @@
 
 ## Objective
 
-Build a model-agnostic development partner that can review, plan, implement, test, and explain software changes while keeping authority and enforcement in a trusted host.
+Long-term objective: evolve Guardian into a model-agnostic development partner that can review, plan, implement, test, and explain software changes while keeping authority and enforcement in a trusted host. The currently shipped implementation is the bounded, deterministic, read-only GitHub pull-request reviewer described below; planning, implementation, model integration, and execution are future milestones, not current capabilities.
 
 Guardian must remain independently useful. SyntraLang is an optional policy-contract integration, not a bootstrap dependency. Syntra Kernel and Syntra OS are optional downstream integrations, not prerequisites.
 
