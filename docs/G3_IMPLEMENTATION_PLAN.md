@@ -226,10 +226,10 @@ This plan does not authorize or implement:
 - GitHub App private-key generation, App installation, or live authentication.
 - Defining or expanding trusted-base policy loading is outside this G3 plan; the existing G2 implementation is documented in `G2_TRUSTED_BASE_POLICY_PLAN.md`. Compiled-in rules must never be described as verified repository policy.
 - GitHub comments, reviews, approvals, merges, pushes, or permission changes.
-- AI context packing or model calls (G4).
-- Automated repair or file modification (G5).
-- PR-code execution, sandboxing, or a coding agent (G6).
-- Persistent cross-repository memory/agent behavior (G7).
+- Local report dashboard (G4) and AI context packing or model calls (G5).
+- Automated repair or file modification (G6).
+- PR-code execution, sandboxing, or a coding agent (G7).
+- Persistent cross-repository memory/agent behavior (G8).
 - Caching, finding lifecycle, suppressions, or broad change-impact analysis unless separately scoped and approved after the core G3 evidence contract is stable.
 
 These remain separate design and approval gates. G3 must not quietly expand into them.
