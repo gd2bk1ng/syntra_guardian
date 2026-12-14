@@ -17,6 +17,10 @@ const MAX_ALLOWED_PATH_BYTES: usize = 128 * 1024;
 const MAX_PATH_BYTES: usize = 512;
 const MAX_PATH_COMPONENTS: usize = 32;
 const MAX_PATH_COMPONENT_BYTES: usize = 128;
+const MAX_IDENTIFIER_BYTES: usize = 128;
+const MAX_REPOSITORY_NAME_BYTES: usize = 256;
+const MAX_BRANCH_REF_BYTES: usize = 512;
+const MAX_POLICY_DIGEST_BYTES: usize = 128;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum OperationKind {
@@ -702,16 +706,16 @@ fn ensure_budget(
 
 fn validate_authorization(record: &AuthorizationRecord, now: u64) -> Result<(), Denial> {
     let scope = &record.scope;
-    if record.event_id.is_empty()
-        || record.event_digest.is_empty()
-        || scope.task_id.is_empty()
-        || scope.subject_id.is_empty()
+    if !valid_identifier(&record.event_id, MAX_IDENTIFIER_BYTES)
+        || !valid_identifier(&record.event_digest, MAX_IDENTIFIER_BYTES)
+        || !valid_identifier(&scope.task_id, MAX_IDENTIFIER_BYTES)
+        || !valid_identifier(&scope.subject_id, MAX_IDENTIFIER_BYTES)
         || scope.repository_id == 0
-        || scope.repository_name.is_empty()
+        || !valid_repository_name(&scope.repository_name)
         || !valid_object_id(&scope.base_commit)
         || !valid_object_id(&scope.candidate_commit)
-        || !scope.branch_ref.starts_with("refs/heads/")
-        || scope.policy_digest.is_empty()
+        || !valid_branch_ref(&scope.branch_ref)
+        || !valid_identifier(&scope.policy_digest, MAX_POLICY_DIGEST_BYTES)
         || scope.policy_version == 0
         || scope.operations.is_empty()
         || record.expires_at_monotonic <= now
@@ -738,6 +742,27 @@ fn valid_identifier(value: &str, max_len: usize) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
+}
+
+fn valid_repository_name(value: &str) -> bool {
+    if value.len() > MAX_REPOSITORY_NAME_BYTES {
+        return false;
+    }
+    let mut components = value.split('/');
+    matches!(
+        (components.next(), components.next(), components.next()),
+        (Some(owner), Some(repository), None)
+            if valid_identifier(owner, MAX_IDENTIFIER_BYTES)
+                && valid_identifier(repository, MAX_IDENTIFIER_BYTES)
+    )
+}
+
+fn valid_branch_ref(value: &str) -> bool {
+    const HEADS_PREFIX: &str = "refs/heads/";
+    value.len() <= MAX_BRANCH_REF_BYTES
+        && value
+            .strip_prefix(HEADS_PREFIX)
+            .is_some_and(valid_relative_path)
 }
 
 fn valid_object_id(value: &str) -> bool {
@@ -824,8 +849,15 @@ fn valid_allowed_paths(paths: &BTreeSet<String>) -> bool {
 }
 
 fn validate_request(scope: &GrantScope, request: &OperationRequest) -> Result<(), Denial> {
-    if !valid_identifier(&request.operation_id, 128)
-        || !valid_identifier(&request.idempotency_key, 128)
+    if !valid_identifier(&request.operation_id, MAX_IDENTIFIER_BYTES)
+        || !valid_identifier(&request.idempotency_key, MAX_IDENTIFIER_BYTES)
+        || !valid_identifier(&request.task_id, MAX_IDENTIFIER_BYTES)
+        || !valid_identifier(&request.subject_id, MAX_IDENTIFIER_BYTES)
+        || !valid_repository_name(&request.repository_name)
+        || !valid_object_id(&request.base_commit)
+        || !valid_object_id(&request.candidate_commit)
+        || !valid_branch_ref(&request.branch_ref)
+        || !valid_identifier(&request.policy_digest, MAX_POLICY_DIGEST_BYTES)
     {
         return Err(Denial::ScopeMismatch);
     }
@@ -1111,6 +1143,94 @@ mod tests {
         assert_eq!(
             host.reserve(&handle, differently_cased).err(),
             Some(Denial::InvalidPath)
+        );
+    }
+
+    #[test]
+    fn oversized_authorization_metadata_is_rejected_before_grant_insertion() {
+        let (host, _, handle) = fixture();
+        let original = {
+            let ledger = host.ledger.lock().expect("ledger");
+            ledger
+                .grants
+                .get(&handle.id)
+                .expect("existing grant")
+                .authorization
+                .clone()
+        };
+
+        let mut authorization = original.clone();
+        authorization.event_id = "x".repeat(MAX_IDENTIFIER_BYTES + 1);
+        assert_eq!(host.issue(authorization), Err(Denial::InvalidAuthorization));
+
+        let mut authorization = original.clone();
+        authorization.event_digest = "x".repeat(MAX_IDENTIFIER_BYTES + 1);
+        assert_eq!(host.issue(authorization), Err(Denial::InvalidAuthorization));
+
+        let mut authorization = original.clone();
+        authorization.scope.task_id = "x".repeat(MAX_IDENTIFIER_BYTES + 1);
+        assert_eq!(host.issue(authorization), Err(Denial::InvalidAuthorization));
+
+        let mut authorization = original.clone();
+        authorization.scope.subject_id = "x".repeat(MAX_IDENTIFIER_BYTES + 1);
+        assert_eq!(host.issue(authorization), Err(Denial::InvalidAuthorization));
+
+        let mut authorization = original.clone();
+        authorization.scope.repository_name =
+            format!("owner/{}", "x".repeat(MAX_REPOSITORY_NAME_BYTES));
+        assert_eq!(host.issue(authorization), Err(Denial::InvalidAuthorization));
+
+        let mut authorization = original.clone();
+        authorization.scope.branch_ref = format!("refs/heads/{}", "x".repeat(MAX_BRANCH_REF_BYTES));
+        assert_eq!(host.issue(authorization), Err(Denial::InvalidAuthorization));
+
+        let mut authorization = original.clone();
+        authorization.scope.policy_digest = "x".repeat(MAX_POLICY_DIGEST_BYTES + 1);
+        assert_eq!(host.issue(authorization), Err(Denial::InvalidAuthorization));
+
+        assert_eq!(
+            host.ledger.lock().expect("ledger").grants.len(),
+            1,
+            "invalid authorizations must not insert additional grants"
+        );
+    }
+
+    #[test]
+    fn oversized_request_metadata_is_rejected_before_reservation() {
+        let (host, _, handle) = fixture();
+
+        let mut oversized_task = request("oversized-task");
+        oversized_task.task_id = "x".repeat(MAX_IDENTIFIER_BYTES + 1);
+        assert_eq!(
+            host.reserve(&handle, oversized_task).err(),
+            Some(Denial::ScopeMismatch)
+        );
+
+        let mut oversized_repository = request("oversized-repository");
+        oversized_repository.repository_name =
+            format!("owner/{}", "x".repeat(MAX_REPOSITORY_NAME_BYTES));
+        assert_eq!(
+            host.reserve(&handle, oversized_repository).err(),
+            Some(Denial::ScopeMismatch)
+        );
+
+        let mut oversized_branch = request("oversized-branch");
+        oversized_branch.branch_ref = format!("refs/heads/{}", "x".repeat(MAX_BRANCH_REF_BYTES));
+        assert_eq!(
+            host.reserve(&handle, oversized_branch).err(),
+            Some(Denial::ScopeMismatch)
+        );
+
+        let mut oversized_digest = request("oversized-policy-digest");
+        oversized_digest.policy_digest = "x".repeat(MAX_POLICY_DIGEST_BYTES + 1);
+        assert_eq!(
+            host.reserve(&handle, oversized_digest).err(),
+            Some(Denial::ScopeMismatch)
+        );
+
+        assert!(
+            host.ledger.lock().expect("ledger").reservations.is_empty(),
+            "invalid request metadata must not create reservations"
         );
     }
 
