@@ -1010,3 +1010,28 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Documentation-only. No Rust source/tests, dependencies, Cargo files, runtime, credentials, permissions, authenticator, or approval service changed. No physical FIDO2 test or enrollment is implied.
 - Local validation for the exact PR #44 head: git diff --check PASS; Markdown link check PASS; required B8 vector/invariant assertions PASS; exact parent remains PR #43 880de633d03a51fc725e7d0364d918313ecb81c9. No Rust tests rerun because Rust source and tests are unchanged.
 - Hosted checks must run on the new exact head. PR #44 remains OPEN / DRAFT / UNMERGED, and no Slice B implementation is authorized by this documentation update.
+## Incremental checkpoint — 2026-12-14: PR #45 SyntraKey foundation assessment rebased onto current Slice B plan
+
+### Parent and branch reconciliation
+
+- PR #45 `docs(agent): add SyntraKey authenticator foundation assessment` was rebased from its recorded remote head `9e27e2500e1f6b3a02a2bea9cabd8d4e3df5f787` onto the updated PR #44 implementation-plan head `ddc23cccba65035a5303e7b2b5668b4185468255`.
+- The rebase paused on the SyntraKey amendment because PR #44 had independently updated the WebAuthn candidate evidence from 0.6.2 to 0.6.3/0.5.5. The conflict was resolved by retaining the newer PR #44 MSRV evidence and preserving PR #45's separate authenticator-role, candidate, UHID, ClientPIN, and licensing assessment. The existing rebase was continued; it was not restarted.
+- Rebased PR #45 head before this append-only checkpoint: `d1aa01b2aabb33e54db7b957de3362813e91f02a`. The replayed SyntraKey amendment is `50d4b7c`; the rebased assessment document is retained in the same PR diff.
+- Exact base: `architecture/phase-b-slice-b-implementation-plan` at `ddc23cccba65035a5303e7b2b5668b4185468255`.
+- Original remote PR #45 head remains `9e27e2500e1f6b3a02a2bea9cabd8d4e3df5f787` until a force-with-lease push is completed and read back.
+
+### Conflict-resolution result and scope
+
+- `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` now records the latest observed `webauthn-rs` 0.6.3 release as Rust 1.89/MPL-2.0 and incompatible with Guardian's current Rust 1.88 MSRV; 0.5.5 remains a Rust-1.88-compatible B0 evaluation candidate only. Neither version is selected or approved, and no MSRV increase is authorized.
+- The same plan retains the distinct SyntraKey authenticator role and its separate B0 gates: exact browser-to-UHID interoperability, external/roaming classification, CTAP2 ClientPIN, actual UP/UV behavior, physical-key comparison, and explicit licensing/foundation decision. `soft-fido2` remains an AGPL-3.0 reference, not an approved dependency; `passkey-rs` remains a permissive reference with the documented UHID/ClientPIN gaps.
+- The unique PR #45 feature diff is documentation-only: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` and `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`. This checkpoint adds `docs/DEVELOPMENT_CHECKPOINTS.md` as the append-only operator log.
+- No source, tests, dependencies, lockfiles, credentials, workflows, package configuration, permissions, runtime behavior, approval service, or SyntraKey prototype changed. No B0 implementation, production authority, merge, release, or SOC 2 certification is authorized by this documentation checkpoint.
+
+### Verification and next gate
+
+- Rebase completed successfully; no unresolved index entries or conflict markers remain.
+- `git diff --check` against the updated PR #44 base: **PASS**.
+- Relative Markdown link validation on the two feature documents: **PASS** (2 files checked, 0 missing relative links).
+- Rust format/check/test/Clippy were not rerun because this PR changes documentation only; no Rust source or dependency changed.
+- Fresh exact-head hosted Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and Dependabot checks are required after push. The historical Guardian CI run on old head `9e27e25` is not evidence for the rebased head.
+- Keep PR #45 **DRAFT**. Push only with a force-with-lease against old remote head `9e27e2500e1f6b3a02a2bea9cabd8d4e3df5f787`, verify the remote read-back and PR base, then poll exact-head checks. Keep all B0 implementation decisions and SyntraKey adoption separately gated.
