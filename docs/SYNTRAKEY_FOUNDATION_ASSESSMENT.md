@@ -142,7 +142,7 @@ No SyntraKey implementation may begin until a separate implementation approval c
 7. **Adversarial validation:** protocol tests, fuzzing of CTAP HID framing/CBOR and parser boundaries, malformed and duplicate encodings, PIN retry/lockout tests, credential-isolation tests, concurrency, resource exhaustion, service compromise assumptions, and independent security review before production use.
 8. **Packaging and support:** Debian 13 package build, minimum supported toolchain, runtime library dependencies, upgrade/rollback, uninstall and credential-data retention, and tested Mint compatibility without treating Mint as the sole supported distribution.
 
-The user's confirmed development environment is Linux Mint 22.3 Zena, x86_64, Rust/Cargo 1.99.1, Firefox 161 and Chromium-based Chrome 158. The Firefox executable/package type, geckodriver, actual /dev/uhid permissions, local browser-to-UHID flow, and Debian 13 runtime/build matrix have not yet been verified. No platform-support claim is made from the version strings alone.
+The connected development rig is Linux Mint 22.3 Zena, x86_64, kernel 7.0.0-44-generic, Rust/Cargo 1.99.1, Firefox 162.0 (162.0+linuxmint1), and Google Chrome 159.0.8154.58 (159.0.8154.58-1). A no-secret headless localhost probe confirmed secure-context and WebAuthn API availability in both browsers, but no credential ceremony or authenticator discovery was attempted. The platform-authenticator availability API returned false in headless mode; this does not establish availability in a normal interactive desktop session. /dev/uhid is root:root mode 0600 and the UHID module was not loaded at inspection time. Debian 13 remains the target and has not been tested on this host.
 
 ## 7. Decision record
 
@@ -161,7 +161,7 @@ The user's confirmed development environment is Linux Mint 22.3 Zena, x86_64, Ru
 | SyntraKey repository or source code has been created | No |
 | Guardian dependencies or source have been changed | No |
 
-**Next authorized work:** complete the read-only B0 compatibility preflight: verify exact Debian/browser builds, localhost WebAuthn behavior, candidate RP library/dependency/licence/advisory details, and (if available) browser-to-UHID interoperability and authenticator classification. The role distinction and SyntraKey gates are already incorporated into the Slice B plan. No dependency, SyntraKey prototype, cryptographic code, service, packaging, or production integration is authorized; each requires a separate explicit approval.
+**B0 preflight status (2026-12-14): PARTIAL / BLOCKED.** Exact local Mint/browser builds and localhost WebAuthn API exposure are now recorded; the isolated webauthn-rs 0.5.5 dependency graph is resolved, but its build is blocked by missing OpenSSL development files, Rust 1.88 is not installed locally, and cargo-audit is unavailable. The platform-authenticator availability API returned false in both headless browser runs; normal interactive desktop availability remains untested. No Debian 13 matrix, credential ceremony, or browser-to-UHID interoperability test has been completed; /dev/uhid remains root-only and its module was not loaded. Continue only with read-only evidence collection until the required test environment and tools are explicitly approved. No dependency, SyntraKey prototype, cryptographic code, service, packaging, or production integration is authorized.
 
 ## 8. Primary evidence and source snapshots
 
@@ -198,7 +198,12 @@ The conclusions above are based on the following public source snapshots. Branch
 ### Guardian relying-party candidate and standards
 
 - [webauthn-rs 0.6.3 documentation and manifest](https://docs.rs/crate/webauthn-rs/0.6.3) — Rust 1.89/MPL-2.0; not compatible with Guardian current Rust 1.88 MSRV.
-- [webauthn-rs 0.5.5 manifest](https://docs.rs/crate/webauthn-rs/0.5.5/source/Cargo.toml) — Rust 1.88/MPL-2.0; B0 evaluation candidate only, not selected or approved.
+- [webauthn-rs 0.5.5 manifest](https://docs.rs/crate/webauthn-rs/0.5.5/source/Cargo.toml) — Rust 1.88/MPL-2.0; B0 evaluation candidate only, not selected or approved.\n- [webauthn-rs-core 0.5.5 dependency metadata](https://docs.rs/crate/webauthn-rs-core/0.5.5) — includes OpenSSL and parser/X.509 dependencies.\n- [GHSA-22w3-693w-x895](https://github.com/kanidm/webauthn-rs/security/advisories/GHSA-22w3-693w-x895) — origin-validation suffix issue affecting versions through 0.5.4; fixed in 0.5.5.
 - [W3C Web Authentication Level 3](https://www.w3.org/TR/webauthn-3/)
 - [FIDO CTAP specifications](https://fidoalliance.org/specifications/)
 - [Linux UHID userspace API documentation](https://docs.kernel.org/hid/uhid.html)
+
+
+## 9. B0 local preflight checkpoint — 2026-12-14
+
+The detailed exact-host, browser, UHID, dependency-resolution, build-blocker, advisory, and evidence-path record is maintained in §18 of docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md. The key decision remains unchanged: the 0.5.5 relying-party candidate is not approved; 0.6.3 does not meet Guardian's current Rust 1.88 MSRV. The current host is Linux Mint 22.3 rather than the Debian 13 first-release target. Localhost API presence is verified, but no WebAuthn ceremony or authenticator transport has been tested. The full dependency advisory scan and a reproducible Rust 1.88 build remain outstanding. This assessment does not authorize installation, permission changes, dependency adoption, implementation, or production use.

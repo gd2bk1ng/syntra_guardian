@@ -18,7 +18,7 @@ A successful ceremony may produce only a crate-private, non-serializable `Verifi
 
 Slice B uses process-local challenge and credential state for deterministic development and tests only. It does not claim restart-safe or cross-process replay resistance. Slice C must supply durable state and atomic transactions; Slice D must separately connect verified authorization to durable grant issuance.
 
-The first release target is Debian 13 Trixie on the user's local Linux development environment. Browser support is not inferred from the operating system or user-agent string: exact browser builds and authenticator combinations must be tested and recorded before the platform is declared supported.
+The first release target is Debian 13 Trixie. The connected development host observed during the 2026-12-14 B0 preflight is Linux Mint 22.3, so the Debian 13 package/browser/runtime matrix remains a separate, unverified target. Browser support is not inferred from the operating system or user-agent string: exact browser builds and authenticator combinations must be tested and recorded before the platform is declared supported.
 
 ## 2. Frozen scope and exclusions
 
@@ -111,7 +111,7 @@ The implementation plan does not assert a browser support matrix yet. Before imp
 
 For each exact build, test `window.isSecureContext`, `PublicKeyCredential` availability, registration, assertion, required user verification, credential cancellation, and restart/session behavior. Test both supported loopback address families and the exact configured origin/RP ID. A browser failing any required ceremony is unsupported; there is no insecure-origin fallback.
 
-If SyntraKey is used as the authenticator, separately verify that the exact browser build discovers the Linux UHID device, classifies it as an external/roaming USB authenticator, completes CTAP HID/CTAP2 registration and assertion, and honours required user verification. Do not request or advertise platform attachment for a virtual USB device. A physical FIDO2 key remains a supported alternative and a useful control test. The user's reported Firefox 161 and Chrome 158 versions are inputs to this test matrix; package type and local UHID interoperability are not yet verified.
+If SyntraKey is used as the authenticator, separately verify that the exact browser build discovers the Linux UHID device, classifies it as an external/roaming USB authenticator, completes CTAP HID/CTAP2 registration and assertion, and honours required user verification. Do not request or advertise platform attachment for a virtual USB device. A physical FIDO2 key remains a supported alternative and a useful control test. A read-only headless local probe on 2026-12-14 observed Firefox 162.0 (firefox package 162.0+linuxmint1) and Google Chrome 159.0.8154.58 (google-chrome-stable package 159.0.8154.58-1) on Linux Mint 22.3. Both exposed the WebAuthn APIs and treated http://127.0.0.1 as a secure context. In these headless runs, isUserVerifyingPlatformAuthenticatorAvailable() resolved to false; this is not evidence about platform-authenticator availability in a normal interactive desktop session. This was an API-availability probe only: no navigator.credentials.create() or .get() call, credential creation, registration, assertion, or authenticator discovery occurred. The first-release Debian 13 package/browser matrix remains untested, and local UHID interoperability remains unverified.
 
 ## 5. WebAuthn library and cryptographic policy
 
@@ -493,3 +493,53 @@ The plan is ready for implementation approval only when:
 - Every adversarial acceptance case maps to a test.
 - Process-local limitations and Slice C/D/E dependencies remain explicit.
 - No implementation, production authority, merge, or release permission is inferred from plan acceptance.
+
+
+## 18. B0 compatibility preflight evidence snapshot — 2026-12-14
+
+**Status: PARTIAL / BLOCKED.** This is a read-only compatibility and dependency preflight, not implementation approval or dependency selection.
+
+### 18.1 Host and exact browser builds
+
+- The connected development rig is Linux Mint 22.3 Zena (Ubuntu Noble base), x86_64, kernel 7.0.0-44-generic. This is not Debian 13 Trixie. Debian 13 remains the intended first-release target; its package/browser matrix has not been exercised on this host.
+- Host rustc/cargo are 1.99.1. Installed rustup toolchains are stable (1.99.1) and 1.85.0; Rust 1.88 is not installed locally. The host toolchain therefore cannot independently establish the Guardian Rust 1.88 MSRV build.
+- Firefox is /usr/bin/firefox, version 162.0, package firefox version 162.0+linuxmint1, sourced from the Linux Mint Zena upstream repository.
+- Google Chrome is version 159.0.8154.58, package google-chrome-stable version 159.0.8154.58-1, sourced from Google's stable APT repository.
+
+### 18.2 No-secret localhost WebAuthn API probe
+
+A temporary static page was served only on 127.0.0.1:18765; the page did not contain a challenge, account, credential, or secret. Firefox 162.0 and Chrome 159.0.8154.58 both reported:
+
+- window.isSecureContext === true for http://127.0.0.1.
+- PublicKeyCredential is available.
+- navigator.credentials is available, with create and get methods.
+- PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() is available and resolved to false in both headless runs. This headless-only result does not establish platform-authenticator availability or unavailability in a normal interactive desktop session.
+
+This confirms secure-context treatment and API exposure only. It does not prove registration/assertion success, required-UV enforcement, RP/origin validation, browser-to-authenticator transport, or support for any particular authenticator. No create()/get() ceremony was invoked and no credential was created. The same result was observed in both browsers using a Chrome DOM capture and a Firefox headless screenshot.
+
+### 18.3 Linux UHID readiness
+
+- /dev/uhid exists as character device 10:239 with owner/group root:root and mode 0600.
+- The running kernel configuration reports CONFIG_UHID=m and CONFIG_HIDRAW=y; modinfo uhid finds the installed uhid.ko.zst module. /sys/module/uhid and /sys/class/misc/uhid were absent during inspection, so the UHID module was not loaded at that time.
+- /dev/hidraw0 and /dev/hidraw1 are also root-only (0600).
+- No geckodriver, chromedriver, Selenium, or Playwright installation was found. No UHID virtual authenticator was created or exposed during this inspection; no browser-to-UHID test was attempted.
+
+**Result:** browser discovery, external/roaming classification, CTAP HID/CTAP2 exchange, ClientPIN, real UP/UV, cancellation, and physical-key comparison remain untested. Do not relax device permissions or load/configure UHID as part of this read-only checkpoint.
+
+### 18.4 webauthn-rs 0.5.5 isolated dependency evaluation
+
+- An isolated scratch manifest pinned webauthn-rs = 0.5.5; it did not modify Guardian's Cargo.toml, Cargo.lock, source, CI, or configuration.
+- Cargo resolved 101 dependency packages for x86_64-unknown-linux-gnu with incompatible-rust-versions = fallback. No resolved package that declares rust-version declared a version above 1.88; 13 packages omit rust-version, so their MSRV remains unverified from metadata. The webauthn-rs and webauthn-rs-core 0.5.5 crates declare Rust 1.88 and MPL-2.0.
+- The normal dependency tree includes webauthn-rs-core 0.5.5, which uses OpenSSL (openssl 0.10.82, openssl-sys 0.9.118) alongside parser, randomness, serialization, and X.509 dependencies. This creates a native OpenSSL development dependency for a Linux build.
+- A host cargo check --locked attempt using Rust 1.99.1 stopped in openssl-sys: the host has OpenSSL runtime 3.0.13 but no libssl-dev package and no openssl.pc for pkg-config. This is an environment prerequisite failure, not evidence that the crate's Rust code fails to compile. No package was installed and no retry was made.
+- cargo-audit is not installed. A full RustSec audit of the resolved dependency graph was therefore NOT performed. The reviewed upstream advisory GHSA-22w3-693w-x895 affects webauthn-rs-core/webauthn-authenticator-rs through 0.5.4 and is patched in 0.5.5; its documented origin-suffix issue is relevant when subdomain-origin allowance is enabled (disabled by default). This one advisory check is not a substitute for a full graph audit.
+- License metadata was present for all 101 resolved packages, but automated metadata presence is not a legal compatibility review. No SBOM approval or licence decision is made.
+
+### 18.5 Evidence, decision, and remaining gates
+
+- Evidence is retained under ~/.syntra-guardian/b0-preflight-20261214/, including the probe HTML, Chrome DOM output, Firefox screenshot, isolated manifest and lockfile, Cargo metadata, dependency tree, and failed build log. SHA-256 digests were recorded during the run.
+- The isolated candidate resolution is useful evidence, but the build, exact Rust 1.88 verification, full advisory scan, exact-byte/parser/API review, Debian 13 matrix, actual registration/assertion, and UHID interoperability remain incomplete.
+- webauthn-rs 0.5.5 remains an evaluation candidate only. It is not selected or approved. Version 0.6.3 remains incompatible with the current Rust 1.88 MSRV unless a separate MSRV decision is made.
+- No Guardian source, tests, dependencies, lockfiles, package files, runtime behavior, credentials, device permissions, kernel state, or GitHub settings changed. No SyntraKey prototype, CTAP implementation, or production integration was created.
+
+**B0 gate remains closed.** To continue beyond this read-only snapshot, the remaining environment blockers must be addressed explicitly: a Debian 13 test environment, a reproducible Rust 1.88 build environment, OpenSSL development headers for the candidate build, and a full dependency advisory scan. UHID/browser tests require an independently reviewed test authenticator and a deliberate device-access design; do not broaden /dev/uhid permissions to make the test pass.
