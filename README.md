@@ -49,6 +49,10 @@ Current checks are conservative heuristics, not a full Rust semantic analyzer, Y
 - The legacy CLI invocation (without `--trust-config` and `--report-format v2`) remains schema v1 and compiled-in-rule only. Supplying both flags enables explicit trusted-base mode: Guardian uses the host-controlled repository allowlist, requires the scoped read-only GitHub App token, loads policy from the PR's exact base commit, verifies the Git object and content identity, and fails closed if required policy cannot be verified. Target policy is additive and cannot weaken Guardian's compiled-in security invariants. Guardian does not publish GitHub reviews; branch-protection/ruleset enforcement is not established by policy provenance.
 - Human maintainers retain approval and merge authority.
 
+## Installation
+
+Syntra Guardian is currently distributed as source; prebuilt binary downloads and tagged releases are not yet available. See the [installation and upgrade guide](docs/INSTALL.md) for Rust requirements, source installation, updates, removal, and trusted-base configuration.
+
 ## Development
 
     cargo fmt --all -- --check
