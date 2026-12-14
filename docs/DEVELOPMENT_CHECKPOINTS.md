@@ -786,3 +786,27 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 2. Poll PR #41 CodeQL Rust and PR #42 all required exact-head checks; any queued/running/cancelled/neutral/skipped check is not a pass.
 3. Rebase PR #44 from its recorded old PR #43 parent `7eb4b4e60226ce5cdae0dc8897c5100a56fd5ee7` onto the new PR #43 head. Then rebase PR #45 from its recorded old PR #44 parent `d3448357d941c7e9e04d99e9bb7f44174bfa1cb6` onto the new #44 head.
 4. Keep PRs #41–#45 drafts until parent ordering, exact-head CI, security review, and the explicitly separate Slice B implementation approval are complete.
+
+
+## Incremental checkpoint — 2026-12-14: PR #43 design-review amendments rebased onto current PR #42
+
+### Parent and rebase reconciliation
+
+- PR #43 was rebased from its immediately previous parent PR #42 head `155f01253fbbd7bfc2e25995a0ab5c5a6e7263d0` onto updated PR #42 head `be0ec7be7f77a96cbd7734b5a80b7084a85f6213`.
+- All three PR-specific documentation commits replayed. The only conflict was the append-only checkpoint tail; it was resolved by retaining both PR #42 and PR #43 checkpoint entries. No historical checkpoint was deleted or rewritten.
+- Updated the design-review document's Parent metadata to PR #42 exact head `be0ec7...`.
+- Local PR #43 head after metadata correction: `7df29beb97847504a36ce6efcda5c36de3ab576d`; exact merge base equals PR #42 `be0ec7...`.
+
+### Design scope and validation
+
+- Unique PR #43 patch remains documentation-only: `docs/PHASE_B_SLICE_B_DESIGN_REVIEW_AMENDMENTS.md` (188 lines, 10 level-two sections) and this append-only checkpoint log.
+- The amendments preserve the separate approval design and clarify WebAuthn client-data validation, approval assurance, initial principal model, implementation decisions, and adversarial acceptance tests. They remain a design-review/implementation-planning gate, not an implementation authorization.
+- No source, tests, dependencies, credentials, workflows, permissions, runtime behavior, authenticator integration, durable storage, production authorization, or repository side effects changed.
+- Structure validation: **PASS** (188 lines; 10 level-two sections); relative Markdown link validation: **PASS**; no trailing whitespace, no conflict markers, and `git diff --check` **PASS**.
+
+### Remote handoff and sequencing
+
+- PR #43 remote branch remains at previous head `2216f395160fff9c39de36fdd7cd1f68db4df1e3` until a force-with-lease push is performed and read back. Its base must resolve to PR #42 new head `be0ec7...` before push.
+- PR #42 must be pushed and pass fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions before PR #43 is pushed. Parent and previous-head checks do not substitute.
+- Keep PR #43 **DRAFT**. After PR #42 gates pass, push with a lease against old head `2216f39...`, verify remote/base, update PR metadata, and poll exact-head checks. Continue #44–#45 sequentially.
+- No implementation, authenticator integration, production authorization, merge, release, or SOC 2 certification is authorized by this design-review document.
