@@ -57,3 +57,38 @@
 3. Repeat formatting, locked check, locked tests, strict locked Clippy, and diff checks on the exact rebased PR #36 head. Push with an expected-head lease and verify the remote SHA matches local.
 4. Review the coordinator file-by-file against the Phase A/Phase B contracts, record any finding before expanding scope, and keep the PR draft until all parent/implementation gates pass.
 5. Continue G3.4 operational/release gates as separately evidenced work. Do not treat the Phase B test prototype as shipped Guardian functionality.
+
+
+## Incremental checkpoint — 2026-12-14: Phase B parent merged; child rebased
+
+### Phase B plan PR #35
+
+- PR #35 was merged by rebase after every required exact-head check succeeded on plan head `e4aa9c6e36d33e6b6e01b74fda22748a4a4e00b0`: Guardian Format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions all **PASS**.
+- The settlement-evidence P2 review finding is resolved. The merged contract requires `ConsumedOutcomeUnknown`, no budget refund, coordinator poisoning, and denial of every later issue/revoke/reserve/settle operation after a settlement-evidence append failure, even if accounting appears consistent.
+- Merge commit and new protected `main`: `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`.
+- Post-merge checks on this commit: Guardian CI **PASS** (Format/check/test/Clippy and Rust 1.88 MSRV); CodeQL Actions **PASS**; CodeQL Rust was still **IN PROGRESS** at this checkpoint. Do not report post-merge CodeQL as complete until its exact check-run conclusion is successful.
+
+### Phase B implementation PR #36
+
+- PR #36 remains **OPEN / DRAFT**. It is deliberately a `#[cfg(test)]` in-process prototype with no production CLI, filesystem, process, network, credential, model, persistence, or real side-effect adapter integration.
+- Its local worktree branch `review/pr36-portable-paths` has been rebased to the merged parent baseline. Exact merge base is current `main` `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`.
+- Latest exact source/test commit: `3fedb9fade6ea51bfed037d69cca5779f4540074` (`feat(agent): bound coordinator metadata fields`). The path-hardening and settlement-evidence regression commits are included in its history.
+- The PR diff against current `main` is limited to four paths: `src/agent_capability.rs`, `src/lib.rs`, `docs/DEVELOPMENT_CHECKPOINTS.md`, and `docs/ROADMAP.md`. The PR #35 design document and Phase A/ADR files are already on `main` and are not duplicated in the child diff.
+- Portable path grammar: maximum 256 allowed paths, 128 KiB aggregate path bytes, 512 bytes per path, 32 components, 128 bytes per component; ASCII-only slash-separated paths, exact allowlist spelling, no empty/dot/parent components, case-fold prefix collisions, Windows-invalid characters/device names, `.git`, trailing dot/space, or overlong paths.
+- Added metadata bounds: event/task/subject identifiers at 128 bytes; canonical `owner/repository` names at 256 bytes total; `refs/heads/` refs at 512 bytes; policy digests at 128 bytes. Authorization metadata is validated before grant insertion, and matching request metadata is validated before reservation. Adversarial tests confirm oversized values create neither grants nor reservations.
+- Settlement-evidence append failure is tested to consume the affected reservation as outcome unknown, poison the ledger, and deny future reserve, revoke, and issue attempts.
+- Exact local verification on rebased source/test head `3fedb9fade6ea51bfed037d69cca5779f4540074`: `cargo fmt --all -- --check` **PASS**; `cargo check --all-targets --locked` **PASS**; `cargo test --all-targets --locked` **PASS** (202 tests: 95 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review engine, 6 trust boundary; zero failures); `cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check origin/main...HEAD` and worktree `git diff --check` **PASS**.
+- At the time of this note, GitHub PR #36 still points to its prior remote head `8a515255d09ca33ef8eec09140a898c7f9f8715f` and old stacked base. The rebased local branch must be pushed with a force-with-lease against that exact old remote head; then update PR #36's base to `main` and verify the remote head and exact-head hosted checks. Keep it draft until all gates/review are complete.
+
+### Preserved downstream Phase B stack
+
+- PRs #37–#45 remain open drafts and were not modified in this checkpoint. They are stacked sequentially: #37 on #36, #38 on #37, #39 on #38, #40 on #39, #41 on #40, #42 on #41, #43 on #42, #44 on #43, and #45 on #44.
+- Their recorded heads and base SHAs are preserved on GitHub and in local review worktrees. Do not merge or mass-rebase them out of order. After #36 is accepted/merged, rebase each successor in dependency order, verify its unique patch and security boundaries, run exact-head local/hosted checks, and update the PR base to its new parent only after successful rebase.
+
+### Immediate next actions
+
+1. Push the rebased PR #36 branch using a lease against prior remote head `8a515255d09ca33ef8eec09140a898c7f9f8715f`; verify GitHub reports the exact local head.
+2. Update PR #36's base from the obsolete parent branch to `main`; verify only the four intended files appear in the PR diff.
+3. Poll post-merge CodeQL Rust for commit `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2` and exact-head CI/CodeQL/MSRV for PR #36. Any cancelled/neutral/queued/in-progress result remains unverified, not a pass.
+4. Keep PR #36 draft and continue file-by-file review before marking it ready or merging.
+5. Continue G3.4 release gates independently; the pending operational/assurance items recorded in the prior checkpoint remain open. G4 dashboard work remains gated on G3.4 release readiness.
