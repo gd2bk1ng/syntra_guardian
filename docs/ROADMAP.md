@@ -27,7 +27,7 @@ A milestone is complete only when implementation, adversarial tests, documentati
 - [x] Verify local formatting, compilation, tests, and Clippy on constrained hardware.
 - [x] Verify hosted CI on the foundation branch.
 - [x] Verify that an active ruleset protects `main` and identify its configured required CI check.
-- [ ] Align the ruleset's required checks with the current CI, MSRV, and CodeQL job names, and require branches to be up to date before merge.
+- [ ] Apply and re-fetch the complete main-branch ruleset baseline in REPOSITORY_HARDENING.md: require CI, MSRV, both CodeQL jobs, strict up-to-date checks, and review-thread resolution; keep zero approvals while there is one maintainer. The current GitHub connector is read-only for ruleset writes.
 
 ## G1 — Read-only PR inspection
 
@@ -90,7 +90,7 @@ G3.0, G3.1a–d, and the G3.2 test/API, workflow, and incomplete-listing correct
 ### G3.4 closeout gates identified by the 2026-12-13 repository audit
 
 - [x] Align the README's opening description with the shipped bounded, read-only reviewer; remove unimplemented planning, coding, and testing capabilities from the product summary.
-- [ ] Update the GitHub repository's public description to match the implemented bounded, read-only pull-request reviewer. The current repository metadata still advertises an AI agent with self-coding, testing, and governed autonomy; the README and Cargo package description are already corrected. The available GitHub integration can inspect but cannot edit this repository setting.
+- [ ] Update the GitHub repository's public description to match the implemented bounded, read-only pull-request reviewer. The current repository metadata still advertises an AI agent with self-coding, testing, and governed autonomy; the README and Cargo package description are corrected. The available GitHub integration can inspect but cannot edit this repository setting; see REPOSITORY_HARDENING.md.
 - [x] Resolve the installation-path review finding on PR #70 and resolve its review thread. The clone destination and update commands consistently use `$HOME/syntra_guardian`; package verification and the fresh-clone install/update/reinstall/uninstall lifecycle passed. The PR is open, non-draft, and mergeable; its exact latest head must have all Guardian CI/MSRV, CodeQL Rust/Actions, and RustSec checks green before merge authorization.
 - [x] Add `--locked` to the Clippy command in `.github/workflows/ci.yml` in PR #71. The local locked-Clippy run and exact-head Guardian CI/MSRV and CodeQL Rust/Actions all passed. PR #71 remains open and unmerged pending maintainer authorization.
 - [ ] Update the active `Protect main` ruleset to require `Format, check, test, clippy`, `Rust 1.88 MSRV`, `CodeQL (rust)`, and `CodeQL (actions)`; require branches to be up to date and all review threads to be resolved before merge. Keep required human approvals at zero while this is a single-maintainer project, and do not require the weekly/path-filtered RustSec audit on every PR. The current ruleset (ID `28842501`, inspected 2026-12-14) requires only the main CI check, permits stale branches, and does not require review-thread resolution.
@@ -127,6 +127,24 @@ The dashboard is a human-facing observability interface for Guardian, not a seco
 - [ ] Add live GitHub status and governance views only as a later opt-in slice; the dashboard must never approve, comment, merge, push, alter policies, or change repository settings.
 
 The initial implementation should use the smallest maintainable UI stack that meets these requirements. A richer frontend framework or background service requires a separate measured justification and security review.
+
+## AI, multi-agent, and retrieval security gates
+
+**Mandatory cross-cutting requirements for G5, G7, G8, and any RAG or persistent-memory feature.** See [AI_THREAT_MODEL.md](AI_THREAT_MODEL.md) for the threat register, architecture rules, and adversarial test programme.
+
+- [ ] Preserve the current deterministic, read-only CLI as a model-free baseline; optional AI must not become a runtime dependency.
+- [ ] Treat PR/repository content, retrieved documents, tool descriptions/results, model output, memory, and every agent handoff as untrusted data. Never elevate embedded instructions into host policy.
+- [ ] Define a host-owned, least-privilege capability broker; models cannot create tools, expand permissions, select arbitrary destinations, or grant themselves access.
+- [ ] Keep credentials outside model context, RAG indexes, agent workspaces, reports, and logs; test secret-canary exfiltration paths.
+- [ ] Require source/revision/hash provenance and access-control enforcement for every retrieved chunk; isolate repositories and tenants; test RAG poisoning, stale indexes, ACL bypass, chunk/ranking manipulation, and deletion.
+- [ ] Require typed, versioned, scope-bound agent handoffs; test agentjacking, role impersonation, cross-agent poisoning/collusion, replay, and cross-task leakage.
+- [ ] Do not treat model consensus as independent evidence or authorization. Preserve disagreement and validate security claims against deterministic checks and authoritative sources.
+- [ ] Bound model calls, tokens, context bytes, agents, recursion, tools, retrieval, retries, time, memory, disk, and network; cancellation and exhaustion must fail closed.
+- [ ] Maintain a versioned adversarial corpus for direct/indirect prompt injection, multimodal payloads, tool/MCP poisoning, Unicode/parser differentials, context truncation, provider/model supply-chain changes, and novel observed techniques.
+- [ ] Require explicit, transaction-bound human approval for any future consequential action; approval expires and is invalidated by changes to action, target, or parameters.
+- [ ] Publish residual risks and measured attack outcomes; never claim immunity to prompt injection or novel attacks.
+
+No G5/G7/G8 AI, agent, RAG, or memory capability may be considered complete until its applicable threat-model gates and adversarial regression suite pass on the exact reviewed commit.
 
 ## G5 — Review productivity and optional AI assistance
 
