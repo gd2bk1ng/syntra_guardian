@@ -12,6 +12,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
+const MAX_ALLOWED_PATHS: usize = 256;
+const MAX_ALLOWED_PATH_BYTES: usize = 128 * 1024;
+const MAX_PATH_BYTES: usize = 512;
+const MAX_PATH_COMPONENTS: usize = 32;
+const MAX_PATH_COMPONENT_BYTES: usize = 128;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum OperationKind {
     InspectSnapshot,
@@ -713,11 +719,7 @@ fn validate_authorization(record: &AuthorizationRecord, now: u64) -> Result<(), 
     {
         return Err(Denial::InvalidAuthorization);
     }
-    if scope
-        .allowed_paths
-        .iter()
-        .any(|path| !valid_relative_path(path))
-    {
+    if !valid_allowed_paths(&scope.allowed_paths) {
         return Err(Denial::InvalidAuthorization);
     }
     if scope
@@ -743,14 +745,82 @@ fn valid_object_id(value: &str) -> bool {
 }
 
 fn valid_relative_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.starts_with('/')
-        && !path.contains('\\')
-        && !path.contains(':')
-        && !path.contains('\0')
-        && path
-            .split('/')
-            .all(|part| !part.is_empty() && part != "." && part != "..")
+    if path.is_empty() || path.len() > MAX_PATH_BYTES || !path.is_ascii() || path.starts_with('/') {
+        return false;
+    }
+
+    let mut component_count = 0usize;
+    for component in path.split('/') {
+        component_count += 1;
+        if component_count > MAX_PATH_COMPONENTS
+            || component.is_empty()
+            || component.len() > MAX_PATH_COMPONENT_BYTES
+            || component == "."
+            || component == ".."
+            || component.ends_with('.')
+            || component.ends_with(' ')
+            || component.eq_ignore_ascii_case(".git")
+            || is_windows_device_name(component)
+            || component.bytes().any(|byte| {
+                byte <= 0x1f
+                    || byte == 0x7f
+                    || matches!(byte, b'<' | b'>' | b':' | b'"' | b'\\' | b'|' | b'?' | b'*')
+            })
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_windows_device_name(component: &str) -> bool {
+    let stem = component.split('.').next().unwrap_or(component);
+    if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+        .iter()
+        .any(|reserved| stem.eq_ignore_ascii_case(reserved))
+    {
+        return true;
+    }
+
+    let bytes = stem.as_bytes();
+    bytes.len() == 4
+        && (stem[..3].eq_ignore_ascii_case("COM") || stem[..3].eq_ignore_ascii_case("LPT"))
+        && matches!(bytes[3], b'1'..=b'9')
+}
+
+fn valid_allowed_paths(paths: &BTreeSet<String>) -> bool {
+    if paths.len() > MAX_ALLOWED_PATHS {
+        return false;
+    }
+
+    let mut total_bytes = 0usize;
+    let mut canonical_prefixes = BTreeMap::<String, String>::new();
+    for path in paths {
+        total_bytes = match total_bytes.checked_add(path.len()) {
+            Some(total) if total <= MAX_ALLOWED_PATH_BYTES => total,
+            _ => return false,
+        };
+        if !valid_relative_path(path) {
+            return false;
+        }
+
+        let mut prefix = String::new();
+        for component in path.split('/') {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(component);
+            let folded = prefix.to_ascii_lowercase();
+            match canonical_prefixes.get(&folded) {
+                Some(existing) if existing != &prefix => return false,
+                Some(_) => {}
+                None => {
+                    canonical_prefixes.insert(folded, prefix.clone());
+                }
+            }
+        }
+    }
+    true
 }
 
 fn validate_request(scope: &GrantScope, request: &OperationRequest) -> Result<(), Denial> {
@@ -937,6 +1007,110 @@ mod tests {
         assert_eq!(
             host.reserve(&handle, request("revoked")).err(),
             Some(Denial::Revoked)
+        );
+    }
+
+    #[test]
+    fn portable_path_grammar_rejects_ambiguous_and_unbounded_paths() {
+        assert!(valid_relative_path("README.md"));
+        assert!(valid_relative_path("src/project tests/file_name.rs"));
+
+        for invalid in [
+            "/etc/passwd",
+            "src/../secret",
+            "src//file.rs",
+            "./Cargo.toml",
+            "src/./file.rs",
+            "src\\file.rs",
+            "C:/secret.txt",
+            "src/name:stream",
+            "src/file.rs.",
+            "src/file.rs ",
+            "src/CON",
+            "src/con.txt",
+            "src/PRN.log",
+            "src/COM1.txt",
+            "src/LPT9.data",
+            "src/.git/config",
+            "src/.GIT/config",
+            "src/bad<name>.rs",
+            "src/bad|name.rs",
+            "src/control\u{0001}.rs",
+            "src/café.rs",
+        ] {
+            assert!(
+                !valid_relative_path(invalid),
+                "unexpectedly accepted {invalid:?}"
+            );
+        }
+
+        assert!(!valid_relative_path(&"x".repeat(MAX_PATH_BYTES + 1)));
+        assert!(!valid_relative_path(&format!(
+            "{}/file.rs",
+            "x".repeat(MAX_PATH_COMPONENT_BYTES + 1)
+        )));
+        assert!(!valid_relative_path(
+            &vec!["x"; MAX_PATH_COMPONENTS + 1].join("/")
+        ));
+    }
+
+    #[test]
+    fn allowed_path_set_rejects_case_fold_collisions_and_excessive_scope() {
+        let directory_collision = ["Src/lib.rs", "src/tests.rs"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>();
+        assert!(!valid_allowed_paths(&directory_collision));
+
+        let file_collision = ["src/Lib.rs", "src/lib.rs"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>();
+        assert!(!valid_allowed_paths(&file_collision));
+
+        let unambiguous = ["src/lib.rs", "src/tests.rs"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>();
+        assert!(valid_allowed_paths(&unambiguous));
+
+        let excessive = (0..=MAX_ALLOWED_PATHS)
+            .map(|index| format!("dir{index}/file.rs"))
+            .collect::<BTreeSet<_>>();
+        assert!(!valid_allowed_paths(&excessive));
+    }
+
+    #[test]
+    fn grant_issuance_rejects_case_ambiguous_allowed_path_prefixes() {
+        let (host, _, handle) = fixture();
+        let mut authorization = host
+            .ledger
+            .lock()
+            .expect("ledger")
+            .grants
+            .get(&handle.id)
+            .expect("grant")
+            .authorization
+            .clone();
+        authorization.event_id = "auth-case-fold-collision".into();
+        authorization.scope.allowed_paths = ["Src/lib.rs", "src/tests.rs"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(
+            host.issue(authorization).err(),
+            Some(Denial::InvalidAuthorization)
+        );
+    }
+
+    #[test]
+    fn request_path_requires_exact_allowlist_spelling() {
+        let (host, _, handle) = fixture();
+        let mut differently_cased = request("case-mismatch");
+        differently_cased.path = Some("SRC/lib.rs".into());
+        assert_eq!(
+            host.reserve(&handle, differently_cased).err(),
+            Some(Denial::InvalidPath)
         );
     }
 
