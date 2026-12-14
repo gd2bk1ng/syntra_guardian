@@ -1,8 +1,8 @@
 # Syntra Guardian
 
-**An open-source, model-agnostic development review and governance tool for the Syntra ecosystem.**
+**An open-source, model-agnostic, local-first tool for bounded, read-only GitHub pull-request review in the Syntra ecosystem.**
 
-Syntra Guardian is being built to inspect, review, plan, implement, test, and explain software changes under explicit human-defined constraints. It supports SyntraLang, Syntra Kernel, Syntra OS, and external repositories without requiring those projects to depend on Guardian.
+Syntra Guardian retrieves pull-request metadata and changed-file patches, applies deterministic checks, and produces structured reports with evidence and explicit input-coverage limitations. Its optional trusted-base mode verifies host-controlled policy against the pull request's exact base commit. It supports SyntraLang, Syntra Kernel, Syntra OS, and external repositories without requiring those projects to depend on Guardian.
 
 ## Current implementation
 
