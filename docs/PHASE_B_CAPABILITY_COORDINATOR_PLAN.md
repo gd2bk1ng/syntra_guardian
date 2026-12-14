@@ -2,7 +2,7 @@
 
 **Status:** Proposed design; no runtime implementation or authority granted.  
 **Parent:** Phase A engineering contracts, PR #34.  
-**Baseline:** Guardian `main` at `36f49c2d91860ee017aa0f0878e20ebe56e7a0d3`; Phase A and G2 work remain separate draft branches.  
+**Baseline:** Guardian `main` at `3babf87f62c654b95bb5b55695b370e73d89fa37` (2026-12-14). The G2 trusted-base and hardening work is merged; Phase A PR #34 is the accepted design contract pending its final merge.
 **Decision owner:** Single accountable maintainer.  
 **Scope:** A deterministic, in-process authorization coordinator exercised only through simulated operations and adversarial tests.
 
@@ -80,6 +80,20 @@ A host-issued grant binds immutable values:
 
 No wildcard operation, repository, branch, or path scope is permitted in the prototype. No capability to modify Guardian's own global invariants can be represented.
 
+
+### 3.4 Bounded, portable path namespace
+
+The simulated prototype does not need full operating-system path support. To make comparisons deterministic and avoid ambiguous aliases before any later adapter is designed, version 1 uses this deliberately restrictive lexical namespace:
+
+- At most 256 allowed paths per grant; each path is 1–512 ASCII bytes, at most 32 components, and each component is 1–128 bytes.
+- Components are separated only by `/`. Reject absolute paths, empty components, `.`/`..`, trailing dot/space, backslash, colon, NUL/control bytes, and Windows-invalid `<>:"|?*` characters.
+- Reject Windows device-name stems (case-insensitive `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`–`COM9`, and `LPT1`–`LPT9`) and any `.git` component (case-insensitive).
+- Reject non-ASCII path bytes in this prototype. This avoids Unicode normalization and confusable-character ambiguity; it is an explicit v1 limitation, not a claim that Unicode paths are inherently unsafe.
+- The allowed-path set must not contain case-insensitive collisions at any component prefix. For example, `Src/lib.rs` and `src/tests.rs` are ambiguous on case-insensitive filesystems and are rejected together.
+- An operation request must use the exact path spelling present in the grant. No case folding or normalization is performed at request time.
+
+These are lexical checks only. They do not establish filesystem safety, symlink safety, mount confinement, or race resistance. No path is opened or written by this prototype. A future workspace adapter requires a separate OS-specific, descriptor-relative path-resolution design and acceptance tests.
+
 ### 3.3 Closed operation vocabulary
 
 Begin with simulated, non-side-effecting operation kinds only:
@@ -97,7 +111,7 @@ For each request, the coordinator performs one atomic validation-and-reservation
 1. Resolve the opaque grant reference in the host-owned registry.
 2. Verify grant is active, unexpired using a monotonic clock, and not revoked.
 3. Match subject, task, repository ID/name, branch, base/candidate commits, policy digest, operation kind, and path scope exactly.
-4. Reject malformed or ambiguous paths; reject absolute paths, parent traversal, empty/dot components, platform separator ambiguity, and any path outside the exact allowlist. No filesystem path is opened by this prototype.
+4. Validate the path against the prototype's deliberately narrow portable-path grammar, then require an exact allowlist match. Reject absolute paths, parent traversal, empty/dot components, platform separator ambiguity, case-fold collisions, non-ASCII/normalization-ambiguous paths, Windows device names/invalid characters, `.git` components, and overlong paths. No filesystem path is opened by this prototype.
 5. Check request idempotency key and reject replay/duplicate operation IDs.
 6. Atomically reserve all applicable budget dimensions before returning a permit.
 7. Append an authorization/reservation evidence event.
@@ -149,7 +163,7 @@ Each event binds task, grant, subject, repository ID, branch, base/candidate com
 
 Never record secret values, private keys, access tokens, Authorization headers, or raw secret-bearing environment values. Sanitize rejected input; do not echo untrusted payloads into evidence.
 
-The first prototype uses an in-memory sink to test event semantics and ordering only. This is **not** tamper-resistant or durable audit evidence. Before any production claim, a separate storage design must enforce append-only writes, authenticated event origin, integrity protection, concurrency ordering, key custody/rotation where signatures are used, retention, access control, backup, and recovery.
+The first prototype uses an in-memory sink to test event semantics and ordering only. This is **not** tamper-resistant or durable audit evidence. Grant and request fields, identifiers, and the path namespace must be bounded before allocation/iteration. Before any production claim, a separate storage design must enforce append-only writes, authenticated event origin, integrity protection, concurrency ordering, key custody/rotation where signatures are used, retention, access control, backup, and recovery.
 
 ## 7. Failure semantics
 
@@ -174,8 +188,14 @@ The prototype is not accepted on happy-path tests alone. Required negative and c
 - Agent cannot construct, clone, serialize, modify, or self-issue a valid grant handle.
 - Unknown, forged, stale-generation, cross-task, cross-subject, cross-repository, cross-branch, base-commit-mismatch, candidate-mismatch, and policy-digest-mismatch references are denied.
 - Operation not in the closed grant set is denied.
-- Path absolute, traversal, empty, dot, separator-confused, case/normalization-ambiguous, and out-of-scope requests are denied.
+- Path absolute, traversal, empty, dot, separator-confused, case/normalization-ambiguous, non-ASCII, overlong, Windows-reserved, `.git`, and out-of-scope requests are denied; case-fold collisions in any allowed-path prefix reject the grant.
 - No wildcard silently broadens a scope.
+
+### Bounded input and path namespace
+- Oversized grant identifiers, scope strings, path counts, paths, and path components are rejected before grant insertion.
+- Non-ASCII paths, Windows-invalid characters/device names, trailing dot/space, and `.git` components are denied.
+- Case-fold collisions across full paths or shared directory prefixes reject the grant.
+- A request that changes only path case is denied; exact allowlist spelling is required.
 
 ### Lifecycle, expiry, and revocation
 - Expired grants fail before reservation.
