@@ -1,8 +1,8 @@
 # Phase A — Engineering Contracts and Threat Model
 
-**Status:** Design proposal; no runtime authority or implementation enabled  
-**Parent decision:** [Autonomous Engineering Agent Mandate](AUTONOMOUS_ENGINEERING_AGENT_ADR.md)  
-**Date:** 2026-12-07  
+**Status:** Design proposal; no runtime authority or implementation enabled
+**Parent decision:** [Autonomous Engineering Agent Mandate](AUTONOMOUS_ENGINEERING_AGENT_ADR.md)
+**Date:** 2026-12-07
 **Scope:** Capability contract, task lifecycle, checkpoint contract, evidence contract, threat model, and acceptance gates
 
 ## 1. Purpose and non-goals
@@ -413,18 +413,21 @@ No code execution, repository write capability, GitHub permission change, policy
 
 ## 12. Reconciliation against the current implementation baseline
 
-**Reviewed baseline:** `main` at `36f49c2d91860ee017aa0f0878e20ebe56e7a0d3`.  
-**Review method:** source/document inspection of `src/main.rs`, `src/review.rs`, `src/lib.rs`, `src/github_app.rs`, `docs/POLICY_MODEL.md`, and `.github/workflows/ci.yml`. This is an architecture reconciliation, not a full security audit.
+**Reviewed baseline:** `main` at `1235178ccda2f6c9aa8b8da16414c6d3828a1bbf` (2026-12-14), after the Phase A parent mandate PR #33 was merged. The reconciliation is against the shipped reviewer and does not treat the future-agent design documents as implemented capability.
+**Review method:** source/document inspection of `src/main.rs`, `src/review.rs`, `src/lib.rs`, `src/github_app.rs`, `docs/POLICY_MODEL.md`, `docs/SECURITY_MODEL.md`, `docs/AI_THREAT_MODEL.md`, and `.github/workflows/ci.yml`. This is an architecture reconciliation, not a full security audit.
 
 ### 12.1 Verified current-state observations
 
-- The CLI is a single-shot read-only PR review command. It fetches PR metadata and bounded changed-file pages, constructs a snapshot, runs deterministic review rules, and emits schema-v1 JSON.
+- The CLI is a single-shot, bounded, deterministic, read-only PR review command. It fetches PR metadata and bounded changed-file pages, constructs a snapshot, runs deterministic review rules, and emits schema-v1 JSON by default. Trusted-base schema-v2 evaluation is a separate explicit opt-in requiring `--trust-config PATH --report-format v2`.
 - The review engine has bounded file/patch handling, explicit incomplete-input limitations, and deterministic checks. Its report is not an agent task/evidence lifecycle.
-- Policy provenance types validate metadata shape and reject a PR-origin label, but those types alone do not authenticate a trusted base or prove branch protection. The host adapter must establish trust.
-- The current GitHub App client requests/accepts read-only PR/metadata permissions. The current workflow has repository contents read permission for checkout/CI and no write permissions; checkout does not persist credentials.
-- The current implementation has no autonomous orchestrator, host capability coordinator, task state machine, checkpoint store, agent workspace manager, sandbox executor, append-only evidence service, or branch/PR write adapter.
-- The current implementation does not execute PR-controlled code. This remains the required boundary.
-- The current main branch does not contain the unmerged G2-P2 stack. PRs #30–#32 remain separate open draft work, with exact-base policy loading, request hardening, and SHA-256/App-permission changes represented on those branches rather than in this baseline.
+- Policy provenance types validate metadata shape and reject a PR-origin label, but provenance metadata alone does not authenticate a trusted base or prove branch protection. The trusted-base loader and host adapter must establish the repository/base/policy identity before evaluation.
+- The GitHub App client uses read-only repository/PR access. CI uses contents read for checkout and has no repository write permissions; checkout does not persist credentials. No write token, comment, review, commit, push, or PR mutation adapter is part of the shipped reviewer.
+- The current implementation has no autonomous orchestrator, production host capability coordinator, task state machine, checkpoint store, agent workspace manager, sandbox executor, durable append-only evidence service, or branch/PR write adapter.
+- The current implementation does not execute PR-controlled code and does not invoke an LLM, embedding/RAG pipeline, or persistent agent memory. This remains the required boundary until separately reviewed implementation gates are passed.
+- G2 trusted-base integration and object-format support are already merged. PRs #30–#32 delivered the core trusted-policy/schema-v2 and object-format integration; follow-on hardening merged through #46–#49 and #51; diagnostics and bounded PR-file handling merged through #53–#57. PR #50 is a G3 workflow-evidence bound, #52 reconciled G2 status, and #58 records historical SHA-256 smoke evidence. These are mainline capabilities, not open draft work.
+- Two controlled GitHub-App-authenticated SHA-256 trusted-mode smoke tests passed on pre-merge code checkpoints `34e7131cbea1991d47708aa3d50334803927c478` and `3034ced4f1086c33ac1c405af62ac82f9baeed5f` against the same dedicated private fixture and PR #1. They do not establish a smoke test on the reviewed `main` baseline or broad operational reliability; a current-main trusted-mode SHA-256 smoke test remains outstanding.
+- The active `Protect main` ruleset (ID `28842501`) was read back on 2026-12-14. It targets only `refs/heads/main`, has no bypass actors, blocks deletion and non-fast-forward updates, requires PRs, linear history, and review-thread resolution, allows rebase only, requires strict/up-to-date checks, and has zero required approvals. The exact required checks are `Format, check, test, clippy`, `Rust 1.88 MSRV`, `CodeQL (rust)`, and `CodeQL (actions)`.
+- PR #33, now merged, records the future product mandate only. It does not add runtime components or grant production execution, repository-write, approval, merge, or release authority.
 
 ### 12.2 Architecture implications
 
@@ -433,7 +436,7 @@ No code execution, repository write capability, GitHub permission change, policy
 3. **Treat current provenance types as descriptive only.** Capability or evidence contracts must never interpret a valid-looking commit hash or `BaseRevision` label as authenticated trust. Trusted-base authentication remains the responsibility of the host adapter and its verified policy loader.
 4. **Keep GitHub authentication read-only until the separately gated write phase.** No write token, comment, review, commit, push, or PR mutation capability is added by Phase A.
 5. **Keep sandbox execution separate from source editing.** A disposable worktree/clone is a workspace isolation measure, not proof that build scripts or PR code can safely execute.
-6. **Reconcile with G2 only after its actual merge/rebase checkpoint.** The Phase A branch must not assume G2 PR code is present. When the G2 stack changes the main baseline, repeat this source reconciliation and resolve conflicts explicitly before implementing dependent interfaces.
+6. **Build on the verified G2 baseline without confusing it with agent capability.** The G2 trusted-base loader, schema-v2 report path, read-only App checks, and bounded collection hardening are already part of `main`. Phase A must use those verified interfaces where appropriate while keeping the current reviewer read-only; it must not add a write adapter or treat G2 provenance as a host authorization grant.
 
 ### 12.3 Contract refinements required before implementation
 
