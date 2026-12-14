@@ -27,11 +27,11 @@ The Rust compiler must be version 1.88 or newer.
 
 ## Install from the source repository
 
-Clone the repository and install the `guardian` executable into the user's local prefix:
+Clone the repository into the documented `$HOME/syntra_guardian` checkout path and install the `guardian` executable into the user's local prefix. The fixed checkout path keeps the update commands below consistent regardless of the directory from which installation begins:
 
 ```sh
-git clone https://github.com/gd2bk1ng/syntra_guardian.git
-cd syntra_guardian
+git clone https://github.com/gd2bk1ng/syntra_guardian.git "$HOME/syntra_guardian"
+cd "$HOME/syntra_guardian"
 cargo install --path . --locked --root "$HOME/.local"
 ```
 
