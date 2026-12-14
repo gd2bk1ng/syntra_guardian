@@ -8,6 +8,7 @@ All notable changes to Syntra Guardian will be documented here.
 
 - Add source installation, upgrade, and removal guidance, including the trusted-base prerequisites and current platform/release limitations.
 - Align crate package metadata with the currently implemented read-only pull-request review capability.
+- Clarify the README's opening description so it reflects the shipped bounded, read-only pull-request reviewer rather than future agent capabilities.
 
 ### Added
 
