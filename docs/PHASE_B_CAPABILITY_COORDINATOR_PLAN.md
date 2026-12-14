@@ -1,8 +1,8 @@
 # Phase B Prototype Plan: Host-Side Capability Coordinator
 
 **Status:** Proposed design; no runtime implementation or authority granted.
-**Parent:** Phase A engineering contracts, PR #34.
-**Baseline:** Guardian `main` at `3babf87f62c654b95bb5b55695b370e73d89fa37` (2026-12-14). The G2 trusted-base and hardening work is merged; Phase A PR #34 is the accepted design contract pending its final merge.
+**Parent:** Phase A engineering contracts, PR #34 (merged).
+**Baseline:** Guardian `main` at `fd5add933a629312aec7d0fa0219f859e4fa680e` (2026-12-14), after Phase A PR #34 merged. G2 trusted-base, read-only App, object-format, and G2-P2 hardening work is already on main; this plan does not depend on unmerged G2 branches.
 **Decision owner:** Single accountable maintainer.
 **Scope:** A deterministic, in-process authorization coordinator exercised only through simulated operations and adversarial tests.
 
