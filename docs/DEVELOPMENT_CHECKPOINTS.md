@@ -288,3 +288,26 @@
 - GitHub PR #38 base has now been retargeted from PR #37's retired branch to `main`; API read-back confirms base commit `8e460eddd072afc86a57dc3407d244b920a4c0ce`.
 - The current branch is pushed after this base change to request a fresh `pull_request` synchronization run against `main`. The new exact-head hosted checks, not the earlier stacked-parent checks, determine acceptance.
 - PR #38 remains open/ready for review, with its three-path test-only diff and B5 reserved-counter underflow correction. Unbounded state, durable persistence/replay, authenticated approval, production adapter and SyntraKey B0 gates remain open.
+## Incremental checkpoint — 2026-12-14: PR #39 authorization-consumption rebase
+
+### Hosted stack status
+
+- PR #37 exact head `18279d9e48eb2f1507cb52819b2854aba09ace1f` now has all required hosted checks **PASS**: Guardian CI (format/check/test/Clippy), Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions.
+- PR #38 exact head `13b5401ee36de303edcbc8ed0d41d1cdf0eefe42` has Guardian CI, Rust 1.88 MSRV, and CodeQL Actions **PASS**; CodeQL Rust was still **IN PROGRESS** at this checkpoint. It is not fully hosted-verified until that job succeeds.
+
+### PR #39 rebase and local verification
+
+- PR #39 `feat(agent): enforce one-time authorization consumption` was replayed from its recorded old base `d6600f04a0e30ba2ac9d5c0dad826bb36ce38592` onto the updated PR #38 head `13b5401ee36de303edcbc8ed0d41d1cdf0eefe42`. All ten PR-specific commits replayed cleanly.
+- New local PR #39 head: `849674ae9816ba7d38fd3427207af2b42e605c82`; merge base exactly equals PR #38 head `13b5401...`.
+- Unique patch remains three intended files: `src/agent_capability.rs`, `docs/PHASE_B_CAPABILITY_TRACEABILITY.md`, and `docs/PHASE_B_ONE_TIME_AUTHORIZATION.md`. The change adds process-local one-time authorization-event consumption, binds grant issuance evidence to event ID and digest, preflights grant/evidence counters, and preserves authorization retryability if evidence append fails before grant insertion.
+- Adversarial tests cover exact replay, changed-digest replay, concurrent issuance (only one grant succeeds), evidence failure/retry, and grant/evidence counter preflight. The one-time authorization document explicitly states the input record is trusted host input; this prototype does not authenticate a human, prove scope presentation/approval, or persist event consumption across process restarts. Durable transactional storage, authenticated ingress, and side-effect adapters remain separate approval gates.
+- Exact local verification on `849674ae9816ba7d38fd3427207af2b42e605c82`: `git diff --check` **PASS**; `cargo fmt --all -- --check` **PASS**; `cargo check --all-targets --locked` **PASS**; `cargo test --all-targets --locked` **PASS** (214 tests: 107 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary; zero failures); `cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**.
+- Remote PR #39 remains at its original head `0aeedcf8804c84c6262afe5f9e20d55f7324e4f2` until the checkpoint is committed and pushed with a lease. Its base branch now resolves to PR #38 new head `13b5401...`.
+
+### Immediate next actions
+
+1. Commit this checkpoint; push PR #39 with a lease against old remote head `0aeedcf...`; verify remote SHA and PR base SHA.
+2. Verify fresh exact-head hosted CI/MSRV/CodeQL Rust/Actions on PR #39. Keep draft until all checks/reviews are complete.
+3. Rebase PR #40 (design-only authenticated authorization ingress and durable consumption) from its recorded old parent PR #39 head `0aeedcf...` onto the new PR #39 head. Retain its explicit non-implementation boundaries and B0 blockers.
+4. Continue PRs #41–#45 in order. Do not turn the proposed WebAuthn, SQLite, virtual authenticator, or SyntraKey design into implementation without the separately specified evidence and explicit approval gates.
+5. Keep all Phase B implementation test-only and disconnected from production execution. No filesystem/process/network/model/GitHub operations, credentials, persistence, production grant issuance, repository writes, reviews, commits, pushes, merges, releases, or deployments are enabled by these prototypes.
