@@ -66,11 +66,7 @@ These are separate from the branch ruleset:
 - GitHub Actions default token permission set to read-only; individual workflows grant only required permissions.
 - Actions pinned to immutable full commit SHAs; review update PRs before adoption.
 - No unnecessary GitHub App repository access or write permissions.
-- Repository public description accurately reflects the shipped implementation.
-
-Recommended public description:
-
-> Local-first, bounded, read-only GitHub pull-request reviewer with deterministic checks, structured evidence, and optional trusted-base policy verification.
+- The public repository description intentionally expresses the long-term product vision. It may remain broader than today's shipped CLI; the README and Cargo package metadata are the authoritative descriptions of currently implemented behavior. Revisit the public description only if its wording becomes materially misleading or the product direction changes.
 
 ## Verification and change control
 
