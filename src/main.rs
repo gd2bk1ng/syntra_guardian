@@ -957,35 +957,30 @@ fn get_json_with_timeouts_and_size<T: for<'de> Deserialize<'de>>(
             "GitHub request timeouts must be nonzero".to_owned(),
         ));
     }
-    let agent = ureq::AgentBuilder::new()
-        .redirects(0)
-        .timeout_connect(connect_timeout)
-        .timeout(total_timeout)
+    let config = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .timeout_connect(Some(connect_timeout))
+        .timeout_global(Some(total_timeout))
         .build();
+    let agent = ureq::Agent::new_with_config(config);
     let mut request = agent
         .get(url)
-        .set("User-Agent", USER_AGENT)
-        .set("Accept", "application/vnd.github+json")
-        .set("X-GitHub-Api-Version", api_version);
+        .header("User-Agent", USER_AGENT)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", api_version);
     if let Some(token) = auth_token {
         // Keep the application-owned authorization-header buffer short-lived.
         let authorization = Zeroizing::new(format!("Bearer {token}"));
-        request = request.set("Authorization", authorization.as_str());
+        request = request.header("Authorization", authorization.as_str());
     }
-    let response = request.call().map_err(|error| {
-        JsonFetchError::Other(match error {
-            ureq::Error::Status(code, _) => {
-                format!("GitHub API returned HTTP {code} for {url}")
-            }
-            ureq::Error::Transport(error) => {
-                format!("GitHub API transport error: {error}")
-            }
-        })
-    })?;
-    if !(200..300).contains(&response.status()) {
+    let mut response = request
+        .call()
+        .map_err(|error| JsonFetchError::Other(format!("GitHub API transport error: {error}")))?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
         return Err(JsonFetchError::Other(format!(
-            "GitHub API returned HTTP {} for {url}",
-            response.status()
+            "GitHub API returned HTTP {status} for {url}"
         )));
     }
 
@@ -994,7 +989,8 @@ fn get_json_with_timeouts_and_size<T: for<'de> Deserialize<'de>>(
     let read_limit = max_response_bytes.saturating_add(1);
     let mut body = Vec::new();
     response
-        .into_reader()
+        .body_mut()
+        .as_reader()
         .take(read_limit)
         .read_to_end(&mut body)
         .map_err(|error| {
