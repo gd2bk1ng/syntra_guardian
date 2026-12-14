@@ -630,6 +630,39 @@ mod tests {
     }
 
     #[test]
+    fn app_jwt_rs256_signing_round_trips_with_the_selected_crypto_provider() {
+        use jsonwebtoken::{DecodingKey, Validation, decode};
+
+        // This fixture is a public, test-only private key. It is never used for
+        // real GitHub App authentication or production configuration.
+        let private_key = include_bytes!("../tests/fixtures/github_app_test_rsa_private_key.pem");
+        let claims = super::JwtClaims {
+            iss: "syntra-guardian-test-app",
+            iat: 1_800_000_000,
+            exp: 1_800_000_480,
+        };
+        let signing_key = super::EncodingKey::from_rsa_pem(private_key)
+            .expect("test RSA private key should parse");
+        let mut header = super::Header::new(super::Algorithm::RS256);
+        header.typ = Some("JWT".to_owned());
+        let token = super::encode(&header, &claims, &signing_key)
+            .expect("RS256 signing should succeed with the selected provider");
+
+        let public_key = include_bytes!("../tests/fixtures/github_app_test_rsa_public_key.pem");
+        let verification_key =
+            DecodingKey::from_rsa_pem(public_key).expect("test RSA public key should parse");
+        let mut validation = Validation::new(super::Algorithm::RS256);
+        validation.validate_exp = false;
+        let decoded = decode::<serde_json::Value>(&token, &verification_key, &validation)
+            .expect("RS256 signature should verify with the selected provider");
+
+        assert_eq!(decoded.header.alg, super::Algorithm::RS256);
+        assert_eq!(decoded.claims["iss"], "syntra-guardian-test-app");
+        assert_eq!(decoded.claims["iat"], 1_800_000_000);
+        assert_eq!(decoded.claims["exp"], 1_800_000_480);
+    }
+
+    #[test]
     fn app_authentication_is_disabled_when_no_values_are_set() {
         assert!(config_from_values(None, None, None).unwrap().is_none());
     }
