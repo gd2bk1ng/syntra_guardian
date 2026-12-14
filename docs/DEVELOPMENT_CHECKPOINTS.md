@@ -250,3 +250,30 @@
 3. Rebase PR #40 (design-only authenticated authorization ingress and durable consumption) from its recorded old parent PR #39 head `0aeedcf...` onto the new PR #39 head. Retain its explicit non-implementation boundaries and B0 blockers.
 4. Continue PRs #41–#45 in order. Do not turn the proposed WebAuthn, SQLite, virtual authenticator, or SyntraKey design into implementation without the separately specified evidence and explicit approval gates.
 5. Keep all Phase B implementation test-only and disconnected from production execution. No filesystem/process/network/model/GitHub operations, credentials, persistence, production grant issuance, repository writes, reviews, commits, pushes, merges, releases, or deployments are enabled by these prototypes.
+
+
+## Incremental checkpoint — 2026-12-14: PR #39 rebased onto settlement-hardened PR #38
+
+### Parent and rebase reconciliation
+
+- PR #38's updated remote head is `bcd6f3cfc68c21446de5234d704e0db13a3ee22c`, based on PR #37 `18279d9e48eb2f1507cb52819b2854aba09ace1f`.
+- PR #39 was rebased from its immediately previous parent head `13b5401ee36de303edcbc8ed0d41d1cdf0eefe42` onto the updated PR #38 head `bcd6f3c...`. The 11 PR-specific commits replayed; no commit was skipped.
+- Source conflict resolution preserved both changes: PR #38's preflighted atomic settlement logic and PR #39's authorization-provenance fields. The settlement evidence event retains `grant_id` plus explicit `None` authorization-event fields; no reservation reference to the old mutable borrow was reintroduced.
+- The append-only checkpoint conflict was resolved by retaining the PR #38 settlement/traceability entries and the earlier PR #39 authorization-consumption history. No prior checkpoint was deleted or rewritten.
+- New local PR #39 head before this checkpoint append: `2dbcbbe4876a7bc10bf92bddb85ba84efe4e8bce`; exact merge base equals PR #38 `bcd6f3c...`.
+- Exact Rust source/test head: `ef2ba999541839ea22d2cc8b105d5de0bb6919cd`. The two commits after it change documentation only.
+
+### Scope and verification
+
+- Unique PR #39 patch remains four files: `src/agent_capability.rs`, `docs/PHASE_B_CAPABILITY_TRACEABILITY.md`, `docs/PHASE_B_ONE_TIME_AUTHORIZATION.md`, and this append-only checkpoint log.
+- The authorization prototype still consumes a host-provided authorization event ID/digest exactly once within the in-process ledger, binds the grant evidence to that provenance, rejects exact/different-digest replay, and serializes concurrent attempts. It does not authenticate a human, prove what was presented or approved, or survive process restart.
+- PR #38 settlement hardening is inherited: normal consumed settlement preflights aggregate/per-operation spent counters before evidence append/state mutation; evidence failure preflights conservative unknown-outcome accounting and poisons without partial mutation if counters overflow.
+- `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (216 tests: 109 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary; zero failures); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
+- No dependencies, public APIs, production adapters, persistence, credentials, workflows, permissions, filesystem/process/network/model/GitHub operations, repository writes, or real side-effect authority were added.
+
+### Remote handoff and sequencing
+
+- PR #39 remote branch remains at previous head `a69b91a422d8335106fcc10c8d09bd0a020f58d1` until a force-with-lease push is performed and read back. Its base branch now resolves to PR #38's new head `bcd6f3c...`.
+- PR #38's final exact-head hosted Guardian CI, Rust 1.88 MSRV, and CodeQL Rust/Actions checks must all complete successfully before pushing/advancing PR #39. At this checkpoint, fresh checks for final PR #38 head `bcd6f3c...` are still running; previous-head passes do not substitute.
+- Keep PR #39 **DRAFT**. After PR #38 gates pass, push with a lease against old remote head `a69b91a...`, verify remote SHA and PR base, update the PR description, and poll exact-head hosted checks.
+- Then continue sequentially through PRs #40–#45 using each recorded old parent SHA, separate worktrees, exact-base verification, append-only checkpoints, local gates, and force-with-lease pushes. Preserve every original branch/worktree and do not merge or mark ready without separate approval.
