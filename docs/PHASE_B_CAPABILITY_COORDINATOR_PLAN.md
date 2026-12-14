@@ -169,7 +169,7 @@ The first prototype uses an in-memory sink to test event semantics and ordering 
 
 All unknown, stale, malformed, out-of-scope, over-budget, revoked, expired, replayed, or internally inconsistent requests fail closed with stable reason codes. No fallback to broader authority is permitted.
 
-A failure to append required authorization evidence must prevent permit issuance. A failure to append settlement evidence must leave the reservation conservatively consumed/unknown and block further use if the ledger cannot establish consistent state.
+A failure to append required authorization evidence must prevent permit issuance. A failure to append a required settlement event must conservatively move the reservation to consumed/unknown, poison the ledger, and deny all further operations from that coordinator instance. This in-memory prototype has no reconciliation or recovery path; a process restart creates a fresh empty instance and does not restore old grants or authorization-consumption state. Any production recovery path requires a separate durable, transactional reconciliation design.
 
 Do not conflate:
 - authorization decision;
