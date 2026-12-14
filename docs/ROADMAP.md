@@ -247,6 +247,9 @@ Do not build a complex multi-agent system before a single-agent workflow demonst
 
 ## G9 — Reusable developer platform
 
+The current live-development handoff is recorded in [DEVELOPMENT_CHECKPOINTS.md](DEVELOPMENT_CHECKPOINTS.md). This is an operator-maintained repository history, not an implemented Guardian runtime checkpoint or durable-memory feature.
+
+
 - [ ] Stabilize CLI, library, report, policy, and integration interfaces with versioning and compatibility tests.
 - [ ] Add optional integrations only when they solve a demonstrated workflow problem.
 - [ ] Pilot with external repositories and publish reproducible outcomes, limitations, and benchmark methodology.
