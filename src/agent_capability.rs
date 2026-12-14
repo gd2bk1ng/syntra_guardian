@@ -547,13 +547,15 @@ fn settle_reservation(
     if ledger.poisoned {
         return Err(Denial::LedgerUnavailable);
     }
-    let reservation = ledger
-        .reservations
-        .get(&reservation_id)
-        .ok_or(Denial::PermitMismatch)?;
-    if reservation.state != ReservationState::Reserved {
-        return Err(Denial::AlreadySettled);
-    }
+    let (grant_id, operation, usage) = match ledger.reservations.get(&reservation_id) {
+        Some(reservation) if reservation.state == ReservationState::Reserved => (
+            reservation.grant_id,
+            reservation.operation,
+            reservation.usage,
+        ),
+        Some(_) => return Err(Denial::AlreadySettled),
+        None => return Err(Denial::PermitMismatch),
+    };
     let next_sequence = match ledger.next_sequence.checked_add(1) {
         Some(sequence) => sequence,
         None => {
@@ -561,65 +563,113 @@ fn settle_reservation(
             return Err(Denial::LedgerUnavailable);
         }
     };
+
+    // Preflight the requested successful settlement before writing evidence.
+    // A consumed outcome must never partially mutate state if a spent counter
+    // is exhausted. A release does not need to increment spent counters.
+    let next_spent = if outcome != Settlement::ReleasedNotStarted {
+        let Some(grant) = ledger.grants.get(&grant_id) else {
+            ledger.poisoned = true;
+            return Err(Denial::LedgerUnavailable);
+        };
+        let mut spent = grant.spent;
+        if add_usage(&mut spent, usage).is_err() {
+            ledger.poisoned = true;
+            return Err(Denial::LedgerUnavailable);
+        }
+        let Some(spent_per_operation) = grant
+            .spent_per_operation
+            .get(&operation)
+            .copied()
+            .unwrap_or(0)
+            .checked_add(1)
+        else {
+            ledger.poisoned = true;
+            return Err(Denial::LedgerUnavailable);
+        };
+        Some((spent, spent_per_operation))
+    } else {
+        None
+    };
+
     let event = EvidenceEvent {
         sequence: ledger.next_sequence,
         kind: "operation_settled",
-        grant_id: reservation.grant_id,
+        grant_id,
         reservation_id: Some(reservation_id),
-        operation: Some(reservation.operation),
+        operation: Some(operation),
         reason: None,
     };
     if ledger.evidence.append(event).is_err() {
-        // The outcome cannot safely be refunded or retried when evidence fails.
-        let (grant_id, operation, usage) = {
-            let reservation = ledger
-                .reservations
-                .get_mut(&reservation_id)
-                .ok_or(Denial::PermitMismatch)?;
-            reservation.state = ReservationState::ConsumedOutcomeUnknown;
-            (
-                reservation.grant_id,
-                reservation.operation,
-                reservation.usage,
-            )
+        // Evidence is unavailable, so the operation outcome is unknown and
+        // its reservation must never be refunded. Preflight every spent
+        // counter before changing reservation or grant accounting. If the
+        // unknown outcome cannot be represented, retain the reservation and
+        // poison the ledger without a partial settlement.
+        let (next_spent, next_spent_per_operation) = {
+            let Some(grant) = ledger.grants.get(&grant_id) else {
+                ledger.poisoned = true;
+                return Err(Denial::LedgerUnavailable);
+            };
+            let mut spent = grant.spent;
+            if add_usage(&mut spent, usage).is_err() {
+                ledger.poisoned = true;
+                return Err(Denial::LedgerUnavailable);
+            }
+            let Some(spent_per_operation) = grant
+                .spent_per_operation
+                .get(&operation)
+                .copied()
+                .unwrap_or(0)
+                .checked_add(1)
+            else {
+                ledger.poisoned = true;
+                return Err(Denial::LedgerUnavailable);
+            };
+            (spent, spent_per_operation)
         };
-        let grant = ledger
-            .grants
-            .get_mut(&grant_id)
-            .ok_or(Denial::UnknownGrant)?;
-        subtract_usage(&mut grant.reserved, usage);
-        add_usage(&mut grant.spent, usage)?;
-        decrement(&mut grant.reserved_per_operation, operation);
-        *grant.spent_per_operation.entry(operation).or_default() += 1;
+
+        // No fallible accounting operation remains after this point.
         ledger.poisoned = true;
-        return Err(Denial::EvidenceUnavailable);
-    }
-    ledger.next_sequence = next_sequence;
-    let (grant_id, operation, usage) = {
         let reservation = ledger
             .reservations
             .get_mut(&reservation_id)
-            .ok_or(Denial::PermitMismatch)?;
-        reservation.state = match outcome {
-            Settlement::ReleasedNotStarted => ReservationState::ReleasedNotStarted,
-            Settlement::ConsumedCompleted => ReservationState::ConsumedCompleted,
-            Settlement::ConsumedOutcomeUnknown => ReservationState::ConsumedOutcomeUnknown,
-        };
-        (
-            reservation.grant_id,
-            reservation.operation,
-            reservation.usage,
-        )
+            .expect("reservation checked before settlement mutation");
+        reservation.state = ReservationState::ConsumedOutcomeUnknown;
+        let grant = ledger
+            .grants
+            .get_mut(&grant_id)
+            .expect("grant checked before settlement mutation");
+        subtract_usage(&mut grant.reserved, usage);
+        grant.spent = next_spent;
+        decrement(&mut grant.reserved_per_operation, operation);
+        grant
+            .spent_per_operation
+            .insert(operation, next_spent_per_operation);
+        return Err(Denial::EvidenceUnavailable);
+    }
+
+    ledger.next_sequence = next_sequence;
+    let reservation = ledger
+        .reservations
+        .get_mut(&reservation_id)
+        .expect("reservation checked before settlement mutation");
+    reservation.state = match outcome {
+        Settlement::ReleasedNotStarted => ReservationState::ReleasedNotStarted,
+        Settlement::ConsumedCompleted => ReservationState::ConsumedCompleted,
+        Settlement::ConsumedOutcomeUnknown => ReservationState::ConsumedOutcomeUnknown,
     };
     let grant = ledger
         .grants
         .get_mut(&grant_id)
-        .ok_or(Denial::UnknownGrant)?;
+        .expect("grant checked before settlement mutation");
     subtract_usage(&mut grant.reserved, usage);
     decrement(&mut grant.reserved_per_operation, operation);
-    if outcome != Settlement::ReleasedNotStarted {
-        add_usage(&mut grant.spent, usage)?;
-        *grant.spent_per_operation.entry(operation).or_default() += 1;
+    if let Some((spent, spent_per_operation)) = next_spent {
+        grant.spent = spent;
+        grant
+            .spent_per_operation
+            .insert(operation, spent_per_operation);
     }
     Ok(())
 }
@@ -1336,6 +1386,157 @@ mod tests {
             host.issue(authorization).err(),
             Some(Denial::LedgerUnavailable)
         );
+    }
+
+    #[test]
+    fn settlement_counter_overflow_poisons_before_evidence_or_state_mutation() {
+        for overflow_spent_operations in [false, true] {
+            let (host, _, handle) = fixture();
+            let permit = host
+                .reserve(&handle, request("settlement-counter-overflow"))
+                .expect("reserve");
+            {
+                let mut ledger = host.ledger.lock().expect("ledger");
+                let grant = ledger.grants.get_mut(&handle.id).expect("grant");
+                if overflow_spent_operations {
+                    grant
+                        .spent_per_operation
+                        .insert(OperationKind::InspectSnapshot, u64::MAX);
+                } else {
+                    grant.spent.input_bytes = u64::MAX;
+                }
+            }
+            let evidence_before = host.evidence();
+
+            assert_eq!(
+                permit.settle(Settlement::ConsumedCompleted),
+                Err(Denial::LedgerUnavailable)
+            );
+
+            let ledger = host.ledger.lock().expect("ledger");
+            let grant = ledger.grants.get(&handle.id).expect("grant");
+            let reservation = ledger.reservations.values().next().expect("reservation");
+            assert!(ledger.poisoned);
+            assert_eq!(reservation.state, ReservationState::Reserved);
+            assert_eq!(
+                grant.reserved,
+                Usage {
+                    operations: 1,
+                    input_bytes: 5,
+                    output_bytes: 7,
+                    execution_units: 1,
+                }
+            );
+            assert_eq!(
+                grant.spent,
+                if overflow_spent_operations {
+                    Usage::ZERO
+                } else {
+                    Usage {
+                        operations: 0,
+                        input_bytes: u64::MAX,
+                        output_bytes: 0,
+                        execution_units: 0,
+                    }
+                }
+            );
+            assert_eq!(
+                grant
+                    .reserved_per_operation
+                    .get(&OperationKind::InspectSnapshot)
+                    .copied(),
+                Some(1)
+            );
+            assert_eq!(
+                grant
+                    .spent_per_operation
+                    .get(&OperationKind::InspectSnapshot)
+                    .copied()
+                    .unwrap_or(0),
+                if overflow_spent_operations {
+                    u64::MAX
+                } else {
+                    0
+                }
+            );
+            assert_eq!(ledger.evidence.events, evidence_before);
+        }
+    }
+
+    #[test]
+    fn settlement_evidence_failure_counter_overflow_poisons_without_partial_accounting() {
+        for overflow_spent_operations in [false, true] {
+            let (host, _, handle) = fixture();
+            let permit = host
+                .reserve(&handle, request("settlement-evidence-counter-overflow"))
+                .expect("reserve");
+            {
+                let mut ledger = host.ledger.lock().expect("ledger");
+                let grant = ledger.grants.get_mut(&handle.id).expect("grant");
+                if overflow_spent_operations {
+                    grant
+                        .spent_per_operation
+                        .insert(OperationKind::InspectSnapshot, u64::MAX);
+                } else {
+                    grant.spent.input_bytes = u64::MAX;
+                }
+            }
+            let evidence_before = host.evidence();
+            host.fail_next_evidence_append();
+
+            assert_eq!(
+                permit.settle(Settlement::ConsumedCompleted),
+                Err(Denial::LedgerUnavailable)
+            );
+
+            let ledger = host.ledger.lock().expect("ledger");
+            let grant = ledger.grants.get(&handle.id).expect("grant");
+            let reservation = ledger.reservations.values().next().expect("reservation");
+            assert!(ledger.poisoned);
+            assert_eq!(reservation.state, ReservationState::Reserved);
+            assert_eq!(
+                grant.reserved,
+                Usage {
+                    operations: 1,
+                    input_bytes: 5,
+                    output_bytes: 7,
+                    execution_units: 1,
+                }
+            );
+            assert_eq!(
+                grant.spent,
+                if overflow_spent_operations {
+                    Usage::ZERO
+                } else {
+                    Usage {
+                        operations: 0,
+                        input_bytes: u64::MAX,
+                        output_bytes: 0,
+                        execution_units: 0,
+                    }
+                }
+            );
+            assert_eq!(
+                grant
+                    .reserved_per_operation
+                    .get(&OperationKind::InspectSnapshot)
+                    .copied(),
+                Some(1)
+            );
+            assert_eq!(
+                grant
+                    .spent_per_operation
+                    .get(&OperationKind::InspectSnapshot)
+                    .copied()
+                    .unwrap_or(0),
+                if overflow_spent_operations {
+                    u64::MAX
+                } else {
+                    0
+                }
+            );
+            assert_eq!(ledger.evidence.events, evidence_before);
+        }
     }
 
     #[test]
