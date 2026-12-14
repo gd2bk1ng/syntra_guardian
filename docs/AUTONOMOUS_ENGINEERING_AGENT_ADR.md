@@ -281,7 +281,7 @@ Apply data minimization. Do not add logging or telemetry without a documented pu
 
 ## 11. Current implementation reality
 
-Current baseline: `main` at `2153912f05974f1ed369760798deeb44a2c594ef` (2026-12-14). This section describes the shipped reviewer, not the future architecture proposed by this ADR.
+Current baseline: `main` at `1235178ccda2f6c9aa8b8da16414c6d3828a1bbf` (2026-12-14). This section describes the shipped reviewer, not the future architecture proposed by this ADR.
 
 - Guardian's implemented review path is bounded, deterministic, and read-only, with optional trusted-base policy verification. The legacy CLI path remains the schema-v1 default; trusted-base schema-v2 evaluation requires explicit `--trust-config PATH --report-format v2` opt-in.
 - The core G2 trusted-base policy integration, read-only GitHub App authentication, and Git object-format discovery were merged through PRs #30–#32. Follow-on G2 collection/evidence/loader/response/path hardening merged through PRs #46–#49 and #51; safe installation-token diagnostics, repository-scoped tokens, and bounded PR-file pagination merged through PRs #53–#57. PR #50 added the G3 workflow-evidence matching bound, and PR #58 reconciled the historical SHA-256 smoke evidence. These are merged mainline capabilities, not open draft work. The G2-P2 integration checkpoint `2c7d238fb54a8246fdbc484bc229b5126c3527a0` is historical, not the current `main` head.
