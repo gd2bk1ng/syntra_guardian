@@ -1148,3 +1148,29 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - B0 result: PARTIAL / BLOCKED. The localhost API/secure-context probe and dependency resolution are recorded, but the actual dependency build, Rust 1.88 verification, full advisory scan, exact-byte/parser/API review, Debian 13 matrix, real WebAuthn ceremonies, and browser-to-UHID interoperability remain incomplete.
 - Keep PR #45 DRAFT and unmerged. The 0.5.5 candidate remains unselected and unapproved; 0.6.3 remains incompatible with the current Rust 1.88 MSRV. The B0 gate remains closed. No SyntraKey prototype, custom CTAP/cryptography, service, packaging, or production integration is authorized.
 - Before pushing this checkpoint, re-read the exact remote feature-branch head and use a force-with-lease against e3b18d17e226e67a0954f183ed730bb437e4e743. Verify remote SHA, PR base/head, and draft state. Require fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions after push.
+
+
+## Incremental checkpoint — 2026-12-14: exact webauthn-rs 0.5.5 API and client-data parser review
+
+### Exact source and isolated parser test
+
+- The 0.5.5 crates were downloaded by the isolated scratch dependency resolution; review used the exact local registry sources for webauthn-rs 0.5.5, webauthn-rs-core 0.5.5, and webauthn-rs-proto 0.5.5.
+- The candidate lockfile resolves serde_json 1.0.157. A separate scratch parser probe pinned webauthn-rs-proto exactly to 0.5.5 and serde_json to the same resolved 1.0.157; it compiled and ran without depending on OpenSSL.
+- Parser results: a unique unknown top-level field was accepted; duplicate recognized fields type and challenge were rejected; a duplicate unknown top-level field was accepted and the last value was retained in the flattened unknown_keys map. This is a concrete failure against Guardian's blanket duplicate-key rejection requirement.
+- Source inspection found that the RP core retains the original clientDataJSON bytes and computes the client-data hash over those original bytes. Exact-byte hashing is therefore present in this version's source path; it does not fix the duplicate-unknown-key acceptance.
+- SHA-256 of parser probe log: b843e3fdca8b25ac12b7bcae11de8fb1886ca3f5c8d3d7dd134e91fea34d0cf2.
+- SHA-256 of parser probe Cargo.lock: 751f68c669e92ebc303b3cd5829f5789f9228b05aac846e6ecc141660484c8e5.
+- SHA-256 of parser probe source: 797798dae8e282c6b4b61fb231ac5aeb6f2678473f95eb95146b630fec60c30f.
+
+### Required-UV API distinction
+
+- The generic high-level start_passkey_registration path sets UserVerificationPolicy::Required, authenticator_attachment(None), and require_resident_key(false). The corresponding start_passkey_authentication path also requests Required. The source documentation describes passkeys as supporting any cryptographic authenticator, including security keys. This is a plausible high-level route for a future external FIDO2 authenticator without forcing platform attachment or resident keys, but real virtual-USB behavior remains untested.
+- The specialized start_securitykey_registration and start_securitykey_authentication paths set UserVerificationPolicy::Preferred by default; only the opt-in dangerous user-presence-only feature changes that to Discouraged_DO_NOT_USE. The source documentation says security-key UV is not guaranteed. Do not use these helpers for Guardian's mandatory-UV single-ceremony authorization design without a separately proven enforcement strategy.
+- No source, dependency, or API implementation was changed. These are evaluation findings only.
+
+### Environment and next gate
+
+- Read-only inspection found no Docker, Podman, nerdctl, Distrobox, systemd-nspawn, or debootstrap executable. There is no discovered local disposable Debian 13 container path on this rig.
+- APT lists libssl-dev 3.0.13-0ubuntu3.18 as available, but it remains uninstalled. cargo-audit remains unavailable. No system package or tool was installed.
+- B0 remains PARTIAL / BLOCKED. Before 0.5.5 can be considered, Guardian needs a strict bounded duplicate-key pre-validation strategy, full dependency advisory scan, a reproducible Rust 1.88 build, and exact Debian 13/browser and authenticator interoperability evidence. The generic passkey helper path and security-key helper limitation must be covered by named tests if the candidate proceeds.
+- Keep PR #45 DRAFT and unmerged. No candidate dependency is selected, no parser implementation is authorized, and no Slice B/SyntraKey implementation is authorized by this checkpoint.
