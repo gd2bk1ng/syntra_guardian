@@ -1,9 +1,10 @@
 # Phase B Slice B: Authenticator and Approval Ingress Implementation Plan
 
 **Status:** Proposed implementation plan; documentation-only; approval required before implementation
+**Parent implementation plan:** PR #44, `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`
 **Parent design:** PR #42, amended by PR #43 at `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`
-**Plan branch base:** `architecture/phase-b-slice-b-design-review-amendments`
-**Exact base commit:** `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`
+**Plan branch base:** `architecture/phase-b-slice-b-implementation-plan`
+**Exact base commit:** `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`
 **Scope:** Host-controlled WebAuthn enrollment and approval ingress, trusted local presentation, and process-local challenge lifecycle
 **Explicit boundary:** No production grant issuance, durable storage, repository operations, or autonomous engineering authority
 
