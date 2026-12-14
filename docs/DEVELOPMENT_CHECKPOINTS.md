@@ -1174,3 +1174,41 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - APT lists libssl-dev 3.0.13-0ubuntu3.18 as available, but it remains uninstalled. cargo-audit remains unavailable. No system package or tool was installed.
 - B0 remains PARTIAL / BLOCKED. Before 0.5.5 can be considered, Guardian needs a strict bounded duplicate-key pre-validation strategy, full dependency advisory scan, a reproducible Rust 1.88 build, and exact Debian 13/browser and authenticator interoperability evidence. The generic passkey helper path and security-key helper limitation must be covered by named tests if the candidate proceeds.
 - Keep PR #45 DRAFT and unmerged. No candidate dependency is selected, no parser implementation is authorized, and no Slice B/SyntraKey implementation is authorized by this checkpoint.
+
+
+## Incremental checkpoint — 2026-12-14: local rig and GitHub state reconciliation
+
+### Connection and preservation
+
+- Desktop Commander device `SYNTRA-RIG-01` (ID `SYNTRA-RIG-01`) reconnected and accepted read-only inspection commands.
+- The primary checkout remains `SYNTRA-RIG-01/syntra_guardian`, branch `docs/g3-4-installation-packaging`, HEAD `188cb7107de1345e62d4669d26aaa6775ba0ad69`. Its configured upstream is `origin/main` (SHA `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`); after a non-pruning `git fetch origin`, it remains 13 commits ahead and 46 behind that mainline reference. The same local HEAD is also present at `origin/docs/g3-4-installation-packaging`; the local branch's upstream configuration was not changed.
+- Six pre-existing untracked G3 evidence paths remain untouched: `.g3-resource-repeat-current`, `g3-incomplete-input-20261206-060317/`, `g3-live-reviews-20261206-054250/`, `g3-patch-budget-20261206-063220/`, `g3-repeat-20261206-055544/`, and `g3-resource-repeat-20261206-074514/`.
+- The primary checkout was not switched, rebased, reset, cleaned, committed, or otherwise modified. No untracked evidence was moved or deleted.
+- The earlier statement that `/tmp/syntra-guardian-pr45-rebased` was absent was incorrect: Git worktrees use a `.git` file, not necessarily a `.git` directory. The worktree exists and is registered; no replacement worktree was created.
+
+### Ordered Slice B worktree and GitHub reconciliation
+
+- PR-specific worktrees #42–#45 all exist, are clean, and have exact local HEAD = configured remote feature-branch SHA:
+  - PR #42: `be0ec7be7f77a96cbd7734b5a80b7084a85f6213`.
+  - PR #43: `d120686592c24997896a0747ae73d58e9e7464a2`.
+  - PR #44: `1d8d80781265ff60ee3be35f101aba4a10951646`.
+  - PR #45: `9b990ab68fc86455c3b35fa88563486fe4f90a20`.
+- PR #45's exact base is PR #44 head `1d8d80781265ff60ee3be35f101aba4a10951646`; the local merge-base equals that SHA. The remote feature branch and local PR #45 worktree were unchanged during reconciliation.
+- GitHub confirms PRs #42–#45 remain open, draft, unmerged, and mergeable. Their unique diffs are documentation-only. Exact-head Guardian CI and CodeQL runs completed successfully for all four PRs: #42 runs #374/#95; #43 #375/#96; #44 #376/#97; #45 #381/#102. No unresolved review threads were returned for these PRs.
+- PR #45's three changed files remain `docs/DEVELOPMENT_CHECKPOINTS.md`, `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`, and `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`. No PR, branch, or worktree was merged, rebased, or rewritten during this reconciliation.
+- Later repository history was checked rather than conflated with the B0 stack: PR #73 is merged; PR #74 and #75 are merged; PR #72 is closed without merge. Their separate documentation worktrees/branches were left untouched. The active B0 handoff remains PR #45 atop the exact PR #44 plan.
+
+### Current read-only host observations
+
+- Host remains Linux Mint 22.3 Zena, x86_64, kernel `7.0.0-44-generic`; this is not the Debian 13 Trixie release target.
+- Host Rust and Cargo are `1.99.1`; Firefox is `162.0`; Google Chrome is `159.0.8154.58`.
+- `cargo audit` is unavailable. `libssl-dev` is not installed; `pkg-config` cannot find OpenSSL and `/usr/include/openssl/ssl.h` is not readable. The previously recorded isolated candidate build blocker therefore remains.
+- `/dev/uhid` exists as a character device owned by `root:root`, mode `0600`. No device permissions or kernel configuration were changed.
+- The existing B0 evidence directory and parser probe outputs remain present. Browser profile contents were not inspected or copied; no credentials or private browser data were included in this checkpoint.
+
+### B0 decision and next gate
+
+- The exact `webauthn-rs 0.5.5` parser finding remains blocking: duplicate unknown top-level client-data keys are accepted. No candidate dependency is selected or approved; no parser implementation, SyntraKey prototype, or Slice B implementation is authorized.
+- B0 remains **PARTIAL / BLOCKED** pending a bounded strict duplicate-key pre-validation strategy, reproducible Rust 1.88 verification, a complete dependency advisory scan, Debian 13/browser matrix, and actual browser-to-UHID/UP/UV interoperability evidence.
+- No system package was installed, no device permission was changed, and no system service/container runtime was installed. Before installing `libssl-dev` or `cargo-audit`, inspect the package transaction and obtain explicit confirmation for those system-level changes. Do not install additional packages or broaden device access without separate approval.
+- PR #45 remains **DRAFT** and unmerged. This checkpoint is documentation-only; it authorizes no dependency adoption, implementation, release, or production-security claim.
