@@ -735,7 +735,7 @@ name = "syntra-guardian"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
- "base64 0.22.1",
+ "base64 0.23.1",
  "jsonwebtoken",
  "libc",
  "nix",
