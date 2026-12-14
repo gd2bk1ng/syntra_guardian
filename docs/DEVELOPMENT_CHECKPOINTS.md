@@ -419,3 +419,29 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - After pushing PR #41, verify its base is the exact PR #40 head `727f654...`, verify only the expected three feature files plus `docs/DEVELOPMENT_CHECKPOINTS.md` are in its unique diff, and wait for fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions.
 - Keep PR #41 draft pending exact hosted checks and review. Then rebase PR #42 from its recorded old parent PR #41 head `15ef2c52b62089918852436f47e9018f1093a9c1` onto the new PR #41 head. Continue PRs #43–#45 sequentially, preserving each original old-base SHA and using separate worktrees and force-with-lease pushes.
 - All Slice B authentication, credential, WebAuthn, SQLite, IPC, SyntraKey, package, and production-integration work remains blocked until its specific B0 decisions/evidence gates and explicit approval. Passing the canonical-document tests does not authorize those implementations.
+
+
+## Incremental checkpoint — 2026-12-14: PR #41 canonical authorization document rebased onto current PR #40
+
+### Parent and rebase reconciliation
+
+- PR #40's rebased local head is `bddf815b05a1b550f32ac85879dccd5559260b09`, based on PR #39 `96ab3304091d0efa58c128c4edb5e7c51d447fd5`.
+- PR #41 was rebased from its immediately previous parent PR #40 head `727f6548409c03797dd762c27564d4978b642377` onto updated PR #40 head `bddf815...`. All 20 PR-specific commits replayed; the only conflict was the append-only checkpoint tail, resolved by preserving both PR #40 and PR #41 history. No source conflict occurred and no commit was skipped.
+- Updated `docs/PHASE_B_CANONICAL_AUTHORIZATION.md` parent metadata to PR #40 exact head `bddf815...`.
+- Local PR #41 head after parent metadata correction: `d97d063270aa1f7634ba865cdca7bcdae17dc0e4`; exact merge base equals PR #40 `bddf815...`.
+- Exact Rust source/test head: `049aa8467d7732d09230a1d0453c8c2baa248407`. The two commits after it change documentation only.
+
+### Scope and verification
+
+- Unique PR #41 patch remains four files: `src/authorization_document.rs`, private registration in `src/lib.rs`, `docs/PHASE_B_CANONICAL_AUTHORIZATION.md`, and `docs/DEVELOPMENT_CHECKPOINTS.md`.
+- File-by-file corrective review retained the strict DNS-name-only allowlist (IPv4/IPv6 literals rejected) and exact portable path grammar aligned with the capability coordinator: 256 paths, 128 KiB aggregate, 512 bytes/path, 32 components, 128 bytes/component, ASCII-only, exact spelling, no empty/dot/parent components, trailing dot/space, Windows-invalid characters/device names, `.git`, or case-fold prefix collisions. Interior spaces remain allowed.
+- The module remains private and disconnected from authentication, approval, challenge, grant issuance, persistence, and execution paths. It provides deterministic validation/encoding/digest and pure state-transition vocabulary only.
+- `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (225 tests: 118 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary; zero failures); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
+- No WebAuthn, SQLite, IPC, approval UI, production authorization, real side effects, credentials, dependencies, workflows, or permissions were introduced.
+
+### Remote handoff and sequencing
+
+- PR #41 remote branch remains at previous head `773eb333cfa29ffbee00ba79621fc078dac02a93` until a force-with-lease push is performed and read back. Its base branch must resolve to PR #40 new head `bddf815...` before push.
+- PR #39 exact-head Guardian CI and Rust 1.88 MSRV are **PASS**, CodeQL Actions is **PASS**, and CodeQL Rust is still **IN PROGRESS** at this checkpoint. PR #40 and PR #41 must remain local until their immediate parent gates complete in sequence.
+- After PR #39 CodeQL Rust succeeds, push PR #40 with a lease against old remote head `727f654...`, verify its exact base/head, and wait for its fresh exact-head Guardian CI/MSRV/CodeQL Rust/Actions. Only then push PR #41 with a lease against old head `773eb333...` and verify its fresh checks.
+- Keep PR #41 **DRAFT**. Continue PRs #42–#45 in order, preserving all worktrees, exact old-base SHAs, and append-only checkpoints. No merge, implementation approval, or production authority is granted by this validation document.
