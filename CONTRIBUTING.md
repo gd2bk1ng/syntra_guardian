@@ -31,6 +31,6 @@ Build and test commands:
 - CARGO_BUILD_JOBS=2 cargo test --all-targets --locked
 - CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings
 
-The package declares Rust 1.88 as its minimum supported version. CI currently validates the configured stable toolchain; do not claim the declared MSRV is continuously tested unless a dedicated Rust 1.88 job is added and passes.
+The package declares Rust 1.88 as its minimum supported version. CI runs locked all-target check and test commands on Rust 1.88.0 as well as the configured stable toolchain. Keep the MSRV job passing when changing dependencies or language features.
 
 This is an implemented early-stage prototype, not a production security product or substitute for independent review. See SECURITY.md for its current security posture and reporting guidance.
