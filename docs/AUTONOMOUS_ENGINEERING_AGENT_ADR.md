@@ -1,8 +1,8 @@
 # Autonomous Engineering Agent — Product Mandate and Architecture Decision
 
-**Status:** Accepted direction; architecture baseline proposed for implementation in separately gated slices  
-**Decision scope:** Product mandate, autonomy model, trust boundaries, evidence requirements, and roadmap  
-**Repository:** `gd2bk1ng/syntra_guardian`  
+**Status:** Accepted direction; architecture baseline proposed for implementation in separately gated slices
+**Decision scope:** Product mandate, autonomy model, trust boundaries, evidence requirements, and roadmap
+**Repository:** `gd2bk1ng/syntra_guardian`
 **Date:** 2026-12-07
 
 ## 1. Executive decision
@@ -281,17 +281,17 @@ Apply data minimization. Do not add logging or telemetry without a documented pu
 
 ## 11. Current implementation reality
 
-As of this decision:
+Current baseline: `main` at `b419c49a311302cdcdc1b03e7e0ff88d74ad8237` (2026-12-14). This section describes the shipped reviewer, not the future architecture proposed by this ADR.
 
-- Guardian's implemented review path is bounded and read-only.
-- PR-controlled code is not executed.
-- The current CLI does not autonomously edit, commit, push, publish reviews, or merge.
-- G2 trusted-base policy loading and schema-v2 integration are under review in open draft PRs #30–#32; they remain unmerged at this checkpoint.
-- GitHub App live installation and end-to-end SHA-256 repository operation remain unverified.
-- The existing repository ruleset requires a PR and the configured CI check; the reviewed ruleset had zero required human approvals. This decision does not change those settings.
-- The G3.3 evaluation was a bounded characterization, not production-quality review validation.
+- Guardian's implemented review path is bounded, deterministic, and read-only, with optional trusted-base policy verification. The legacy CLI path remains the schema-v1 default; trusted-base schema-v2 evaluation requires explicit `--trust-config PATH --report-format v2` opt-in.
+- G2 trusted-base policy loading, schema-v2 provenance, read-only GitHub App checks, object-format discovery, and bounded input/resource hardening are merged in `main` through PRs #55–#58. The G2-P2 integration checkpoint `2c7d238fb54a8246fdbc484bc229b5126c3527a0` is historical, not the current `main` head.
+- PR-controlled code is not executed. The shipped reviewer does not invoke LLMs, embeddings/RAG, persistent agent memory, an autonomous orchestrator, a capability coordinator, a workspace manager, a sandbox executor, or repository write adapters.
+- The current CLI does not autonomously edit, commit, push, publish reviews, approve, or merge. The maintainer retains GitHub merge and release authority; approval of this ADR does not transfer those powers to an agent.
+- Two controlled GitHub-App-authenticated SHA-256 trusted-mode smoke tests passed on pre-merge Guardian heads `34e7131cbea1991d47708aa3d50334803927c478` and `3034ced4f1086c33ac1c405af62ac82f9baeed5f` against the same dedicated private test repository and PR #1. They do not establish a smoke test on current `main`, independent repeatability across repositories, or broad operational reliability. A current-main trusted-mode SHA-256 smoke test remains outstanding.
+- The active `Protect main` ruleset (ID `28842501`) was read back on 2026-12-14. It targets only `refs/heads/main`, is active, has no bypass actors, blocks deletion and non-fast-forward updates, requires a PR and linear history, requires review-thread resolution, allows rebase only, requires strict/up-to-date checks, and has zero required human approvals. Its four exact required checks are `Format, check, test, clippy`, `Rust 1.88 MSRV`, `CodeQL (rust)`, and `CodeQL (actions)`. This ADR does not change those settings.
+- The G3.3 evaluation remains a bounded characterization, not production-quality review validation. The current mainline CI/security checks passed on the baseline commit above, but passing CI does not establish review accuracy or SOC 2 compliance.
 
-Do not describe any future phase as implemented until its acceptance gate has passed and evidence is recorded against the exact commit.
+Do not describe any future phase as implemented until its acceptance gate has passed and evidence is recorded against the exact commit. Do not infer autonomous merge, release, repository-write, or execution authority from this ADR or from a design/test-only phase.
 
 ## 12. Decision record
 
