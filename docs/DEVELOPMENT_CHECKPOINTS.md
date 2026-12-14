@@ -681,3 +681,27 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 2. Poll PR #43 CodeQL Rust; do not consider the parent fully verified until successful.
 3. Rebase PR #45 from recorded old parent PR #44 head `d3448357d941c7e9e04d99e9bb7f44174bfa1cb6` onto the new PR #44 head. Keep its SyntraKey/security authenticator comparison documentation-only and do not start its prototype.
 4. Keep Slice B B0 blocked until browser/origin and dependency/MSRV choices are resolved with evidence and explicit approval. This plan does not authorize implementation.
+
+
+## Incremental checkpoint — 2026-12-14: PR #44 Slice B implementation plan rebased onto current PR #43
+
+### Parent and rebase reconciliation
+
+- PR #44 was rebased from its immediately previous parent PR #43 head `2216f395160fff9c39de36fdd7cd1f68db4df1e3` onto updated PR #43 head `d120686592c24997896a0747ae73d58e9e7464a2`.
+- All seven PR-specific documentation commits replayed. The only conflict was the append-only checkpoint tail; it was resolved by preserving both PR #43 and PR #44 entries. No historical checkpoint was removed or rewritten.
+- Updated `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` parent design and exact-base metadata to PR #43 head `d120686...`.
+- Local PR #44 head after metadata correction: `83cbc4a0f02a3df37ddadf065764edbe32932a25`; exact merge base equals PR #43 `d120686...`.
+
+### Plan scope and validation
+
+- Unique PR #44 patch remains documentation-only: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` (462 lines, 17 level-two sections) and this append-only checkpoint log.
+- The plan retains a gated, host-controlled WebAuthn approval ingress around the private canonical authorization document; a crate-private `VerifiedAuthorization`; separate process-local challenge lifecycle; explicit Slice C durable-storage and Slice D grant-issuance boundaries; Debian 13 target constraints; exact browser/authenticator test requirements; and a no-autonomous-authority boundary.
+- It explicitly excludes production grant issuance, durable storage, repository operations, autonomous engineering authority, second-human review, and SOC 2 certification claims. No source, tests, dependencies, credentials, workflows, permissions, runtime behavior, or production integration changed.
+- Structure validation: **PASS** (462 lines; 17 level-two sections); parent metadata matches PR #43; no trailing whitespace, no conflict markers, and `git diff --check` **PASS**.
+
+### Remote handoff and sequencing
+
+- PR #44 remote branch remains at previous head `ddc23cccba65035a5303e7b2b5668b4185468255` until a force-with-lease push is performed and read back. Its base must resolve to PR #43 new head `d120686...` before push.
+- PR #43 must be pushed and pass fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions before PR #44 is pushed. The parent stack PRs #40–#42 must complete their exact-head checks in order first.
+- Keep PR #44 **DRAFT**. After its parent is fixed and verified, push with a lease against old head `ddc23cc...`, verify remote/base, update PR metadata, and poll exact-head checks. Continue PR #45 only after PR #44 checks pass.
+- This is a proposed implementation plan only; it does not authorize Slice B implementation, credentials, service/IPC, package changes, production authorization, or real side effects.
