@@ -631,26 +631,54 @@ mod tests {
 
     #[test]
     fn app_jwt_rs256_signing_round_trips_with_the_selected_crypto_provider() {
+        use aws_lc_rs::{
+            encoding::AsDer,
+            rsa::{KeyPair, KeySize},
+            signature::KeyPair as _,
+        };
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
         use jsonwebtoken::{DecodingKey, Validation, decode};
+        use zeroize::Zeroizing;
 
-        // This fixture is a public, test-only private key. It is never used for
-        // real GitHub App authentication or production configuration.
-        let private_key = include_bytes!("../tests/fixtures/github_app_test_rsa_private_key.pem");
+        fn test_pem(label: &str, der: &[u8]) -> Zeroizing<String> {
+            let encoded = Zeroizing::new(STANDARD.encode(der));
+            let mut pem = Zeroizing::new(format!("-----BEGIN {label}-----\n"));
+            for line in encoded.as_bytes().chunks(64) {
+                pem.push_str(std::str::from_utf8(line).expect("base64 is ASCII"));
+                pem.push('\n');
+            }
+            pem.push_str(&format!("-----END {label}-----\n"));
+            pem
+        }
+
+        // Generate an ephemeral test key. No private-key fixture is committed
+        // or reused for real GitHub App authentication.
+        let key_pair =
+            KeyPair::generate(KeySize::Rsa2048).expect("ephemeral RSA key generation should work");
+        let private_der = key_pair
+            .as_der()
+            .expect("ephemeral RSA private key should serialize");
+        let public_der = key_pair
+            .public_key()
+            .as_der()
+            .expect("ephemeral RSA public key should serialize");
+        let private_pem = test_pem("PRIVATE KEY", private_der.as_ref());
+        let public_pem = test_pem("PUBLIC KEY", public_der.as_ref());
+
         let claims = super::JwtClaims {
             iss: "syntra-guardian-test-app",
             iat: 1_800_000_000,
             exp: 1_800_000_480,
         };
-        let signing_key = super::EncodingKey::from_rsa_pem(private_key)
-            .expect("test RSA private key should parse");
+        let signing_key = super::EncodingKey::from_rsa_pem(private_pem.as_bytes())
+            .expect("ephemeral RSA private PEM should parse");
         let mut header = super::Header::new(super::Algorithm::RS256);
         header.typ = Some("JWT".to_owned());
         let token = super::encode(&header, &claims, &signing_key)
             .expect("RS256 signing should succeed with the selected provider");
 
-        let public_key = include_bytes!("../tests/fixtures/github_app_test_rsa_public_key.pem");
-        let verification_key =
-            DecodingKey::from_rsa_pem(public_key).expect("test RSA public key should parse");
+        let verification_key = DecodingKey::from_rsa_pem(public_pem.as_bytes())
+            .expect("ephemeral RSA public PEM should parse");
         let mut validation = Validation::new(super::Algorithm::RS256);
         validation.validate_exp = false;
         let decoded = decode::<serde_json::Value>(&token, &verification_key, &validation)
