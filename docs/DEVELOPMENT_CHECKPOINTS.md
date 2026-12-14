@@ -796,3 +796,21 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Rust gates were not rerun because this rebase and evidence refresh change documentation only. The earlier exact PR #45 head `3d26752...` had Guardian CI and CodeQL pass, but those results do not apply to this new head.
 - PR #45 remote branch remains at previous head `3d26752c158ce9891aaf03e5f5f5ef59cd803131` until a force-with-lease push is performed and read back. Its base must resolve to PR #44 new head `1d8d807...` before push.
 - PRs #40–#44 must be pushed and pass fresh exact-head hosted checks in order before PR #45 is pushed. Keep PR #45 **DRAFT**; no authenticator dependency, implementation, merge, release, or production authorization is approved.
+
+
+## Incremental checkpoint — 2026-12-14: PR #45 pushed against verified PR #44 parent
+
+### Exact state and parent verification
+
+- PR #44 exact head `1d8d80781265ff60ee3be35f101aba4a10951646` is the current parent. Its fresh hosted Guardian CI run #376 passed stable format/check/test/Clippy and Rust 1.88 MSRV; CodeQL run #97 passed Rust and Actions.
+- PR #45 was rebased onto that exact parent. Local worktree `/tmp/syntra-guardian-pr45-rebased` is clean; local branch `review/pr45-rebased-checkpoint` has exact head `ec93568b56d72410e829243c9747610c4f760d06` before this checkpoint append. Merge-base and `git diff --check` passed.
+- The unique PR #45 patch at that checkpoint contains only `docs/DEVELOPMENT_CHECKPOINTS.md`, `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`, and `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`.
+- Before push, remote branch `architecture/syntrakey-foundation-b0-amendment` was read as old head `3d26752c158ce9891aaf03e5f5f5ef59cd803131`. A force-with-lease push succeeded and `git ls-remote` read-back exactly matched `ec93568b56d72410e829243c9747610c4f760d06`.
+- PR #45 metadata was refreshed: base branch `architecture/phase-b-slice-b-implementation-plan`, base SHA `1d8d80781265ff60ee3be35f101aba4a10951646`, head SHA `ec93568b56d72410e829243c9747610c4f760d06`; PR remains open and draft. No unresolved review threads were returned.
+
+### Fresh hosted verification for PR #45
+
+- Exact-head Guardian CI run #377 (`49346897631`) and CodeQL run #98 (`49346897622`) were created for head `ec93568b56d72410e829243c9747610c4f760d06`.
+- At checkpoint time, stable format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions were all **IN PROGRESS**. These are the required exact-head gates; parent checks are not substitutes.
+- This checkpoint is documentation-only. No source, tests, dependencies, lockfiles, credentials, workflows, permissions, runtime behavior, SyntraKey prototype, production integration, merge, or release changed or was authorized.
+- Keep PR #45 **DRAFT**. Poll the exact-head runs above; if any fail, inspect the failing job and make only a minimal, verified correction. Do not advance to implementation or merge without separate approval.
