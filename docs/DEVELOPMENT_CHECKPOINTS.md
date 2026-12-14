@@ -656,3 +656,28 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 2. Poll exact-head hosted checks for PRs #41 and #42. Queued, running, cancelled, neutral, skipped, or absent is not a pass.
 3. Rebase PR #43 from its recorded old PR #42 parent `078fb3829d4815f1b82a9551ca5d1b75ef55ead9` onto the new PR #42 head. Then continue #44 and #45 sequentially using recorded base SHAs.
 4. Keep every downstream branch draft; Slice B implementation is not authorized by this design proposal. Resolve every B0 decision and create/approve its separate implementation plan before any code/dependency/credential/UI/service/IPC changes.
+
+
+## Incremental checkpoint — 2026-12-14: PR #42 authenticator design rebased onto current PR #41
+
+### Parent and rebase reconciliation
+
+- PR #42 was rebased from its immediately previous parent PR #41 head `773eb333cfa29ffbee00ba79621fc078dac02a93` onto updated PR #41 head `46dfaa99a3e40ab89640f643ba04a27f0d1443de`.
+- All four PR-specific documentation commits replayed. The only conflict was the append-only `docs/DEVELOPMENT_CHECKPOINTS.md` tail; it was resolved by retaining both the PR #41 canonical-document checkpoint and the prior PR #42 design checkpoint. No historical checkpoint was deleted or rewritten.
+- Updated the design's Parent metadata to PR #41 exact head `46dfaa...` and Base design metadata to PR #40 exact head `bddf815...`.
+- Local PR #42 head after metadata correction: `2d04be2efae6c8b3f324233f0f96ee53cad36d27`; exact merge base equals PR #41 `46dfaa...`.
+
+### Design scope and validation
+
+- Unique PR #42 patch remains documentation-only: `docs/PHASE_B_SLICE_B_AUTHENTICATOR_APPROVAL_DESIGN.md` (311 lines, 16 level-two sections) and this append-only checkpoint log.
+- The design retains the host-controlled maintainer credential model, WebAuthn registration/assertion policy, origin/RP/session/challenge binding, explicit trusted UI approval, bidi/invisible-text handling, bootstrap/credential replacement/recovery, revocation ordering, process-local challenge consumption, failure/rate-limit behavior, acceptance tests, and downstream durable-storage boundary.
+- It explicitly excludes production grant issuance, SQLite, durable challenge/event consumption, production adapters, repository side effects, GitHub permission/ruleset changes, multi-host coordination, second reviewer, agent-mediated enrollment/approval/recovery, and SOC 2 certification claims.
+- No source, tests, dependencies, credentials, workflows, permissions, runtime behavior, or production integration changed.
+- Structure validation: **PASS** (311 lines; 16 level-two sections); no trailing whitespace, no conflict markers, and `git diff --check` **PASS**.
+
+### Remote handoff and sequencing
+
+- PR #42 remote branch remains at previous head `155f01253fbbd7bfc2e25995a0ab5c5a6e7263d0` until a force-with-lease push is performed and read back. Its base must resolve to PR #41 new head `46dfaa...` before push.
+- PR #40 exact-head hosted Guardian CI, Rust 1.88 MSRV, and CodeQL Rust/Actions checks must pass before PR #41 can be pushed; PR #41's fresh hosted checks must pass before PR #42 is pushed. No stale or parent-branch check substitutes for the exact child head.
+- Keep PR #42 **DRAFT**. After its parent is fixed and verified, push with a lease against old head `155f012...`, verify remote/base, update PR metadata, and poll exact-head checks. Continue #43–#45 sequentially.
+- This remains a design proposal only; no authenticator or production approval implementation is authorized.
