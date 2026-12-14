@@ -1,8 +1,8 @@
 # GitHub Repository Hardening Baseline
 
-**Status:** Desired configuration documented; repository settings have not yet been changed. Last read-only verification: 2026-12-14.
+**Status:** The active `Protect main` ruleset was updated by the maintainer and read back successfully on 2026-12-14. Separate repository-level security settings listed below remain unverified.
 
-This document separates observed GitHub configuration from the intended baseline. Do not treat a checked-in document or Guardian policy report as proof that GitHub enforces these settings.
+This document records the observed GitHub configuration. Do not treat a checked-in document or Guardian policy report as proof that GitHub enforces settings; the ruleset values below were verified by reading the saved GitHub ruleset itself.
 
 ## Observed active ruleset
 
@@ -12,21 +12,26 @@ Target: refs/heads/main
 Enforcement: active
 Bypass actors: none; current bypass mode is never.
 
-The last observed rules were:
+The saved ruleset was re-fetched after the maintainer's update. Its verified rules are:
 
 - Block branch deletion.
-- Block non-fast-forward updates.
+- Block non-fast-forward updates/force pushes.
 - Require pull requests.
 - Require linear history.
-- Required status check: Format, check, test, clippy.
-- Required approvals: 0.
-- Strict/up-to-date status checks: disabled.
-- Required review-thread resolution: disabled.
-- Merge methods: merge, squash, rebase.
+- Require all review conversations to be resolved before merging.
+- Required approvals: 0 (the current single-maintainer model does not require a second human reviewer).
+- Strict/up-to-date status checks: enabled.
+- Allowed merge methods: rebase only.
+- Bypass actors: none; bypass mode is `never`.
+- Required status checks (exact contexts):
+  - `Format, check, test, clippy`
+  - `Rust 1.88 MSRV`
+  - `CodeQL (rust)`
+  - `CodeQL (actions)`
 
-## Intended ruleset configuration
+## Verified ruleset baseline
 
-Configure the Protect main ruleset as follows:
+The saved values match the intended configuration:
 
 | Rule | Required configuration |
 |---|---|
@@ -37,13 +42,13 @@ Configure the Protect main ruleset as follows:
 | Non-fast-forward | Block |
 | Pull request | Require |
 | Required approvals | 0 while the repository has one maintainer; revisit when an independent maintainer exists |
-| Stale approvals | Dismiss on new commits if/when approvals are required |
-| Review-thread resolution | Require all conversations resolved |
-| Linear history | Require |
-| Allowed merge methods | Rebase only, matching the repository's linear-history workflow |
-| Required checks must be up to date | Enable strict/up-to-date requirement |
+| Stale approvals | Not enabled; no approvals are currently required |
+| Review-thread resolution | Required |
+| Linear history | Required |
+| Allowed merge methods | Rebase only |
+| Required checks must be up to date | Strict/up-to-date requirement enabled |
 
-Select these exact required status-check contexts from the current workflows:
+The exact required status-check contexts are:
 
 - Format, check, test, clippy
 - Rust 1.88 MSRV
@@ -70,10 +75,10 @@ These are separate from the branch ruleset:
 
 ## Verification and change control
 
-1. Apply the settings in GitHub repository Settings / Rules / Rulesets and Security.
-2. Re-fetch the ruleset and security settings after saving; record the timestamp and exact values.
-3. Use a disposable test branch/PR to verify required checks, branch freshness, thread resolution, and absence of bypass.
-4. Never claim enforcement based only on this document, a local config, or policy provenance fields.
-5. Re-audit after GitHub plan changes, workflow renames, new merge methods, new maintainers, or security-setting changes.
+- Ruleset ID `28842501` was read back after the maintainer saved the changes on 2026-12-14. The returned configuration confirmed all values in the verified baseline above, including exact status-check names, strict branch freshness, rebase-only merging, review-thread resolution, zero bypass actors, and zero required approvals.
+- The exact-head branch CI and post-merge main workflows for the maintenance sequence completed successfully. This provides evidence that the named checks run, but it does not replace re-auditing the ruleset after GitHub configuration changes.
+- The separate repository security settings below have not been verified through the current connector and must not be marked enabled by assumption.
+- Never claim enforcement based only on this document, a local config, or policy provenance fields.
+- Re-audit after GitHub plan changes, workflow renames, new merge methods, new maintainers, or security-setting changes.
 
-The current connected GitHub interface can read the ruleset but does not expose a ruleset-write or repository-description-write operation. The settings therefore remain a manual GitHub UI checkpoint until a supported authorized write path is available. No API or permission boundary should be bypassed to force these changes.
+Ruleset writes were performed by the maintainer through the GitHub UI; the connected GitHub interface used for this audit supports ruleset read-back but not ruleset writes. No API or permission boundary was bypassed.
