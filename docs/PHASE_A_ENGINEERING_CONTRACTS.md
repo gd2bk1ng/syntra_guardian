@@ -1,6 +1,6 @@
 # Phase A — Engineering Contracts and Threat Model
 
-**Status:** Design proposal; no runtime authority or implementation enabled
+**Status:** Design baseline accepted for a narrow simulated prototype; no runtime authority or production implementation enabled
 **Parent decision:** [Autonomous Engineering Agent Mandate](AUTONOMOUS_ENGINEERING_AGENT_ADR.md)
 **Date:** 2026-12-07
 **Scope:** Capability contract, task lifecycle, checkpoint contract, evidence contract, threat model, and acceptance gates
@@ -349,64 +349,64 @@ Credentials must never be stored in evidence records. Private source and checkpo
 
 These controls may support future SOC 2 evidence, but they do not establish compliance or certification. Independent attestation and organizational controls remain separate requirements.
 
-## 9. Phase A acceptance criteria
+## 9. Phase A acceptance criteria — design review complete
 
-Phase A is complete only when all of the following have been reviewed and accepted:
+Phase A is accepted as a **design-only contract baseline** for the isolated simulated coordinator prototype. The checkmarks below mean the required properties are specified clearly enough to constrain that prototype and its tests. They do **not** mean that the runtime controls, checkpoint store, evidence service, sandbox, model integration, or side-effect adapters exist or have passed operational tests.
 
 ### Capability contract
-- [ ] Grant fields, issuer, subject, repository identity, branch, commit, operation, path, budgets, expiry, and revocation are unambiguous.
-- [ ] Unknown operations/fields and wildcard privilege expansion fail closed.
-- [ ] Every side effect requires fresh host authorization.
-- [ ] No agent/model-controlled grant issuance or privilege escalation is possible.
-- [ ] Remote ambiguous outcomes have explicit reconciliation semantics.
+- [x] Grant fields, issuer, subject, repository identity, branch, commit, operation, path, budgets, expiry, and revocation are defined in the contract.
+- [x] Unknown operations/fields and wildcard privilege expansion fail closed.
+- [x] Every future side effect requires fresh host authorization at the point of use.
+- [x] No agent/model-controlled grant issuance or privilege escalation is permitted.
+- [x] Remote ambiguous outcomes require exact-state reconciliation; non-idempotent operations are not blindly retried.
 
 ### Lifecycle contract
-- [ ] All states, transitions, terminal states, and invalid transitions are specified.
-- [ ] Repairs invalidate affected verification evidence and require re-review.
-- [ ] Iteration/resource bounds and stop conditions are explicit.
-- [ ] Cancellation and revocation semantics distinguish requested from observed completion.
+- [x] States, transitions, terminal states, and invalid-transition handling are specified.
+- [x] Repairs invalidate affected verification evidence and require re-review.
+- [x] Iteration/resource bounds and stop conditions are mandatory.
+- [x] Cancellation and revocation distinguish requested cancellation from observed termination and already-in-flight work.
 
 ### Checkpoint contract
-- [ ] Dirty, untracked, stashed, and concurrent user work is preserved.
-- [ ] No implicit cleanup/reset/stash-pop/overwrite behavior is allowed.
-- [ ] Snapshot integrity and scoped recovery are specified.
-- [ ] Sensitive checkpoint data has access, retention, and deletion controls.
+- [x] Dirty, untracked, stashed, and concurrent maintainer work must be preserved.
+- [x] Implicit cleanup/reset/stash-pop/overwrite behavior is prohibited.
+- [x] Snapshot integrity and scoped recovery requirements are specified.
+- [x] Any future persistent checkpoint store must define task-scoped access, encryption, retention, deletion, backup, and restoration controls before implementation. The simulated coordinator prototype has no checkpoint store and retains no workspace contents.
 
 ### Evidence contract
-- [ ] Status vocabulary distinguishes pass, fail, not evaluated, incomplete, timeout, cancellation, and unknown.
-- [ ] Evidence is bound to exact repository, policy, base, candidate, tool, and task identities.
-- [ ] Overall pass requires all mandatory checks to be verified on the exact candidate.
-- [ ] Corrections are append-only/superseding, not silent rewrites.
-- [ ] Secrets and unnecessary personal data are excluded.
+- [x] Status vocabulary distinguishes pass, fail, not evaluated, incomplete, timeout, cancellation, and unknown.
+- [x] Evidence is bound to exact repository, policy, base, candidate, tool, and task identities.
+- [x] Overall pass requires all mandatory checks to be verified on the exact candidate.
+- [x] Corrections are append-only/superseding, not silent rewrites.
+- [x] Secrets and unnecessary personal data are excluded.
 
 ### Threat model
-- [ ] Prompt injection, confused deputy, forged/replayed capability, path escape, dirty-worktree loss, malicious execution, credential exposure, supply chain, resource exhaustion, incomplete input, remote races, unauthorized writes, self-modification, evidence tampering, provider compromise, and denial of service are addressed.
-- [ ] Trust-base assumptions and residual risks are explicit.
-- [ ] A separate sandbox design is required before any PR code execution.
+- [x] Prompt injection, confused deputy, forged/replayed capability, path escape, dirty-worktree loss, malicious execution, credential exposure, supply chain, resource exhaustion, incomplete input, remote races, unauthorized writes, self-modification, evidence tampering, provider compromise, and denial of service are addressed.
+- [x] Trust-base assumptions and residual risks are explicit.
+- [x] A separate OS-enforced sandbox design and acceptance gate are required before any PR-controlled code execution.
 
 ### Governance
-- [ ] One-maintainer operation remains supported.
-- [ ] Automated technical review is not represented as human approval.
-- [ ] No autonomous merge/release authority is included.
-- [ ] No GitHub settings or credentials are changed by Phase A.
+- [x] One-maintainer operation remains supported; the product does not fabricate independent human review.
+- [x] Automated technical review is not represented as human approval.
+- [x] No autonomous merge/release authority is included.
+- [x] No GitHub settings or credentials are changed by Phase A.
 
-## 10. Open design questions for implementation planning
+## 10. Resolved design choices and deferred decisions
 
-These questions must be resolved before implementation where they affect the selected design:
+The following decisions constrain the **first Phase B prototype only**. They do not authorize production runtime integration or broader capabilities.
 
-1. **Capability persistence:** opaque host-side grant handles versus authenticated short-lived tokens. Prefer host-side handles for the first implementation unless a distributed boundary requires tokens.
-2. **Workspace isolation:** separate worktree, disposable clone, or sandbox-mounted snapshot. Prefer disposable isolated worktree/clone for source editing, but do not treat it as an execution sandbox.
-3. **Evidence storage:** local append-only store versus repository-external service. Start with a local interface and content-addressed records; choose durable storage only after retention and access requirements are defined.
-4. **Cross-platform support:** define a platform support matrix before claiming equivalent filesystem and process isolation.
-5. **Model data boundary:** define provider-specific retention/training/data residency controls before private-repository context is sent externally.
+1. **Capability persistence — resolved for the prototype:** use a host-owned, opaque, non-serializable in-process grant handle. Do not serialize or persist grants, do not reconstruct them after restart, and reject stale handles. A future multi-process/distributed boundary would require a separate authenticated token protocol with audience binding, key custody/rotation, replay prevention, and durable revocation; that protocol is outside Phase B.
+2. **Workspace isolation — resolved for the prototype:** the coordinator simulator does not create or mutate a workspace. For later source editing, use a disposable isolated worktree or clone and preserve all pre-existing user state. A worktree/clone is not an execution sandbox. Any execution of untrusted build scripts or PR code requires a separately reviewed OS-enforced sandbox, no secrets, explicit network policy, and resource limits.
+3. **Evidence storage — resolved for the prototype:** use an in-memory sink only to test event ordering and fail-closed semantics. It is not durable, tamper-resistant, or audit evidence across process restarts. A durable append-only store requires its own design for authenticated origin, integrity, ordering/concurrency, key custody, retention, access, backup, and restore before use.
+4. **Cross-platform support — deferred:** make no claim of equivalent filesystem, process, or sandbox isolation across operating systems. Define and test a supported-platform matrix before introducing workspace or execution adapters.
+5. **Model data boundary — deferred:** Phase B has no model/provider integration and sends no repository content to an external model. Before any provider integration, define explicit maintainer opt-in by provider and data class, private-source minimization, secret exclusion, retention/training/residency controls, and revocation of the data-flow authorization. Model output never becomes authority.
 
-These are design decisions, not permission to implement broader authority. Resolve them with threat-model evidence and minimal prototypes where useful.
+The open work is implementation-specific: demonstrate these constraints with adversarial tests, then separately design any persistent, cross-platform, model-connected, workspace-writing, or execution-capable feature. These decisions are not permission to broaden the operation vocabulary.
 
 ## 11. Decision and next gate
 
-Phase A defines the contracts that later phases must implement. It does not authorize those later capabilities.
+**Phase A design gate:** accepted for the isolated, in-process, simulated capability coordinator described in the Phase B plan. The acceptance applies only to the contract and prototype boundary stated above; it is not a runtime-security certification or SOC 2 control assertion.
 
-**Next gate:** review these contracts against the parent mandate and the current Guardian architecture. Resolve the open design questions, then produce a separately reviewed implementation plan with adversarial tests. Until that gate passes, Guardian remains in its existing bounded read-only mode.
+**Next gate:** verify that the Phase B plan and prototype map every capability and state transition to an enforcing host component, trusted authorization input, immutable scope, atomic budget reservation/settlement, failure/revocation behavior, evidence event, and adversarial tests. Keep the prototype unreachable from the production CLI and existing review path. Do not add a workspace, model, filesystem, process, network, GitHub, or persistence adapter as part of this gate.
 
 No code execution, repository write capability, GitHub permission change, policy mutation, merge, or release authority is added by this document.
 
@@ -427,7 +427,7 @@ No code execution, repository write capability, GitHub permission change, policy
 - G2 trusted-base integration and object-format support are already merged. PRs #30–#32 delivered the core trusted-policy/schema-v2 and object-format integration; follow-on hardening merged through #46–#49 and #51; diagnostics and bounded PR-file handling merged through #53–#57. PR #50 is a G3 workflow-evidence bound, #52 reconciled G2 status, and #58 records historical SHA-256 smoke evidence. These are mainline capabilities, not open draft work.
 - Two controlled GitHub-App-authenticated SHA-256 trusted-mode smoke tests passed on pre-merge code checkpoints `34e7131cbea1991d47708aa3d50334803927c478` and `3034ced4f1086c33ac1c405af62ac82f9baeed5f` against the same dedicated private fixture and PR #1. They do not establish a smoke test on the reviewed `main` baseline or broad operational reliability; a current-main trusted-mode SHA-256 smoke test remains outstanding.
 - The active `Protect main` ruleset (ID `28842501`) was read back on 2026-12-14. It targets only `refs/heads/main`, has no bypass actors, blocks deletion and non-fast-forward updates, requires PRs, linear history, and review-thread resolution, allows rebase only, requires strict/up-to-date checks, and has zero required approvals. The exact required checks are `Format, check, test, clippy`, `Rust 1.88 MSRV`, `CodeQL (rust)`, and `CodeQL (actions)`.
-- PR #33, now merged, records the future product mandate only. It does not add runtime components or grant production execution, repository-write, approval, merge, or release authority.
+- PR #33, now merged, records the future product mandate only. PRs #64–#71 and #73 update dependencies, CI, installation/security documentation, and the repository baseline; they do not add agent runtime components. PR #74 is a draft SOC 2 readiness register, not an approved operating-control framework. PR #36 remains an open draft, test-only coordinator prototype on a stacked branch; none of its code is part of this reviewed `main` baseline. No production execution, repository-write, approval, merge, or release authority is granted.
 
 ### 12.2 Architecture implications
 
