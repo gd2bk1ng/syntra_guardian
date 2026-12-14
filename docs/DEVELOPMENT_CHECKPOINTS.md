@@ -161,3 +161,28 @@
 - The verified PR #37 source/test tree remains `d89111275fd0437706fa72470c59ccb698437370`, parent-aligned to that merge commit. Local formatting, locked check, 209 tests, strict all-feature Clippy and diff validation passed as recorded immediately above.
 - The PR was marked ready for review after local validation. The base-retarget operation did not create fresh Guardian CI/CodeQL/license-policy workflow runs for the current head; previous-head results are not being carried forward. This documentation-only synchronization commit is pushed after the base change to request fresh exact-head hosted validation.
 - PR #37 remains open and unmerged pending the new exact-head hosted checks and post-merge validation of PR #36's mainline commit. Production authorization and durability acceptance gates remain open.
+## Incremental checkpoint — 2026-12-14: PR #38 counter-exhaustion rebase
+
+### PR #37 hosted status and PR #38 branch
+
+- PR #37 branch `implementation/phase-b-capability-hardening` is synchronized at `18279d9e48eb2f1507cb52819b2854aba09ace1f`, based on PR #36 `812ab0e...`.
+- Hosted Guardian CI (format/check/test/Clippy) **PASS**, Rust 1.88 MSRV **PASS**, and CodeQL Actions **PASS** on exact head `18279d9`. CodeQL Rust remained **IN PROGRESS** at this checkpoint; do not treat the PR as fully hosted-verified until it completes successfully.
+- PR #38 `test(agent): cover capability coordinator counter exhaustion` was replayed using its recorded old base `8589314f17ed8bd30b2270714e6517cdf4263c32` onto new PR #37 head `18279d9...`. The three PR-specific commits replayed cleanly.
+- New PR #38 local head: `695c10866f83ba38334ec9c328fbb0c4af85be30`; merge base exactly equals updated PR #37 `18279d9...`.
+- Unique PR #38 patch is one file only: `src/agent_capability.rs`, adding 165 lines of counter-exhaustion tests. It covers grant-ID exhaustion, evidence-sequence exhaustion during issuance/revocation/settlement, and reservation identifier/sequence exhaustion with no partial reservation, false settlement, or budget refund.
+- Exact local verification on `695c10866f83ba38334ec9c328fbb0c4af85be30`: `git diff --check` **PASS**; `cargo fmt --all -- --check` **PASS**; `cargo check --all-targets --locked` **PASS**; `cargo test --all-targets --locked` **PASS** (211 tests: 104 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary; zero failures); `cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**.
+- PR #38 is still open/draft at original remote head `d6600f04a0e30ba2ac9d5c0dad826bb36ce38592`; its GitHub base branch has already advanced to the current PR #37 head `18279d9...`. The rebased local branch must still be committed with this checkpoint and pushed via a lease against that exact old remote head, followed by exact SHA/base verification and fresh hosted checks.
+
+### PR #39 preview (not yet rebased)
+
+- PR #39 `feat(agent): enforce one-time authorization consumption` remains open/draft and has not been changed. Its old parent/base SHA is PR #38's original head `d6600f04a0e30ba2ac9d5c0dad826bb36ce38592`.
+- Its unique changes add process-local exactly-once authorization-event consumption, bind grant evidence to event ID/digest, preflight grant/evidence counters, preserve retryability when the evidence append fails before grant issuance, and cover exact/different-digest replay plus concurrent issuance. The separate doc states that this does not authenticate a human, prove what was displayed/approved, or survive process restart.
+- Its original review worktree `/tmp/syntra-guardian-pr39-auth-review` remains untouched. Use a separate `/tmp/syntra-guardian-pr39-rebased` worktree after PR #38 is pushed, replaying only commits since recorded base `d6600f...` onto the new PR #38 head.
+
+### Next actions
+
+1. Commit this checkpoint and push PR #38 with a lease against old remote head `d6600f04a0e30ba2ac9d5c0dad826bb36ce38592`; confirm local/remote exact SHA and PR base SHA.
+2. Wait for fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions on PR #38; any queued, in-progress, neutral, cancelled, or absent result is not a pass.
+3. Poll PR #37 CodeQL Rust; only when success is recorded are all required hosted gates on #37 complete.
+4. Rebase PR #39 using its recorded old base and only after #38's new branch head is fixed; continue sequentially through PR #45.
+5. Keep the entire Phase B stack draft pending final file-by-file review and explicit gate approval. The coordinator remains a test-only prototype with no production adapters, persistence, or real side-effect authority.
