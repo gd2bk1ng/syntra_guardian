@@ -4,6 +4,10 @@ All notable changes to Syntra Guardian will be documented here.
 
 ## Unreleased
 
+### Documentation
+
+- Add source installation, upgrade, and removal guidance, including the trusted-base prerequisites and current platform/release limitations.
+
 ### Added
 
 - Add bounded, deterministic pull-request review with capped file pagination, retained-patch byte limits, explicit input-coverage reporting, and incomplete-input handling.

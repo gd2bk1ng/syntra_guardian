@@ -26,7 +26,8 @@ A milestone is complete only when implementation, adversarial tests, documentati
 - [x] Add policy-provenance/report types and trust-boundary tests.
 - [x] Verify local formatting, compilation, tests, and Clippy on constrained hardware.
 - [x] Verify hosted CI on the foundation branch.
-- [x] Review repository settings and verify the active `main` branch ruleset and required CI checks.
+- [x] Verify that an active ruleset protects `main` and identify its configured required CI check.
+- [ ] Align the ruleset's required checks with the current CI, MSRV, and CodeQL job names, and require branches to be up to date before merge.
 
 ## G1 — Read-only PR inspection
 
@@ -38,7 +39,7 @@ A milestone is complete only when implementation, adversarial tests, documentati
 - [x] Add adversarial tests for missing patches and malformed metadata.
 - [x] Run the CLI against a real SyntraLang PR and inspect the resulting report.
 - [ ] Expand real-world evaluation across varied PR sizes and change types; record false positives and missed cases.
-- [ ] Establish stable finding identifiers and report-schema versioning.
+- [x] Establish stable finding identifiers and report-schema versioning (delivered in G3; schema v1 compatibility is preserved).
 
 G1's read-only CLI and bounded deterministic checks are merged and hosted-CI verified. Its real-world evaluation remains limited; the existing clean report must not be interpreted as evidence that the engine catches all relevant defects.
 
@@ -84,13 +85,42 @@ G3.0, G3.1a–d, and the G3.2 test/API, workflow, and incomplete-listing correct
 - [x] Add local HTTP/collector integration tests for full-page pagination followed by a final page, exact patch-budget enforcement, and later-page HTTP failure without partial success or response-body disclosure (three local TCP mock-server tests; local and hosted CI verified).
 - [ ] Extend live/API integration coverage for the remaining unobserved cases: live GitHub pagination/page-fetch failure, malformed payloads from GitHub, transport/timeouts, and rate-limit reset/retry behavior. Existing evidence also includes a lexical public-API signal, a live missing-patch/incomplete-input case, and local HTTP-adapter tests for success, 403/429 rejection, malformed JSON, redirects, and response-size bounds.
 - [x] Record the maintainer-approved bounded G3.3 evaluation closure claim with explicit deferred/unverified gaps; do not imply production precision/recall or broad operational readiness.
-- [ ] Complete G3.4 release documentation, full diff review, local verification, and exact PR-head CI.
+- [ ] Complete G3.4 release documentation, full diff review, local verification, source-package verification, and exact PR-head CI.
+
+### G3.4 closeout gates identified by the 2026-12-13 repository audit
+
+- [ ] Resolve the actionable installation-path review finding on PR #70, then rerun and verify every workflow on its exact final head.
+- [ ] Add `--locked` to the Clippy command in `.github/workflows/ci.yml` and verify the updated workflow.
+- [ ] Update the active `Protect main` ruleset to require `Format, check, test, clippy`, `Rust 1.88 MSRV`, `CodeQL (rust)`, and `CodeQL (actions)`; require branches to be up to date. Keep required human approvals at zero while this is a single-maintainer project, and do not require the weekly/path-filtered RustSec audit on every PR.
+- [ ] Run and record one trusted-mode SHA-256 smoke test against the final post-merge `main` code. The two recorded smoke tests ran on pre-merge heads against the same fixture.
+- [ ] Reconcile the open draft documentation PR #59 against current `main`; the current mainline docs already contain the G2-P2 status correction and more recent details, so retain only genuinely unique corrections and do not merge its stale base unchanged.
+- [ ] Triage Dependabot PRs #64–#69 against the exact current base: #64 updates the pinned checkout action; #65, #66, #67, and #69 pass the reported CI/MSRV/CodeQL/RustSec gates but still need dependency-specific compatibility review; #68 (ureq 3.6.0) fails both stable and Rust 1.88 compilation because its API is incompatible with current Guardian code and must remain blocked until deliberately migrated or superseded.
+- [ ] Reconcile the old open draft PR chain #33–#45 as a separate future-agent architecture workstream. These branches are stacked on one another and predate the current mainline; do not merge them as a batch or treat their prototypes/designs as production capabilities.
+- [ ] Review the accumulated remote feature branches after their PRs are resolved; delete only branches confirmed to be merged, superseded, or explicitly abandoned, and preserve all local G3 evidence directories.
 
 The 18 synthetic fixtures characterize intended behavior and known limitations; they do not establish production accuracy. Eight live CLI observations provide bounded examples, not independent labels or statistically representative quality evidence; only the initial three establish the anonymous public-repository path. The five additional saved reports do not independently establish their authentication environment. Three local HTTP/collector integration tests verify selected pagination, patch-budget, and later-page failure paths against a localhost mock server, not live GitHub transport, rate-limit recovery, or every API failure mode. The repeated resource benchmark is synthetic, offline, and device-specific. It does not establish full-application memory use, concurrency, long-running behavior, authenticated private-repository operation, or universal 8 GiB compatibility.
 
 The G2-P1 parser/loader and G2-P2 trusted-base CLI evaluation, read-only App permission checks, explicit Git object-format discovery, and bounded collection/path hardening are merged in `main` through PRs #55–#58. The two controlled App-authenticated SHA-256 end-to-end smoke tests passed on pre-merge Guardian heads `34e7131cbea1991d47708aa3d50334803927c478` and `3034ced4f1086c33ac1c405af62ac82f9baeed5f` against the same dedicated private test repository and PR #1. This verifies the tested fixture path on two pre-merge code checkpoints, not a live run on the final post-merge `main` SHA or broader operational reliability. Finding lifecycle/deduplication, suppressions, caching, broader change-impact analysis, AI assistance, repair, and execution remain separate future work. Do not treat schema-v2 provenance fields alone as proof of branch-protection/ruleset enforcement, or expand G3 into later milestones.
 
-## G4 — Review productivity and optional AI assistance
+## G4 — Local, read-only operations dashboard
+
+**Status: PLANNED — begin only after the G3.4 release gate and current release-blocking work are closed.**
+
+The dashboard is a human-facing observability interface for Guardian, not a second review engine and not an authority surface. It should make existing reports and operational state easier to inspect without changing Guardian's read-only security model.
+
+- [ ] Define the report-viewer contract around the existing versioned JSON reports (schema v1 and schema v2); do not duplicate or reinterpret deterministic review logic.
+- [ ] Build the first vertical slice as a local static report viewer that opens a user-selected report file. Do not introduce a listening service, remote hosting, telemetry, paid API, or mandatory model dependency in the first slice.
+- [ ] Display repository identity, PR number, exact base/head commits, report schema/version, creation time, policy provenance, findings, evidence, limitations, and input-coverage/completeness state.
+- [ ] Distinguish passed, failed, not evaluated, incomplete, stale, and unavailable states. Never turn missing evidence or stale reports into a clean status.
+- [ ] Treat every report field and PR-controlled string as untrusted. Escape text, reject unsafe link schemes, prohibit raw HTML, and test malicious markup/prompt-injection strings. If a local service is later justified, bind only to loopback and define origin/CSRF protections before implementation.
+- [ ] Keep secrets and credentials out of browser storage, report files, logs, URLs, and rendered output. Any later live GitHub integration must keep credentials in a trusted local backend and use repository-scoped read-only permissions.
+- [ ] Add bounded local review history with explicit export, retention, and deletion controls; make storage limits and data locations visible.
+- [ ] Add resource limits, schema-compatibility tests, safe file/path handling tests, and accessibility checks (keyboard operation, readable contrast, scaling, and responsive layouts).
+- [ ] Add live GitHub status and governance views only as a later opt-in slice; the dashboard must never approve, comment, merge, push, alter policies, or change repository settings.
+
+The initial implementation should use the smallest maintainable UI stack that meets these requirements. A richer frontend framework or background service requires a separate measured justification and security review.
+
+## G5 — Review productivity and optional AI assistance
 
 **Build only after deterministic evidence is useful and measurable.**
 
@@ -106,7 +136,7 @@ The G2-P1 parser/loader and G2-P2 trusted-base CLI evaluation, read-only App per
 
 No model response may grant permissions, suppress a finding silently, execute a command, or publish a review.
 
-## G5 — Safe, deterministic repair tools
+## G6 — Safe, deterministic repair tools
 
 - [ ] Add dry-run-first repair proposals with patch preview.
 - [ ] Require explicit `--apply` (or equivalent user confirmation) to modify files.
@@ -119,7 +149,7 @@ No model response may grant permissions, suppress a finding silently, execute a 
 
 Suggested interface: `guardian fix --dry-run` by default, `--show-patch` to inspect, and explicit `--apply` to make changes.
 
-## G6 — Controlled coding and testing agent
+## G7 — Controlled coding and testing agent
 
 - [ ] Define an explicit task, allowed files, allowed tools, expected outputs, and stop conditions.
 - [ ] Use a disposable isolated workspace; never execute untrusted PR code in the Guardian process or with Guardian credentials.
@@ -133,7 +163,9 @@ Suggested interface: `guardian fix --dry-run` by default, `--show-patch` to insp
 
 A container alone is not automatically a security boundary. Isolation claims require threat modelling and adversarial validation for the actual host configuration.
 
-## G7 — Persistent development partner
+The existing open draft PR chain #33–#45 contains the autonomous-agent mandate, capability-coordinator prototype, canonical authorization data model, and proposed WebAuthn/SyntraKey approval-ingress architecture. It is a separately gated future workstream, not part of the current deterministic reviewer or G3.4 release. Before resuming it, reconcile each stacked branch against current `main`, repeat the security review, and run exact-head CI; the in-memory coordinator and process-local authorization/challenge designs must not be described as durable or production authorization.
+
+## G8 — Persistent development partner
 
 - [ ] Add durable project checkpoints: repository, branch, commit, working-tree state, decisions, verified tests, failures, blockers, risks, and next actions.
 - [ ] Detect dirty or changed state before resuming; never overwrite or discard user work.
@@ -146,7 +178,7 @@ A container alone is not automatically a security boundary. Isolation claims req
 
 Do not build a complex multi-agent system before a single-agent workflow demonstrates reliable task completion, safe tool use, and measurable time savings.
 
-## G8 — Reusable developer platform
+## G9 — Reusable developer platform
 
 - [ ] Stabilize CLI, library, report, policy, and integration interfaces with versioning and compatibility tests.
 - [ ] Add optional integrations only when they solve a demonstrated workflow problem.
