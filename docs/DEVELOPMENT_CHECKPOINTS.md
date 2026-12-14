@@ -1095,3 +1095,56 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - The correction is documentation-only. \`git diff --check\` and relative-link validation for both feature documents pass; exact parent remains PR #44 \`1d8d80781265ff60ee3be35f101aba4a10951646\`.
 - Push only with a force-with-lease against the recorded current remote head \`133af1397995477ebfe9066f470edc80486b2d2a\`, verify the remote SHA, then require fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions before considering PR #45 complete.
 - PR #45 remains **DRAFT**. No implementation or merge is authorized.
+
+
+## Incremental checkpoint — 2026-12-14: B0 read-only compatibility preflight (partial; blocked)
+
+### Branch, parent, and preservation
+
+- PR #45 branch: architecture/syntrakey-foundation-b0-amendment. Local worktree: /tmp/syntra-guardian-pr45-rebased; local review branch: review/pr45-rebased-checkpoint.
+- Exact PR #45 head before this documentation checkpoint: e3b18d17e226e67a0954f183ed730bb437e4e743. Exact PR #44 parent: 1d8d80781265ff60ee3be35f101aba4a10951646. The merge-base of the local PR #45 HEAD and that exact parent equals the parent SHA.
+- The local branch ref for the parent name was stale at d3448357d941c7e9e04d99e9bb7f44174bfa1cb6, but git ls-remote confirmed the actual GitHub base branch at 1d8d80781265ff60ee3be35f101aba4a10951646. The exact SHA was used for validation; no rebase or branch-ref rewrite was performed.
+- Before this documentation update, PR #45 exact head e3b18d17e226e67a0954f183ed730bb437e4e743 had Guardian CI run #379 stable and Rust 1.88 jobs PASS and CodeQL run #100 Rust and Actions jobs PASS. These results apply only to that prior head; the new documentation commit requires fresh exact-head checks.
+- The primary checkout at SYNTRA-RIG-01/syntra_guardian remains on docs/g3-4-installation-packaging at 188cb7107de1345e62d4669d26aaa6775ba0ad69, ahead 13/behind 46 versus origin/main, with previously existing untracked G3 evidence directories. It was not modified, reset, cleaned, or switched. All existing worktrees and untracked evidence were preserved.
+
+### Verified host and browser observations
+
+- Connected host: Linux Mint 22.3 Zena (Ubuntu Noble base), x86_64, kernel 7.0.0-44-generic. This is not the intended Debian 13 Trixie first-release target; Debian 13 package/browser/runtime verification remains outstanding.
+- Host Rust/Cargo: 1.99.1. Installed rustup toolchains: stable 1.99.1 and 1.85.0. Rust 1.88 is not installed locally.
+- Firefox 162.0, package 162.0+linuxmint1 from the Linux Mint Zena upstream repository.
+- Google Chrome 159.0.8154.58, package 159.0.8154.58-1 from Google's stable APT repository.
+- A static no-secret page was served only on 127.0.0.1:18765. Both browsers were run headless and reported isSecureContext=true, PublicKeyCredential available, navigator.credentials available, and create/get methods present. The platform-authenticator availability API returned false in both headless runs; this does not establish platform-authenticator availability in a normal interactive desktop session.
+- No navigator.credentials.create() or navigator.credentials.get() call was made. No credential, account, challenge, registration, assertion, or authenticator ceremony was created or attempted. This probe establishes API presence and loopback secure-context treatment only.
+
+### UHID readiness and interoperability
+
+- /dev/uhid exists as character device 10:239, owner/group root:root, mode 0600. The installed kernel config reports CONFIG_UHID=m and CONFIG_HIDRAW=y; modinfo locates uhid.ko.zst, but /sys/module/uhid and /sys/class/misc/uhid were absent during inspection, so the module was not loaded.
+- /dev/hidraw0 and /dev/hidraw1 are root-only mode 0600. No geckodriver, chromedriver, Selenium, or Playwright was found.
+- No UHID virtual authenticator was created or exposed, and no browser-to-UHID test was attempted. External/roaming classification, CTAP HID/CTAP2, ClientPIN, real UP/UV, cancellation, and physical FIDO2 key comparison remain untested. Device permissions and kernel state were not changed.
+
+### RP candidate resolution and build blocker
+
+- A separate scratch project under ~/.syntra-guardian/b0-preflight-20261214/webauthn-rs-0.5.5-resolution pinned webauthn-rs exactly to 0.5.5. Guardian Cargo.toml, Cargo.lock, source, CI, and configuration were not changed.
+- Cargo resolved 101 dependency packages for x86_64-unknown-linux-gnu with incompatible-rust-versions fallback. No dependency that declared rust-version declared a value above 1.88; 13 packages omit rust-version. webauthn-rs and webauthn-rs-core 0.5.5 declare Rust 1.88 and MPL-2.0. All 101 resolved packages exposed license metadata, but no legal licence compatibility decision was made.
+- The normal dependency graph includes webauthn-rs-core 0.5.5 and OpenSSL (openssl 0.10.82, openssl-sys 0.9.118). A cargo check attempt using host Rust 1.99.1 stopped in openssl-sys because the host has OpenSSL runtime 3.0.13 but lacks libssl-dev and openssl.pc. No system package was installed. This is an environment prerequisite blocker, not a Rust compilation failure finding.
+- cargo-audit is not installed, so no full RustSec audit of the 101-package graph was performed. The reviewed upstream GHSA-22w3-693w-x895 affects webauthn-rs-core/webauthn-authenticator-rs through 0.5.4 and is patched in 0.5.5; the reported origin-suffix issue concerns subdomain-origin allowance, disabled by default. This single advisory check is not a full graph audit.
+- No actual Rust 1.88 build was run because that toolchain is not installed. The 13 dependencies without declared rust-version remain unverified for MSRV compatibility.
+
+### Evidence and integrity
+
+- Evidence directory: ~/.syntra-guardian/b0-preflight-20261214/.
+- SHA-256: localhost probe HTML b595386b5289d4c2743c7337e1475234a00ed956beefd310dc3049bea4a2274c.
+- SHA-256: Chrome DOM output 6753ae4e5ad69d7f43c19e9497bb727c8cfca606eae2ffb8efa34547e1983f27.
+- SHA-256: Firefox screenshot 54656504428d0485b018b83264bd70085eea1f38aee27e070fee2891cc957d0c.
+- SHA-256: isolated Cargo.lock 611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9.
+- SHA-256: Cargo metadata 750e63981e3926ba9d37cba427b704d9f8f60ad12e0052cb5f4200536435bf19.
+- SHA-256: normal dependency tree b9e64f9180069c1b69a4eeea227db412244ba21618830eded3f50c9c0f6d2454.
+- SHA-256: failed cargo-check log 2a4c1ec2403e64e29d39bb45707812aeab21073ca25f747a32744f0b128d7963.
+
+### Documentation correction and validation
+
+- During the local documentation edit, an intermediate script accidentally wrote the assessment text into the implementation-plan path. This was detected before commit or push. The plan was restored from the exact verified PR #45 HEAD e3b18d17e226e67a0954f183ed730bb437e4e743, then the intended plan changes were reapplied separately. The file headers and paths were rechecked; no remote state was affected.
+- Intended changes are documentation-only: this checkpoint log, PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md, and SYNTRAKEY_FOUNDATION_ASSESSMENT.md. No Guardian source, tests, dependencies, lockfiles, credentials, package configuration, runtime behavior, GitHub permissions, branch protection, or rulesets changed.
+- B0 result: PARTIAL / BLOCKED. The localhost API/secure-context probe and dependency resolution are recorded, but the actual dependency build, Rust 1.88 verification, full advisory scan, exact-byte/parser/API review, Debian 13 matrix, real WebAuthn ceremonies, and browser-to-UHID interoperability remain incomplete.
+- Keep PR #45 DRAFT and unmerged. The 0.5.5 candidate remains unselected and unapproved; 0.6.3 remains incompatible with the current Rust 1.88 MSRV. The B0 gate remains closed. No SyntraKey prototype, custom CTAP/cryptography, service, packaging, or production integration is authorized.
+- Before pushing this checkpoint, re-read the exact remote feature-branch head and use a force-with-lease against e3b18d17e226e67a0954f183ed730bb437e4e743. Verify remote SHA, PR base/head, and draft state. Require fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions after push.
