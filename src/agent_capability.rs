@@ -1180,8 +1180,26 @@ mod tests {
             permit.settle(Settlement::ConsumedCompleted),
             Err(Denial::EvidenceUnavailable)
         );
+
         assert_eq!(
             host.reserve(&handle, request("after-poison")).err(),
+            Some(Denial::LedgerUnavailable)
+        );
+        assert_eq!(host.revoke(&handle), Err(Denial::LedgerUnavailable));
+
+        let mut authorization = {
+            let ledger = host.ledger.lock().expect("ledger");
+            ledger
+                .grants
+                .get(&handle.id)
+                .expect("existing grant")
+                .authorization
+                .clone()
+        };
+        authorization.event_id = "authorization-after-settlement-evidence-failure".into();
+        authorization.event_digest = "digest-after-settlement-evidence-failure".into();
+        assert_eq!(
+            host.issue(authorization).err(),
             Some(Denial::LedgerUnavailable)
         );
     }
