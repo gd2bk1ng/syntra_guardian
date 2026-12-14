@@ -339,3 +339,29 @@
 5. No authenticator, SyntraKey, WebAuthn, SQLite, IPC, system identity, package, credential, or production coordinator code may be implemented until its own B0 decisions/evidence gates and explicit approval checkpoint are satisfied.
 
 The manual checkpoint file remains an operator-maintained record, not a Guardian runtime checkpoint, durable audit log, or compliance evidence store.
+
+
+## Incremental checkpoint — 2026-12-14: PR #40 authorization-ingress design rebased onto current PR #39
+
+### Parent and rebase reconciliation
+
+- PR #40 was rebased from its immediately previous parent PR #39 head `a69b91a422d8335106fcc10c8d09bd0a020f58d1` onto updated PR #39 head `96ab3304091d0efa58c128c4edb5e7c51d447fd5`.
+- All six PR-specific documentation commits replayed. The only conflict was the append-only `docs/DEVELOPMENT_CHECKPOINTS.md` tail; it was resolved by preserving both the PR #39 settlement-hardening checkpoint and the prior PR #40 design checkpoint. No historical checkpoint was removed or rewritten.
+- Updated the plan's parent metadata to PR #39 exact head `96ab330...`.
+- Local PR #40 head after metadata correction: `abeafff095b78be6b33efc1bc955d4175a7ab0f4`; merge base exactly equals PR #39 `96ab330...`.
+- PR #40 remains documentation-only. Its unique feature file is `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md` (508 lines, 18 level-two sections, 22 level-three sections); this checkpoint log is the second changed file.
+
+### Design scope preserved
+
+- The plan continues to specify a host-controlled approval surface, registered maintainer authenticator, challenge/origin/RP/scope binding, durable one-time authorization consumption, atomic grant/evidence transaction, SQLite single-host persistence recommendation, crash/restart reconciliation, revocation/expiry, backup/restore anti-rollback, and honest limits around external side-effect exactly-once semantics.
+- It explicitly excludes agent-mediated enrollment/approval/recovery, agent access to keys/database/approval channel, second-human review, production adapters, multi-host coordination, merge/release/deployment authority, and SOC 2 certification claims.
+- No source, tests, dependencies, lockfiles, credentials, workflows, permissions, package configuration, runtime behavior, or production integration changed.
+
+### Validation and sequencing
+
+- Plan structure review: **PASS** (508 lines; 18 level-two and 22 level-three sections retained).
+- Parent metadata now points to PR #39 head `96ab330...`; historical references to older parent commits remain only in earlier checkpoint records.
+- `git diff --check` **PASS**; no conflict markers remain.
+- PR #39 exact-head hosted Guardian CI, Rust 1.88 MSRV, and CodeQL Rust/Actions checks must complete successfully before pushing/advancing PR #40. At this checkpoint, fresh checks for PR #39 head `96ab330...` are still running.
+- PR #40 remote branch remains at previous head `727f6548409c03797dd762c27564d4978b642377`; after PR #39 gates pass, push with a force-with-lease against that exact SHA, verify remote read-back and base SHA, update PR metadata, and poll fresh exact-head checks.
+- Keep PR #40 **DRAFT**. Continue PRs #41–#45 sequentially only after each parent is fixed and verified. No implementation, merge, release, or production authority is authorized by this design document.
