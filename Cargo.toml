@@ -5,6 +5,9 @@ edition = "2024"
 rust-version = "1.88"
 description = "A model-agnostic, security-first development and governance agent"
 license = "MIT"
+homepage = "https://github.com/gd2bk1ng/syntra_guardian"
+repository = "https://github.com/gd2bk1ng/syntra_guardian"
+documentation = "https://github.com/gd2bk1ng/syntra_guardian/tree/main/docs"
 
 [lib]
 name = "syntra_guardian"
