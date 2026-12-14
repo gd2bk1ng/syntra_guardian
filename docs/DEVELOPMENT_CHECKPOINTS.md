@@ -92,3 +92,16 @@
 3. Poll post-merge CodeQL Rust for commit `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2` and exact-head CI/CodeQL/MSRV for PR #36. Any cancelled/neutral/queued/in-progress result remains unverified, not a pass.
 4. Keep PR #36 draft and continue file-by-file review before marking it ready or merging.
 5. Continue G3.4 release gates independently; the pending operational/assurance items recorded in the prior checkpoint remain open. G4 dashboard work remains gated on G3.4 release readiness.
+
+
+## Verification update — exact PR #36 remote head 812ab0e — 2026-12-14
+
+- Exact tested commit: `812ab0e287b9a54063bb5abd408d4b2fc6969361`.
+- Exact merge base: `main` at `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`.
+- PR #36 remains **OPEN / DRAFT** with base `main`; GitHub reported the PR as mergeable/clean and no unresolved review threads at this checkpoint.
+- Local exact-head verification on this pushed commit: `cargo fmt --all -- --check` **PASS**; `cargo check --all-targets --locked` **PASS**; `cargo test --all-targets --locked` **PASS** (211 tests, zero failures: 104 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check origin/main...HEAD` **PASS**; Markdown relative-link validation **PASS** (20 files).
+- Exact-head hosted checks on `812ab0e287b9a54063bb5abd408d4b2fc6969361`: Guardian `Format, check, test, clippy` **PASS**; Rust 1.88 MSRV **PASS**; CodeQL Rust **PASS**; CodeQL Actions **PASS**; CodeQL aggregate **SUCCESS**; `.github/dependabot.yml` workflow check **SUCCESS**.
+- Main post-merge checks on `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2` are all **PASS**: Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions.
+- The latest source includes the metadata limits introduced in commit `3fedb9fade6ea51bfed037d69cca5779f4540074`: identifiers/event references 128 bytes, repository names 256 bytes total with exact `owner/repository` form, branch refs 512 bytes, and policy digests 128 bytes. Tests reject oversized authorization metadata before grant insertion and oversized request metadata before reservation.
+- The previously recorded 202-test result refers to an earlier exact-head run. The 211-test count above supersedes it for remote head `812ab0e`; historical checkpoints remain unchanged.
+- Keep PR #36 draft pending the file-by-file review and downstream hardening slices. Its current test-only boundary and all durability/security limitations remain unchanged.
