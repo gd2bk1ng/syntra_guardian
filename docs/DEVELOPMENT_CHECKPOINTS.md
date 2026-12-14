@@ -157,3 +157,32 @@
 3. Poll PR #37 CodeQL Rust; only when success is recorded are all required hosted gates on #37 complete.
 4. Rebase PR #39 using its recorded old base and only after #38's new branch head is fixed; continue sequentially through PR #45.
 5. Keep the entire Phase B stack draft pending final file-by-file review and explicit gate approval. The coordinator remains a test-only prototype with no production adapters, persistence, or real side-effect authority.
+
+
+## Incremental checkpoint — 2026-12-14: PR #38 settlement accounting overflow hardening
+
+### Finding and implementation
+
+- PR #38 was previously rebased onto PR #37 head `18279d9e48eb2f1507cb52819b2854aba09ace1f`; its previous remote head was `13b5401ee36de303edcbc8ed0d41d1cdf0eefe42`.
+- File-by-file review of `settle_reservation` identified an atomicity gap: `add_usage` and the per-operation spent counter could fail/overflow after reservation state and reserved accounting had already been mutated. In the evidence-append failure path, that could leave the ledger unpoisoned or partially settled even though the outcome was unknown.
+- Source/test commit: `8489058640d7d3babf0081855eb5659995c8ac28` (`fix(agent): preflight settlement accounting atomically`). Unique source change: `src/agent_capability.rs` only.
+- Normal consumed settlement now preflights aggregate spent usage and per-operation spent count before appending settlement evidence or mutating reservation/grant state. Counter exhaustion poisons the ledger and leaves the reservation, reserved budgets, spent counters, evidence sequence, and evidence log unchanged.
+- When settlement evidence append fails, the fallback preflights the unknown-outcome accounting before mutation. If any spent counter cannot represent the consumed outcome, the ledger is poisoned and the reservation remains reserved with no refund or partial accounting. If accounting is representable, the reservation is conservatively marked `ConsumedOutcomeUnknown`, reserved usage moves to spent, and the ledger is poisoned.
+- Added two adversarial tests covering both aggregate usage overflow and per-operation counter overflow: one for ordinary settlement and one combined with evidence-append failure. Existing evidence-failure, sequence-exhaustion, and accounting-invariant tests remain intact.
+- No public API, dependency, workflow, credential, persistence, filesystem/process/network/GitHub/model adapter, production integration, or real side-effect authority was added. The coordinator remains test-only.
+
+### Exact local verification
+
+- Exact source/test head: `8489058640d7d3babf0081855eb5659995c8ac28`; exact base: PR #37 `18279d9e48eb2f1507cb52819b2854aba09ace1f`.
+- `cargo fmt --all -- --check` **PASS**. An initial check found a formatting-only difference; `cargo fmt --all` was applied and the check rerun successfully.
+- `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**.
+- `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (213 tests: 106 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary; zero failures).
+- `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**.
+- `git diff --check` **PASS**.
+
+### Remote handoff and downstream preservation
+
+- This source/test head is local only at this checkpoint. PR #38's remote branch still points to `13b5401ee36de303edcbc8ed0d41d1cdf0eefe42`; push must use a force-with-lease against that exact old head and verify the remote read-back equals the final local checkpoint commit.
+- Append-only checkpoint documentation is included in the same PR update. PR #38 remains **DRAFT** until fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and review gates pass.
+- PR #39 and descendants #40–#45 remain untouched. Their recorded old bases and worktrees must be preserved. Rebase them sequentially only after PR #38's new remote head is fixed; wait for the currently running PR #45 exact-head checks to finish before invalidating that head through downstream rebases.
+- No PR is marked ready or merged by this checkpoint. The full Phase B stack remains test-only/design-only and all separate authentication, durability, SyntraKey, production-integration, and SOC 2 gates remain outstanding.
