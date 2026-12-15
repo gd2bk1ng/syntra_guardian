@@ -1340,7 +1340,7 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - 100,000 cases: 10,000 grammar-generated valid JSON; 30,000 injected root/nested/array-contained duplicate-key cases; 50,000 seeded byte mutations; 10,000 arbitrary binary inputs.
 - Six resource-boundary checks cover exact/over input size, exact/over depth, overlong decoded key, and over-budget values. Invalid UTF-8 is included as a seed.
 - Each mutated/arbitrary input is checked for panic via `catch_unwind`; accepted inputs must also parse as JSON with object roots. All injected duplicate cases must reject.
-- Result: **100,000 cases, zero panics, zero unexpected acceptance/rejection, all six resource checks passed**, approximately 2.4 seconds.
+- Result: **100,000 cases**; all 10,000 generated valid documents accepted; all 30,000 injected duplicate-key documents rejected; zero panics across 60,000 mutation/arbitrary-byte cases; accepted mutations also parsed as JSON objects; all six resource checks passed. Runtime approximately 2.4 seconds.
 - This is deterministic mutation-based fuzzing, not coverage-guided fuzzing. No libFuzzer/`cargo-fuzz`, AFL, coverage instrumentation, corpus minimization, or sanitizer campaign has been performed.
 
 ### Final validator quality gate — VERIFIED
@@ -1359,6 +1359,7 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - APT history records the exact install command and one package added only, with no upgrades/removals in that transaction.
 - Isolated candidate `webauthn-rs = 0.5.5` now passes `CARGO_BUILD_JOBS=2 cargo check --locked`.
 - `CARGO_BUILD_JOBS=2 cargo test --locked` compiled the full candidate graph, including `webauthn-rs-proto`, `webauthn-rs-core`, and `webauthn-rs` 0.5.5. It reports zero project tests; no tests are defined in that isolated package.
+- `CARGO_BUILD_JOBS=2 cargo clippy --locked --all-targets -- -D warnings`: pass.
 - Candidate lockfile remains unchanged (SHA-256 `611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9`). Candidate build used local Rust 1.99.1; Rust 1.88 is not installed and MSRV compatibility remains unverified.
 
 ### Remaining limitations / disposition
