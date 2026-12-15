@@ -1055,7 +1055,7 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - `src/lib.rs`: `9036bf3aaca0ad8be2aa69653a8fffc1f9028fcecd2127ccc08f78bcba6b2329`.
 - `README.md`: `cffa93e4ff3c353d67fc8715a069a9db3391412212132a892ef2c681db8cf190`.
 - Final verification log: `beac6ed4d26da4b43baa62cdbd4c6f7420b86ea4daf0f385e9e567e92cc3bcda`.
-- RustSec JSON report: `499ac3e80e032f05d648f144f7f1a311c7628d2a9cc65630e5272f1818c488`.
+- RustSec JSON report: `499ac3e80e032f05d648f144f7f1f7a311c7628d2a9cc65630e5272f1818c488`.
 - Full local checkpoint transcript: `~/.syntra-guardian/b0-preflight-20261214/strict-json-validator-checkpoint.log`.
 
 ### Remaining limitations / disposition
@@ -1065,3 +1065,41 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - No Guardian source, tests, dependencies, lockfiles, runtime behavior, GitHub settings, permissions, or branch protections changed.
 - B0 remains **PARTIAL / BLOCKED** pending independent review, Rust 1.88 and target-platform validation, and end-to-end security tests. The candidate dependency remains unselected and unapproved.
 - PR #45 remains documentation-only, **OPEN / DRAFT / UNMERGED**. This checkpoint does not authorize production integration, dependency adoption, or merge.
+
+
+## Incremental checkpoint — 2026-12-14: deterministic mutation campaign and candidate build
+
+### Strict JSON guard adversarial campaign — VERIFIED
+
+- Added standalone private harness `src/bin/campaign.rs`; no production/Guardian code.
+- Fixed PRNG seed: `0x5eedcafed00df00d`.
+- 100,000 cases: 10,000 grammar-generated valid JSON; 30,000 injected root/nested/array-contained duplicate-key cases; 50,000 seeded byte mutations; 10,000 arbitrary binary inputs.
+- Six resource-boundary checks cover exact/over input size, exact/over depth, overlong decoded key, and over-budget values. Invalid UTF-8 is included as a seed.
+- Each mutated/arbitrary input is checked for panic via `catch_unwind`; accepted inputs must also parse as JSON with object roots. All injected duplicate cases must reject.
+- Result: **100,000 cases, zero panics, zero unexpected acceptance/rejection, all six resource checks passed**, approximately 2.4 seconds.
+- This is deterministic mutation-based fuzzing, not coverage-guided fuzzing. No libFuzzer/`cargo-fuzz`, AFL, coverage instrumentation, corpus minimization, or sanitizer campaign has been performed.
+
+### Final validator quality gate — VERIFIED
+
+- `cargo fmt -- --check`: pass.
+- `cargo clippy --locked --offline --all-targets -- -D warnings`: pass.
+- `cargo test --locked --offline`: 29 passed, 0 failed.
+- `cargo check --locked --offline`: pass.
+- Mutation campaign: pass, 100,000 cases.
+- `cargo audit --no-fetch --json`: valid JSON; 45 crate dependencies scanned; zero vulnerabilities; no warnings/informational advisories.
+- Evidence is preserved in `~/.syntra-guardian/b0-preflight-20261214/`; full source/evidence hashes are recorded in `strict-json-validator-checkpoint.log`.
+
+### OpenSSL prerequisite and candidate build — VERIFIED
+
+- Previously approved package is installed: `libssl-dev 3.0.13-0ubuntu3.18`. `dpkg-query` confirms installed status; `pkg-config` reports OpenSSL 3.0.13.
+- APT history records the exact install command and one package added only, with no upgrades/removals in that transaction.
+- Isolated candidate `webauthn-rs = 0.5.5` now passes `CARGO_BUILD_JOBS=2 cargo check --locked`.
+- `CARGO_BUILD_JOBS=2 cargo test --locked` compiled the full candidate graph, including `webauthn-rs-proto`, `webauthn-rs-core`, and `webauthn-rs` 0.5.5. It reports zero project tests; no tests are defined in that isolated package.
+- Candidate lockfile remains unchanged (SHA-256 `611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9`). Candidate build used local Rust 1.99.1; Rust 1.88 is not installed and MSRV compatibility remains unverified.
+
+### Remaining limitations / disposition
+
+- No coverage-guided fuzzing, Miri, sanitizers, performance benchmark, independent review, browser/UHID integration, actual WebAuthn ceremony, or UP/UV verification.
+- No Debian 13 target matrix; local host is Linux Mint 22.3.
+- Guard remains isolated and unintegrated. No Guardian source/tests/dependencies/lockfiles/runtime changed.
+- B0 remains **PARTIAL / BLOCKED**. Candidate dependency remains unselected and unapproved. No production integration or merge is authorized.
