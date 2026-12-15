@@ -978,3 +978,37 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 
 - This is a documentation-only checkpoint. No Guardian source, tests, dependencies, lockfiles, system packages, kernel modules, device permissions, services, credentials, GitHub permissions, rulesets, or branch protection were changed.
 - PR #45 remains **DRAFT** and unmerged. No SyntraKey or Slice B implementation, prototype, package, or production integration is authorized by this checkpoint.
+
+
+## Incremental checkpoint — 2026-12-14: OpenSSL prerequisite and WebAuthn candidate build
+
+### Approved system prerequisite — VERIFIED
+
+- The user explicitly approved the exact APT transaction through the Desktop Commander review panel and entered the administrator password locally. The command was `sudo apt-get install -y libssl-dev=3.0.13-0ubuntu3.18`.
+- APT installed exactly one new package: `libssl-dev:amd64 3.0.13-0ubuntu3.18`; zero upgrades, zero removals, 29 packages left not upgraded. Download size 2,410 kB; reported additional disk use 13.3 MB.
+- The command completed with exit code 0. Independent verification: `dpkg-query` reports `install ok installed 3.0.13-0ubuntu3.18`; `pkg-config --modversion openssl` reports `3.0.13`; `/usr/include/openssl/ssl.h` exists.
+- This checkpoint supersedes the earlier historical statement that libssl-dev was absent. No other package, service, kernel module, device permission, or system configuration was changed by this installation.
+- Installation evidence: `~/.syntra-guardian/b0-preflight-20261214/libssl-dev-install-20261214.log`; SHA-256 `334b5a6221fbdcda4dbf7e029f2779d6168fb6e72a9e4cfef4da9c6d59774c72`.
+
+### Isolated WebAuthn candidate build — VERIFIED on local stable toolchain
+
+- Re-ran the isolated evaluation project at `~/.syntra-guardian/b0-preflight-20261214/webauthn-rs-0.5.5-resolution` with `CARGO_BUILD_JOBS=2 cargo check --locked`.
+- Build completed successfully with exit code 0; Cargo reported `Finished dev profile` in 3m 08s. The build compiled/check-compiled `webauthn-rs 0.5.5`, `webauthn-rs-core 0.5.5`, `webauthn-rs-proto 0.5.5`, OpenSSL bindings, and the evaluation crate. No compiler warnings or errors appeared in the captured log.
+- Toolchain used: Rust/Cargo `1.99.1`. This proves the isolated candidate builds on the current local stable toolchain only. It does **not** prove a Rust 1.88 build of this separate candidate; Guardian's hosted Rust 1.88 workflow tests only the Guardian PR tree, not this isolated evaluation project.
+- Candidate manifest SHA-256 remains `9470f2e445627e7a3a84e8652d69845b27fc414687183c77aad53badec05d567`; lockfile SHA-256 remains `611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9`. No candidate manifest or lockfile was changed.
+- Build log: `~/.syntra-guardian/b0-preflight-20261214/webauthn-rs-0.5.5-cargo-check-after-openssl.log`; SHA-256 `f1cdc8e6c7725d47b68cd6dbb3477a4a1ac2aa4ce40a23b9bd7096b133fc7018` (103 lines).
+
+### Exact-head hosted checks — VERIFIED
+
+- PR #45 exact head at this checkpoint: `b636494f936df61dd5767036dab93910bc764a8f`; base remains `1d8d80781265ff60ee3be35f101aba4a10951646`.
+- Guardian CI run #383 (ID `49428334419`): stable format/check/test/Clippy **success**; Rust 1.88 MSRV check/test **success**.
+- CodeQL run #105 (ID `49428334329`): CodeQL Actions **success** and CodeQL Rust **success**.
+- These results apply to the exact documentation-only PR #45 head, not the isolated candidate build.
+
+### Remaining B0 blockers and disposition
+
+- The duplicate-unknown-top-level-field acceptance finding in `webauthn-rs-proto 0.5.5` remains unresolved and independently blocks adoption. The prior exact parser probe still stands; no parser mitigation or implementation was added.
+- A reproducible Rust 1.88 build of the isolated candidate, Debian 13 compatibility, browser-to-UHID interoperability, actual authenticator registration/authentication, and UP/UV enforcement tests remain outstanding.
+- The RustSec result remains clean for the exact candidate lockfile and recorded advisory database revision only; it is not a general security approval.
+- B0 remains **PARTIAL / BLOCKED**. No dependency is selected or approved. No parser implementation, SyntraKey prototype, or Slice B implementation is authorized.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. This checkpoint is documentation-only; no Guardian source, tests, dependencies, lockfiles, CI configuration, GitHub permissions, branch protection, or runtime behavior changed.
