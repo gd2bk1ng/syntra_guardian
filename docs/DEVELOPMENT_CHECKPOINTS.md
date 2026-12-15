@@ -1195,3 +1195,52 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - B0 remains **PARTIAL / BLOCKED** pending independent review, Rust 1.88 candidate validation, Debian 13/browser/UHID/real-ceremony and UP/UV gates.
 - PR #45 remains **OPEN / DRAFT / UNMERGED**. No production integration, dependency adoption, or merge is authorized.
 - Previous exact head `bc74c848563fa2b9baa8fa10b6cbded731f959a0` completed Guardian CI (stable format/check/test/Clippy and Rust 1.88 MSRV) and CodeQL Rust/Actions successfully. This documentation follow-up will require fresh exact-head hosted checks; do not reuse prior-head results as verification of the new commit.
+
+
+## Incremental checkpoint — 2026-12-15: duplicate-key fuzz oracle strengthened — VERIFIED
+
+### Review finding and harness correction
+
+- A source review found the earlier fuzz adapter only asserted that validator-accepted inputs were valid JSON objects. It did not independently assert the duplicate-key rejection invariant. The validator's deterministic tests did cover duplicate keys, but the fuzz adapter needed this additional property.
+- The private adapter now uses a separate recursive reference visitor with its own per-object decoded-key sets. It uses the same serde_json parser library but independent visitor/key-tracking code.
+- For every parseable object, the reference visitor detects duplicate decoded keys at root and nested object levels, including objects inside arrays and escaped-equivalent key spellings.
+- The fuzz property asserts that any parseable object containing duplicate decoded keys must be rejected by the validator. Any validator-accepted input must parse as a duplicate-free JSON object with no trailing data.
+- This is not an independent JSON parser. Shared serde_json parser defects are outside the reference visitor's coverage.
+- Four adapter unit tests cover root/nested/escaped duplicates, sibling-object key scope, and accepted/rejected examples.
+
+### Adapter verification
+
+- Adapter unit tests: **4 passed, 0 failed**.
+- Adapter Clippy with warnings denied: **PASS**.
+- Adapter/fuzz package locked offline check and formatting: **PASS**.
+- Miri on the adapter/reference visitor: **4 passed, 0 failed**, exit 0; 0.94-second test execution.
+- Miri log SHA-256: `e1e83ff25a79b293b4eb83234ccd8ca5233545cc8b537777abf2d3112d34a71f`.
+- Root workspace audit: 46 dependencies, zero vulnerabilities, zero warnings, zero informational advisories.
+- Exact fuzz lockfile audit: 57 dependencies, zero vulnerabilities, zero warnings, zero informational advisories.
+- Root audit JSON SHA-256: `7ab66b4a66f47eed3851307522141fbc67af8de8c0ba824ba41bc99edd347d2b`.
+- Fuzz audit JSON SHA-256: `a71dd04dd52b35bf9954bdad3fa24583d776a21aa7e5def718e8a1c5617a476c`.
+- Adapter source SHA-256: `b99531816b0baa8c3a6931cbb3c725df0cf6064996e1b7a1f0d40e8b5891ac27`.
+- Adapter manifest SHA-256: `bc03e2b58d6debfdf41ca134ea95103fd8e95645497a4b81cc6d414e6d010247`.
+- Root lockfile SHA-256: `3cccd7a70aa625d7f2fb747275ff6f29de14e05ef1c67ed9f8876c3e99cd31f3`.
+- Fuzz lockfile SHA-256: `897fc92db95d212bd68f707a6ba45b96a7bfdb5fd3b1ffad291a620d8db306bb`.
+
+### AddressSanitizer-backed campaign with duplicate-key oracle
+
+- Configured 300 seconds; libFuzzer reported **300 seconds**, exit code 0.
+- Executions: **3,132,746**.
+- Final instrumented coverage counters: **1,460**; feature edges: **5,766**.
+- Final libFuzzer corpus: 1,085 entries; retained on-disk corpus: **1,529 files**.
+- Crashes: **0**; timeouts: **0**; OOM events: **0**; crash artifacts: **0**.
+- Two workers; max input 65,537 bytes; per-input timeout 5 seconds; 1 GiB RSS limit.
+- Run log SHA-256: `3e96f066e9371e29eb6b84b4a1d3dfdecc789210202e61a55ddbac6f496ffc20`.
+- Post-fuzz verification log SHA-256: `d182a9efe1bc071aabbc973da8ded667ea313c15f632d63027637b4c4e36994f`.
+- This is bounded fuzz evidence, not exhaustive verification. The reference visitor shares serde_json's parser and is not an independent parser implementation.
+
+### Scope and disposition
+
+- All harness/source/corpus/log/audit changes are private and outside the Guardian repository.
+- No Guardian source, tests, dependencies, lockfiles, workflows, settings, permissions, runtime or main checkout changed.
+- The validator remains an isolated evaluation prototype; no production integration or dependency selection is authorized.
+- B0 remains **PARTIAL / BLOCKED** pending independent review, Rust 1.88 candidate validation, Debian 13/browser/UHID/real-ceremony and UP/UV gates.
+- The immediately preceding documentation commit `5f9432365482d62ce0b5e903f713c5b2ccb73b59` passed all four hosted checks: Guardian format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Actions and CodeQL Rust. This follow-up requires fresh exact-head hosted checks.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. No dependency adoption, production integration or merge is authorized.
