@@ -1146,3 +1146,52 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - No Guardian source/tests/dependencies/lockfiles/workflows/settings/permissions/runtime changed. Main checkout and untracked G3 evidence remain untouched.
 - B0 remains **PARTIAL / BLOCKED**. Remaining gates include longer fuzzing, Miri, independent review, Rust 1.88 validation of the candidate, Debian 13/browser/UHID integration, real WebAuthn ceremony and UP/UV verification.
 - No dependency selection, production integration, or merge is authorized.
+
+
+## Incremental checkpoint — 2026-12-15: Miri and extended validator fuzzing — VERIFIED
+
+### Isolated validator Miri run
+
+- Installed Miri and rust-src components for the existing user-local Rust 1.102.0-nightly toolchain. Stable remains the default.
+- Exact command in the private validator workspace: `CARGO_BUILD_JOBS=2 cargo +nightly miri test --locked --offline`.
+- Result: **29 passed, 0 failed**; binary and doc-test targets contained zero tests; Miri test execution took 55 seconds; process exit code 0.
+- No Miri-detected undefined-behavior or interpreter error occurred in this test suite. This is not a formal proof and does not cover untested paths.
+
+### Extended AddressSanitizer-backed libFuzzer campaign
+
+- Reused the retained corpus and dictionary; no harness/source/dependency changes.
+- Configured 300 seconds; libFuzzer reported **303 seconds**, exit code 0.
+- Executions: **4,270,786**.
+- Final instrumented coverage counters: **1,258**; feature edges: **4,423**.
+- Final libFuzzer corpus: 1,024 entries; retained on-disk corpus: 1,258 files.
+- Crashes: **0**; timeouts: **0**; OOM events: **0**; crash artifacts: **0**.
+- Two workers; max input 65,537 bytes; per-input timeout 5 seconds; 1 GiB RSS limit.
+- This is a bounded campaign, not exhaustive verification. Coverage counters are not source-line coverage percentages and do not prove absence of vulnerabilities.
+- Exact run transcript SHA-256: `854761f53ded9734cdbac3fe41ca042ea72185f50863aa90be45d1703b76d81b`.
+
+### Post-campaign verification
+
+- Validator formatting: **PASS**.
+- Validator Clippy with warnings denied: **PASS**.
+- Validator offline tests: **29 passed, 0 failed**.
+- Validator offline check: **PASS**.
+- Fuzz workspace formatting with stable rustfmt: **PASS**.
+- Exact fuzz lockfile audit: **57 dependencies, zero vulnerabilities, zero warnings, zero informational advisories**; 1,645 advisories loaded.
+- Fuzz lockfile SHA-256 unchanged: `069ba5d5d0a506b2f6bb33a61c38632e50a7172a0ba857c6c7eef45e1101f27a`.
+- Audit JSON SHA-256: `a71dd04dd52b35bf9954bdad3fa24583d776a21aa7e5def718e8a1c5617a476c`.
+- Post-campaign verification log SHA-256: `f969b1d0fc096c8bff7fb2803f60a38fea78e7e72668dac26dde087f9801c289`.
+
+### Candidate build prerequisite and limits
+
+- `libssl-dev 3.0.13-0ubuntu3.18` is installed; OpenSSL pkg-config reports 3.0.13.
+- Isolated `webauthn-rs 0.5.5` candidate project passes `CARGO_BUILD_JOBS=2 cargo +stable check --locked --offline` on local Rust 1.99.1.
+- This does **not** verify the isolated candidate under Rust 1.88. The hosted Rust 1.88 job verifies Guardian's repository baseline, not this separate private candidate project.
+- No candidate dependency selection or production adoption is approved.
+
+### Scope and disposition
+
+- Private evaluation source, corpus, logs, audit reports and Miri build artifacts remain outside the Guardian repository.
+- This PR remains documentation-only. No Guardian source, tests, dependencies, lockfiles, workflow, runtime, GitHub permissions, or branch protection changed.
+- B0 remains **PARTIAL / BLOCKED** pending independent review, Rust 1.88 candidate validation, Debian 13/browser/UHID/real-ceremony and UP/UV gates.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. No production integration, dependency adoption, or merge is authorized.
+- Previous exact head `bc74c848563fa2b9baa8fa10b6cbded731f959a0` completed Guardian CI (stable format/check/test/Clippy and Rust 1.88 MSRV) and CodeQL Rust/Actions successfully. This documentation follow-up will require fresh exact-head hosted checks; do not reuse prior-head results as verification of the new commit.
