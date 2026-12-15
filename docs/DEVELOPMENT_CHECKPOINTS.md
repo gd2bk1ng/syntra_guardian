@@ -1508,3 +1508,45 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - B0 remains **PARTIAL / BLOCKED** pending independent review, Rust 1.88 candidate validation, Debian 13/browser/UHID/real-ceremony and UP/UV gates.
 - The immediately preceding documentation commit `5f9432365482d62ce0b5e903f713c5b2ccb73b59` passed all four hosted checks: Guardian format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Actions and CodeQL Rust. This follow-up requires fresh exact-head hosted checks.
 - PR #45 remains **OPEN / DRAFT / UNMERGED**. No dependency adoption, production integration or merge is authorized.
+
+
+## Incremental checkpoint — 2026-12-15: isolated WebAuthn candidate Rust 1.88 validation — VERIFIED (dependency graph only)
+
+### User-authorized toolchain installation — VERIFIED
+
+- User explicitly authorized a separate user-local Rust 1.88.0 toolchain. Installed with `rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy`.
+- Exact compiler: `rustc 1.88.0 (6b00bc388 2025-06-23)`; Cargo 1.88.0; rustfmt 1.8.0; Clippy 0.1.88.
+- Existing stable 1.99.1, nightly 1.102.0-nightly, and 1.85.0 remain installed. Default remains stable 1.99.1; no default override, sudo, or system configuration change was made by this toolchain installation.
+- The previously approved `libssl-dev 3.0.13-0ubuntu3.18` prerequisite is now verified installed; pkg-config reports OpenSSL 3.0.13. Previously pending PID 416571 is no longer running.
+
+### Exact candidate Rust 1.88 checks — VERIFIED
+
+- Isolated project: `~/.syntra-guardian/b0-preflight-20261214/webauthn-rs-0.5.5-resolution`.
+- Manifest pins `webauthn-rs = "=0.5.5"`, enables its default feature set (including `attestation`), and declares Rust 1.88.
+- `CARGO_BUILD_JOBS=2 cargo +1.88.0 check --locked --offline`: **PASS**, full dependency graph compiled, including `webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto`, OpenSSL and `openssl-sys`.
+- `CARGO_BUILD_JOBS=2 cargo +1.88.0 check --locked --offline --all-targets`: **PASS**.
+- `CARGO_BUILD_JOBS=2 cargo +1.88.0 test --locked --offline`: command **PASS**, but reports **0 tests**. The evaluation project's entry point is only `fn main() {}`; there are no application, API, or behavior tests. Do not interpret this as authenticator integration test coverage.
+- `CARGO_BUILD_JOBS=2 cargo +1.88.0 clippy --locked --offline --all-targets -- -D warnings`: **PASS**, with the same limitation: the evaluation binary is empty and no application integration is linted.
+- `cargo +1.88.0 fmt --all -- --check`: **PASS**.
+- `cargo +1.88.0 metadata --locked --offline --format-version 1 --no-deps`: **PASS**.
+- All commands used `--locked --offline`; no lockfile update or dependency fetch was permitted.
+- Manifest SHA-256 remains `9470f2e445627e7a3a84e8652d69845b27fc414687183c77aad53badec05d567`; lockfile SHA-256 remains `611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9`, both matching the pre-install baseline.
+- Verification log SHA-256: `855c427023ba8dc7dc1c0c71249f253ea5920db6f994331b709a1c46ee408958`.
+- Toolchain/preflight log SHA-256: `2ff00632e0b3d1cc4a64ff3afc16dfad06539904f990e4c3b4a0653edf043171`.
+
+### Exact candidate lockfile audit — VERIFIED
+
+- `cargo audit --no-fetch --file Cargo.lock`: exit 0; 118 dependencies; zero vulnerabilities, warnings, and informational advisories.
+- RustSec advisory DB revision: `7cd1422bbafa6933e799b7fe817d744cbf946ead` (1,645 advisories loaded).
+- Audit JSON SHA-256: `c86ce36bd4b8cee762322805ccdece075f50435756c8ff96b3899e3e69821a0f`.
+- This is a result for this exact lockfile and DB revision, not a general security or licence approval.
+
+### Scope, interpretation and remaining gates
+
+- **VERIFIED:** the pinned `webauthn-rs 0.5.5` dependency graph compiles under Rust 1.88.0 on Linux Mint 22.3 x86_64 with default attestation feature enabled.
+- **NOT VERIFIED:** application/API integration, browser-to-UHID interoperability, Debian 13 target behavior, real authenticator registration/authentication, UP/UV enforcement, or production readiness.
+- The duplicate-unknown-top-level-client-data-key parser finding remains unresolved. The isolated strict JSON validator is not integrated.
+- No Guardian source, tests, dependencies, lockfiles, workflows, runtime configuration, GitHub settings, permissions, or branch protections changed. Main checkout and untracked G3 evidence remain untouched.
+- No dependency selection, production integration, release, or merge is authorized. PR #45 remains **OPEN / DRAFT / UNMERGED**.
+- B0 remains **PARTIAL / BLOCKED** pending independent security review, parser mitigation/integration design, Debian 13/browser/UHID/real-ceremony testing, and UP/UV validation.
+- Previous exact PR #45 head `72e3eb44ad532f30e4fcd154ad39f44092d4d208` passed all four hosted checks. This documentation-only follow-up requires fresh exact-head CI and CodeQL checks.
