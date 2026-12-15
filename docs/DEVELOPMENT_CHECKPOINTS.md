@@ -1104,3 +1104,45 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - No Debian 13 target matrix; local host is Linux Mint 22.3.
 - Guard remains isolated and unintegrated. No Guardian source/tests/dependencies/lockfiles/runtime changed.
 - B0 remains **PARTIAL / BLOCKED**. Candidate dependency remains unselected and unapproved. No production integration or merge is authorized.
+
+
+## Incremental checkpoint — 2026-12-15: coverage-guided fuzzing — VERIFIED
+
+### Isolated harness
+
+- Separate fuzz workspace: `~/.syntra-guardian/b0-preflight-20261214/strict-json-fuzz/`, importing the already-isolated validator by local path. No code or dependencies added to Guardian or the production runtime.
+- User-local tools: `cargo-fuzz 0.13.2`; Rust `1.102.0-nightly (995a63205, 2026-12-14)`, minimal profile. Stable remains default at Rust 1.99.1.
+- Target passes arbitrary bytes to the validator. If accepted, it independently parses the same bytes and asserts a JSON object root. AddressSanitizer enabled. Seed corpus covers normal client data, duplicate recognized/unknown/escaped/nested keys, invalid UTF-8, trailing data and excessive nesting; 15-token dictionary.
+
+### Bounded coverage-guided run — VERIFIED
+
+- Actual runtime approximately 126 seconds (120-second configured budget plus worker shutdown overhead).
+- **2,031,612 executions**, **1,146 instrumented coverage counters**, **3,744 feature edges**.
+- Final reported corpus 1,045 entries; retained on-disk corpus 1,060 files (including 10 initial seeds), approximately 4.3 MiB.
+- **Zero crashes, zero timeouts, zero OOM events, zero crash artifacts.**
+- Two workers; maximum input 65,537 bytes; 5-second per-input timeout; 1 GiB RSS limit.
+- Coverage counters are not a source-line coverage percentage. This bounded initial run is not exhaustive verification or a security guarantee.
+
+Reproduction command (from the fuzz workspace):
+
+```sh
+cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
+  validate_client_data_json fuzz/corpus/validate_client_data_json -- \
+  -max_total_time=120 -timeout=5 -rss_limit_mb=1024 -max_len=65537 \
+  -dict=fuzz/dictionaries/client_data.dict -print_final_stats=1
+```
+
+### Post-fuzz verification — VERIFIED
+
+- Validator fmt, Clippy (`-D warnings`), offline check: pass.
+- Validator tests: **29 passed, 0 failed**.
+- Root and fuzz target formatting: pass.
+- Isolated fuzz lockfile audit: **57 dependencies, zero vulnerabilities, zero warnings/informational advisories**.
+- RustSec database revision: `7cd1422bbafa6933e799b7fe817d744cbf946ead` (1,645 advisories loaded).
+
+### Evidence and boundaries
+
+- Fuzz source, manifest, dictionary, lockfile, README, corpus and run logs are preserved in the private evaluation directory. SHA-256 hashes and the exact run output are recorded in `strict-json-validator-checkpoint.log`.
+- No Guardian source/tests/dependencies/lockfiles/workflows/settings/permissions/runtime changed. Main checkout and untracked G3 evidence remain untouched.
+- B0 remains **PARTIAL / BLOCKED**. Remaining gates include longer fuzzing, Miri, independent review, Rust 1.88 validation of the candidate, Debian 13/browser/UHID integration, real WebAuthn ceremony and UP/UV verification.
+- No dependency selection, production integration, or merge is authorized.
