@@ -1276,3 +1276,56 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - The RustSec result remains clean for the exact candidate lockfile and recorded advisory database revision only; it is not a general security approval.
 - B0 remains **PARTIAL / BLOCKED**. No dependency is selected or approved. No parser implementation, SyntraKey prototype, or Slice B implementation is authorized.
 - PR #45 remains **OPEN / DRAFT / UNMERGED**. This checkpoint is documentation-only; no Guardian source, tests, dependencies, lockfiles, CI configuration, GitHub permissions, branch protection, or runtime behavior changed.
+
+
+## Incremental checkpoint — 2026-12-14: isolated strict JSON duplicate-key validator prototype
+
+### Prototype scope and location
+
+- Implemented only in the private local evaluation directory `~/.syntra-guardian/b0-preflight-20261214/strict-json-validator/`; it is not in the Guardian Git repository and is not wired into Guardian or WebAuthn runtime.
+- User explicitly authorized an isolated prototype and adversarial testing. No production implementation, dependency adoption, or integration was authorized.
+- The prototype uses a streaming `serde_json::Deserializer` custom `Visitor` / `MapAccess`; it does not first materialize an object/map. It decodes keys through serde_json and keeps a per-object `HashSet<String>`, rejecting duplicates before the candidate RP parser is called.
+- The API validates the original byte slice without modifying it. A future integration must validate and then pass that exact same immutable byte slice to the WebAuthn parser to preserve raw clientDataJSON bytes.
+- Requires an object root and end-of-input; error messages do not echo input content. It uses decoded JSON string equality and deliberately does not perform Unicode normalization.
+
+### Explicit bounds
+
+- Maximum input: 65,536 bytes.
+- Maximum nested value depth: 32 (root object depth 0).
+- Maximum JSON values: 8,192, including root.
+- Maximum decoded object-key size: 1,024 UTF-8 bytes.
+- Aggregate input bound limits total key/string storage; per-object sets are dropped after each object is traversed.
+
+### Adversarial regression results — VERIFIED
+
+- **29 tests passed, 0 failed**, including recognized/unknown duplicate keys, nested objects, objects inside arrays, sibling object scope, ASCII escapes, surrogate-pair Unicode, escaped slash/quote/backslash/control keys, malformed/trailing input, non-object roots, exact and over-limit byte/key/depth/value budgets, multibyte key byte lengths, and non-disclosure of submitted content in errors.
+- Most important integration regression: `serde_json::from_slice::<webauthn_rs_proto::CollectedClientData>` accepts a duplicate unknown top-level key in the same test fixture that the strict guard rejects with `duplicate JSON object key`. A unique client-data fixture passes the guard and deserializes successfully.
+- The regression test demonstrates a viable pre-validation strategy for this specific parser behavior. It does not prove complete WebAuthn security or production suitability.
+
+### Local quality and dependency checks — VERIFIED
+
+- Rust/Cargo used: `1.99.1`. Installed toolchains are stable 1.99.1 and 1.85.0; Rust 1.88 is not installed.
+- `cargo fmt -- --check`: passed.
+- `CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --all-targets -- -D warnings`: passed.
+- `CARGO_BUILD_JOBS=2 cargo test --locked --offline`: passed, 29/29.
+- `CARGO_BUILD_JOBS=2 cargo check --locked --offline`: passed.
+- `cargo audit --no-fetch`: exit 0; 45 crate dependencies scanned; zero vulnerabilities, no warnings or informational advisories in the JSON report. RustSec database revision `7cd1422bbafa6933e799b7fe817d744cbf946ead` (1,645 advisories; database worktree clean).
+- This audit result is limited to the prototype's exact lockfile and recorded advisory database revision.
+
+### Evidence hashes
+
+- `Cargo.toml`: `cb8bcc8469aa6c0cae571754d2977cd4a232c6d2b59980cbbe8c17d4a1bd7fc4`.
+- `Cargo.lock`: `6d8e0418ccf17d04dadc7b6cab74fa5e54a6d2e11a824e24e0ff53741e07cbba`.
+- `src/lib.rs`: `9036bf3aaca0ad8be2aa69653a8fffc1f9028fcecd2127ccc08f78bcba6b2329`.
+- `README.md`: `cffa93e4ff3c353d67fc8715a069a9db3391412212132a892ef2c681db8cf190`.
+- Final verification log: `beac6ed4d26da4b43baa62cdbd4c6f7420b86ea4daf0f385e9e567e92cc3bcda`.
+- RustSec JSON report: `499ac3e80e032f05d648f144f7f1a311c7628d2a9cc65630e5272f1818c488`.
+- Full local checkpoint transcript: `~/.syntra-guardian/b0-preflight-20261214/strict-json-validator-checkpoint.log`.
+
+### Remaining limitations / disposition
+
+- Rust 1.88 compilation of the prototype remains unverified; no toolchain was installed.
+- No fuzzing campaign, Miri, formal review, performance benchmark, browser/UHID integration, real WebAuthn ceremony, or UP/UV verification has been performed.
+- No Guardian source, tests, dependencies, lockfiles, runtime behavior, GitHub settings, permissions, or branch protections changed.
+- B0 remains **PARTIAL / BLOCKED** pending independent review, Rust 1.88 and target-platform validation, and end-to-end security tests. The candidate dependency remains unselected and unapproved.
+- PR #45 remains documentation-only, **OPEN / DRAFT / UNMERGED**. This checkpoint does not authorize production integration, dependency adoption, or merge.
