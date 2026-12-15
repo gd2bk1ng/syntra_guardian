@@ -1212,3 +1212,33 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - B0 remains **PARTIAL / BLOCKED** pending a bounded strict duplicate-key pre-validation strategy, reproducible Rust 1.88 verification, a complete dependency advisory scan, Debian 13/browser matrix, and actual browser-to-UHID/UP/UV interoperability evidence.
 - No system package was installed, no device permission was changed, and no system service/container runtime was installed. Before installing `libssl-dev` or `cargo-audit`, inspect the package transaction and obtain explicit confirmation for those system-level changes. Do not install additional packages or broaden device access without separate approval.
 - PR #45 remains **DRAFT** and unmerged. This checkpoint is documentation-only; it authorizes no dependency adoption, implementation, release, or production-security claim.
+
+
+## Incremental checkpoint — 2026-12-14: RustSec audit and local tooling progress
+
+### Local audit tooling
+
+- The rig connection remained available. The user-level install `cargo install --locked cargo-audit --version 0.23.0` completed successfully; installed binary reports `cargo-audit-audit 0.23.0` at `~/.cargo/bin/cargo-audit`. No system package, privilege escalation, or Rust toolchain was installed or changed by this operation.
+- The first `cargo audit --no-fetch` attempt was intentionally non-networked and could not run because the advisory database had not yet been initialized. It did not produce an audit result. The subsequent normal `cargo audit` fetched the official RustSec advisory database and completed successfully.
+- RustSec advisory database revision: `7cd1422bbafa6933e799b7fe817d744cbf946ead`; database working tree was clean. The database reported 1,645 loaded security advisories at scan time.
+
+### Candidate dependency audit
+
+- Audited the isolated `webauthn-rs 0.5.5` evaluation lockfile at `~/.syntra-guardian/b0-preflight-20261214/webauthn-rs-0.5.5-resolution/Cargo.lock`; no Guardian source, manifest, lockfile, or runtime configuration was changed.
+- `cargo audit` completed with exit code 0 and scanned 118 crate dependencies. Machine-readable output reports `vulnerabilities.count = 0`, `vulnerabilities.found = false`, and an empty vulnerability list; warnings are empty. This is a clean RustSec advisory result for this exact lockfile against the recorded advisory database revision, not a general security approval or substitute for source review, licence review, or compatibility testing.
+- SHA-256: candidate Cargo.toml `9470f2e445627e7a3a84e8652d69845b27fc414687183c77aad53badec05d567`.
+- SHA-256: candidate Cargo.lock `611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9`.
+- SHA-256: cargo-audit text log `46316c9293a1cf96f799d47ecdb3b418a595d9443c15637a4f7cf334c13b22bc`.
+- SHA-256: cargo-audit JSON report `c86ce36bd4b8cee762322805ccdece075f50435756c8ff96b3899e3e69821a0f`.
+
+### Build prerequisite and remaining blocker
+
+- A fresh read-only privilege check confirmed `sudo -n true` is unavailable, `libssl-dev` remains uninstalled, and `cargo-audit` was absent before the user-level installation.
+- APT simulation for the exact candidate `libssl-dev=3.0.13-0ubuntu3.18` showed one new package, zero upgrades, and zero removals. No package was installed because an interactive privilege prompt is required and no such authorization was given. Do not bypass the prompt or install it without the user's explicit approval through the host confirmation flow.
+- The isolated candidate build remains BLOCKED at `openssl-sys` because OpenSSL development headers and `openssl.pc` are unavailable. This is not evidence of a Rust source compilation defect. The prior parser finding remains independently blocking: duplicate unknown top-level client-data keys are accepted by the candidate parser.
+- B0 remains **PARTIAL / BLOCKED**. The RustSec scan is now VERIFIED clean for the exact candidate lockfile and recorded advisory DB revision, but the candidate has not passed a complete build, reproducible Rust 1.88 build, strict duplicate-key validation, Debian 13/browser matrix, or actual browser/UHID/UP/UV interoperability testing. No dependency is selected or approved.
+
+### Scope and disposition
+
+- This is a documentation-only checkpoint. No Guardian source, tests, dependencies, lockfiles, system packages, kernel modules, device permissions, services, credentials, GitHub permissions, rulesets, or branch protection were changed.
+- PR #45 remains **DRAFT** and unmerged. No SyntraKey or Slice B implementation, prototype, package, or production integration is authorized by this checkpoint.
