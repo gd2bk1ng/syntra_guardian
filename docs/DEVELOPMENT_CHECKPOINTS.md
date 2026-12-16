@@ -1588,3 +1588,6 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - The matrix now distinguishes registration from assertion. Registration still checks the returned attestation object's UP/UV flags because the RP requires UV, but those flags are not cryptographically attested under `attestation: none`. Every approval-time assertion must carry UP=1 and UV=1 in authenticator data covered by a verified assertion signature.
 - No hardware/model/provenance assurance is inferred from registration flags. The physical-key and SyntraKey real-ceremony gates remain unverified.
 - Updated the matrix and implementation-plan §19 cross-reference before treating the design as stable. Sources are linked in the matrix.
+
+
+- Follow-up wording precision: credential state records the registration request as Required and the observed UV=1 registration flag, explicitly labeled as browser-delivered under `attestation: none`, not as cryptographic authenticator attestation. Legacy records lacking that request/observation are not grandfathered.
