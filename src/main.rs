@@ -132,9 +132,15 @@ impl JsonFetchError {
     }
 }
 
+const TOP_LEVEL_FAILURE_MESSAGE: &str =
+    "guardian: operation failed; details withheld to protect sensitive information";
+
 fn main() {
-    if let Err(error) = run() {
-        eprintln!("guardian: {error}");
+    if run().is_err() {
+        // Error values can contain response, transport, or credential-adjacent data.
+        // Keep the process boundary deliberately non-interpolating: detailed
+        // diagnostics remain available to internal classification and tests only.
+        eprintln!("{TOP_LEVEL_FAILURE_MESSAGE}");
         process::exit(2);
     }
 }
@@ -1769,6 +1775,14 @@ mod http_tests {
 #[cfg(test)]
 mod cli_tests {
     use super::*;
+
+    #[test]
+    fn top_level_failure_message_is_fixed_and_non_sensitive() {
+        assert_eq!(
+            TOP_LEVEL_FAILURE_MESSAGE,
+            "guardian: operation failed; details withheld to protect sensitive information"
+        );
+    }
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()
