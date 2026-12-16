@@ -1,0 +1,60 @@
+name: Debian 13 Installation Lifecycle
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/debian13-installation.yml
+      - scripts/ci/debian13-installation-lifecycle.sh
+      - Cargo.toml
+      - Cargo.lock
+      - docs/INSTALL.md
+  pull_request:
+    paths:
+      - .github/workflows/debian13-installation.yml
+      - scripts/ci/debian13-installation-lifecycle.sh
+      - Cargo.toml
+      - Cargo.lock
+      - docs/INSTALL.md
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: guardian-debian13-install-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installation-lifecycle:
+    name: Trixie source install, update, and removal
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie-slim
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Install Debian test prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+            bash build-essential ca-certificates cmake curl git passwd pkg-config perl tar util-linux
+
+      - name: Check out workflow and test script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Create unprivileged test account
+        run: useradd --create-home --shell /bin/bash --uid 10001 guardian-test
+
+      - name: Validate source install, update, and removal on Debian 13
+        env:
+          REPOSITORY_URL: https://github.com/${{ github.repository }}.git
+          UPGRADE_FROM_REF: 06369d8786ed46c2047126da18e2efc6cb78376f
+        run: |
+          runuser -u guardian-test -- env \
+            HOME=/home/guardian-test \
+            REPOSITORY_URL="$REPOSITORY_URL" \
+            UPGRADE_FROM_REF="$UPGRADE_FROM_REF" \
+            bash "$GITHUB_WORKSPACE/scripts/ci/debian13-installation-lifecycle.sh"
