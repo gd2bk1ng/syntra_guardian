@@ -1,6 +1,6 @@
 # GitHub Repository Hardening Baseline
 
-**Status:** The `Protect main` ruleset is configured and API-read-back verified. Other repository-level security settings listed below remain unverified. Last ruleset read-back: 2026-12-14 00:42 -05:00.
+**Status:** The `Protect main` ruleset was API-read-back verified on 2026-12-16, including the fifth required license-policy check. The maintainer also confirmed selected repository security features enabled in the GitHub UI on 2026-12-16; the connected read-only interface does not expose their feature flags or alert records for independent API verification. Secret-scanning status, alert triage, and evidence retention remain open.
 
 This document separates observed GitHub configuration from settings that still require verification. Do not treat a checked-in document or Guardian policy report as proof that GitHub enforces these settings.
 
@@ -39,32 +39,41 @@ The exact required status-check contexts, all selected from GitHub's check sugge
 - `Rust 1.88 MSRV`
 - `CodeQL (rust)`
 - `CodeQL (actions)`
+- `Deny unapproved licenses and preserve attributions`
 
 The Cargo dependency advisory audit is intentionally not a required PR check because its workflow is scheduled/Cargo-change-triggered rather than guaranteed on every PR. It remains monitored and must be remediated promptly.
 
-The ruleset was re-fetched after the UI changes. The read-back verified the exact four context strings, `allowed_merge_methods: ["rebase"]`, strict freshness, thread resolution, active enforcement, the target branch, and the empty bypass list. PR #71 also demonstrated the freshness workflow: after `main` advanced, GitHub marked its branch as requiring an update; the branch was rebased and the required checks passed before it merged. No deliberate bypass or intentionally failing branch-protection test was performed.
+The ruleset was re-fetched through the read-only GitHub API on 2026-12-16. The read-back verified the exact five context strings, `allowed_merge_methods: ["rebase"]`, strict freshness, thread resolution, active enforcement on `refs/heads/main`, and the empty bypass list. The ruleset still requires zero approving reviews; independent human review is not enforced. PR #71 previously demonstrated the freshness workflow: after `main` advanced, GitHub marked its branch as requiring an update; the branch was rebased and the required checks passed before it merged. No deliberate bypass or intentionally failing branch-protection test was performed.
 
-## Other repository security settings to verify
+## Repository security settings — operator confirmation and remaining verification
 
-These are separate from the branch ruleset:
+The maintainer confirmed in the GitHub UI on 2026-12-16 that these requested settings were enabled:
 
-- Secret scanning and push protection enabled where available for the repository's plan/visibility.
-- Private vulnerability reporting enabled.
-- Dependency graph and Dependabot alerts enabled.
-- Dependabot security updates enabled.
-- Code scanning alerts reviewed and triaged.
-- GitHub Actions default token permission set to read-only; individual workflows grant only required permissions.
+- Private vulnerability reporting.
+- Dependency graph.
+- Dependabot alerts.
+- Dependabot security updates, including grouped security updates.
+- Push protection.
+
+The repository's `.github/dependabot.yml` was independently inspected: Cargo and GitHub Actions updates are scheduled weekly, with a maximum of five open update PRs per ecosystem. The connected read-only GitHub interface does not expose the selected security feature flags or alert records. The UI settings above are therefore operator-confirmed, not independent API read-back; retain dated screenshots or an owner-visible settings export as durable audit evidence.
+
+Remaining verification and operations:
+
+- Determine whether secret scanning is enabled and review its alert coverage.
+- Review and triage Dependabot and CodeQL alerts; record severity, owner, disposition, and remediation evidence.
+- Verify GitHub Actions default token permissions are read-only; inspect the workflow-level permission grants separately.
+- Establish vulnerability response targets and an exception register.
 - Actions pinned to immutable full commit SHAs; review update PRs before adoption.
 - No unnecessary GitHub App repository access or write permissions.
 - The public repository description intentionally expresses the long-term product vision. It may remain broader than today's shipped CLI; the README and Cargo package metadata are the authoritative descriptions of currently implemented behavior. Revisit the public description only if its wording becomes materially misleading or the product direction changes.
 
 ## Verification and change control
 
-1. **Ruleset UI configuration:** completed by the maintainer on 2026-12-14.
-2. **Ruleset API read-back:** completed; exact values and timestamp are recorded above.
+1. **Ruleset UI configuration:** updated by the maintainer before the 2026-12-16 API read-back.
+2. **Ruleset API read-back:** completed on 2026-12-16; exact values and timestamp are recorded above.
 3. **Operational evidence:** PR #71 was flagged as behind when `main` advanced, then rebased and successfully passed its required checks. Review-thread resolution was required and the relevant PR #70 review thread was resolved before merge. A deliberately failing check, bypass attempt, or unresolved-thread negative test was not performed.
-4. **Other repository security settings:** still unverified. Inspect secret scanning/push protection, private vulnerability reporting, dependency graph/Dependabot alerts, code-scanning alert triage, and Actions default token permissions in the GitHub UI; record the exact observed values and date before marking them complete.
+4. **Other repository security settings:** selected toggles are operator-confirmed as listed above, but are not independently API-read-back. Retain a dated screenshot/export, determine secret-scanning status, inspect and triage Dependabot/CodeQL alerts, and verify Actions default token permissions before treating the related operating controls as fully evidenced.
 5. Never claim enforcement based only on this document, a local config, or policy provenance fields.
 6. Re-audit after GitHub plan changes, workflow renames, new merge methods, new maintainers, or security-setting changes.
 
-The connected GitHub interface can read the ruleset but does not expose a ruleset-write operation. The ruleset changes were therefore applied manually through the GitHub UI and then verified by API read-back. No API or permission boundary was bypassed. Repository-level security settings remain a separate manual verification checkpoint.
+The connected GitHub interface can read the ruleset but does not expose a ruleset-write operation or the security feature/alert data needed for independent read-back. The maintainer applied the ruleset and security-setting changes manually through the GitHub UI; ruleset values were then verified by API read-back, while the selected security toggles remain operator-confirmed pending durable UI evidence. No API or permission boundary was bypassed.
