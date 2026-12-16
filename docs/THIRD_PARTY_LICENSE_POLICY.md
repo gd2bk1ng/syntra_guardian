@@ -1,6 +1,6 @@
 # Third-party license policy
 
-**Status:** Approved by the project maintainer on 2026-12-16; implementation and exact-head hosted CI validation have passed on PR #78. Merge and required branch-protection enforcement remain pending. This is a project policy decision, not legal advice or a legal opinion.
+**Status:** Approved by the project maintainer on 2026-12-16; implementation merged to `main` in PR #78 by rebase (merge commit `a3b8d042515eef93486acc710267315e71fcc551`). All seven exact-head PR checks and all six returned post-merge check runs completed SUCCESS. The active `Protect main` ruleset does not yet require the `Deny unapproved licenses and preserve attributions` context; adding and verifying that required context remains open. Human source/notice review remains required. This is a project policy decision, not legal advice or a legal opinion.
 
 ## Scope and default rule
 
