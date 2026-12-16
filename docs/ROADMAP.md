@@ -6,6 +6,8 @@ This roadmap is intentionally incremental. We will deliver useful capabilities i
 
 A milestone is complete only when implementation, adversarial tests, documentation, and verification support the claim. A merged pull request or a successful compile alone does not establish completion. Performance and quality targets are measured, never assumed.
 
+The approved long-term product direction is documented in [PRODUCT_VISION.md](PRODUCT_VISION.md). It defines the proposed Guardian Trust Graph, Proof-Carrying Changes, competitive evaluation, and independent-assurance programme. The roadmap below remains authoritative for implementation status: planned capabilities must not be described as shipped.
+
 ## Product principles
 
 1. **Evidence before confidence.** Every finding should identify the rule, affected input, location, evidence, severity, confidence/classification, limitations, and remediation guidance.
@@ -111,9 +113,25 @@ The 18 synthetic fixtures characterize intended behavior and known limitations; 
 
 The G2-P1 parser/loader and G2-P2 trusted-base CLI evaluation, read-only App permission checks, explicit Git object-format discovery, and bounded collection/path hardening are merged in `main` through PRs #55–#58. The G2 plan records `2c7d238fb54a8246fdbc484bc229b5126c3527a0` as the historical G2-P2 integration checkpoint; it is not the current repository HEAD. Main subsequently advanced through PR #63 and the sequential maintenance/documentation merges #64–#71 to the current verified checkpoint `b419c49a311302cdcdc1b03e7e0ff88d74ad8237` (2026-12-14). The two controlled App-authenticated SHA-256 end-to-end smoke tests passed on pre-merge Guardian heads `34e7131cbea1991d47708aa3d50334803927c478` and `3034ced4f1086c33ac1c405af62ac82f9baeed5f` against the same dedicated private test repository and PR #1. This verifies the tested fixture path on two pre-merge code checkpoints, not a live run on the final post-merge `main` SHA or broader operational reliability. A trusted-mode SHA-256 smoke test on current `main` remains outstanding. Finding lifecycle, suppressions, caching, broader change-impact analysis, AI assistance, repair, and execution remain separate future work. Do not treat schema-v2 provenance fields alone as proof of branch-protection/ruleset enforcement, or expand G3 into later milestones.
 
-## G4 — Local, read-only operations dashboard
+## G4 — Trust Graph foundation and local, read-only operations dashboard
 
 **Status: PLANNED — begin only after the G3.4 release gate and current release-blocking work are closed.**
+
+G4 establishes the first user-visible layer of the approved product vision: a verifiable evidence model and a local viewer. The Trust Graph is a read-only projection of evidence Guardian actually possesses, not a second review engine, a source of authority, or a decorative green-score dashboard. See [PRODUCT_VISION.md](PRODUCT_VISION.md) for the complete proposed model.
+
+### G4.0 — Trust Graph and Proof-Carrying Change contract
+
+- [ ] Define a versioned, typed evidence-graph model over the existing report schema v1/v2 without silently changing either report contract.
+- [ ] Define node and edge identities, provenance, content digests, schema compatibility, bounded references, and explicit completeness semantics.
+- [ ] Represent source revisions, evaluated inputs, tools/configurations, policy provenance, findings, decisions, and artifacts only when supported by actual evidence.
+- [ ] Represent authentication, approval, execution, and resulting-artifact nodes as unavailable/not present until those capabilities exist and produce verifiable evidence. Never synthesize a successful authorization node.
+- [ ] Define invalidation rules: a changed commit/diff, policy, tool/configuration, credential, approval scope, or action parameter cannot silently reuse an earlier decision.
+- [ ] Define a portable Proof-Carrying Change envelope with integrity references, verification instructions, access-controlled evidence references, and explicit limitations.
+- [ ] Test malformed nodes/edges, duplicate identities, unknown schema versions, dangling references, inconsistent provenance, incomplete inputs, stale evidence, and attempted suppression or tampering.
+- [ ] Do not claim signatures, immutable storage, trusted timestamps, non-repudiation, or external anchoring until canonicalization, key custody, rotation, revocation, timestamping, and verification have been independently reviewed.
+- [ ] Keep graph generation deterministic and bounded. The graph must preserve disagreements and missing evidence rather than averaging them into a pass.
+
+### G4.1 — Local, read-only dashboard
 
 The dashboard is a human-facing observability interface for Guardian, not a second review engine and not an authority surface. It should make existing reports and operational state easier to inspect without changing Guardian's read-only security model.
 
@@ -213,6 +231,19 @@ Do not build a complex multi-agent system before a single-agent workflow demonst
 - [ ] Add opt-in reporting and team workflows without making hosted services mandatory.
 - [ ] Complete independent security review before production-grade or compliance claims.
 - [ ] Document deployment, upgrades, recovery, data handling, and operational support.
+
+## Competitive evaluation and independent assurance
+
+**Cross-cutting gate for G4–G9 and any production-security or compliance claim.**
+
+- [ ] Maintain a versioned, privacy-conscious evaluation corpus with independently labeled real-world examples as well as adversarial synthetic fixtures.
+- [ ] Compare Guardian and relevant external tools using pinned versions, equivalent inputs/configurations, documented methodology, and retained raw results. Publish where Guardian is stronger, weaker, or not comparable.
+- [ ] Measure detection precision/recall, false positives/negatives, evidence completeness, independent verification success, authorization rejection correctness, policy regression resistance, operational recovery, developer time, latency, memory, and cost.
+- [ ] Do not make universal superiority claims over CodeRabbit, Semgrep, Open Policy Agent, or other tools from feature checklists, synthetic-only data, or selected examples.
+- [ ] Obtain independent architecture/threat-model review before high-risk implementation; independent cryptographic/authentication review before relying on those mechanisms for production authority; and external code review/penetration testing before production-grade security claims.
+- [ ] Track every review finding to a documented disposition, fix commit, exact-head retest, and residual-risk decision. Record reviewer independence, scope, exclusions, and reviewed revision.
+- [ ] Reconcile the SOC 2 readiness register with actual implemented controls and operating evidence. Readiness work is not an audit, report, or certification; any attestation must be performed by the appropriate independent assessor.
+- [ ] Publish security limitations, vulnerability disclosure and response procedures, SBOM/dependency evidence, release provenance, and review summaries where safe.
 
 ## Performance and quality gates
 
