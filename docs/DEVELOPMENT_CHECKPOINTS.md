@@ -1603,3 +1603,15 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - Local PR worktree: `/tmp/syntra-guardian-pr45-rebased`; branch `review/pr45-rebased-checkpoint`; pre-change HEAD exactly matched the remote PR head. Only the UP/UV matrix and this append-only checkpoint record are intended to change.
 - No Guardian Rust source, tests, dependency declarations, lockfiles, CI, runtime configuration, credentials, OS permissions, UHID configuration, GitHub settings, or main checkout changed. No dependency selection, production integration, release, or merge is authorized.
 - Local `git diff --check` passed after the matrix edit. Fresh exact-head hosted checks are required after the documentation commit/push.
+
+## Incremental checkpoint — safe passkey API source review and adapter test-oracle refinement
+
+- Before this checkpoint, PR #45 exact head `3b42956a46835b5374f24e786b10ebb017012b87` completed all four required hosted jobs successfully: Guardian stable format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions. Workflow runs: Guardian CI `49695469152`; CodeQL `49695469157`.
+- A further read-only source review of the exact locally resolved `webauthn-rs 0.5.5` candidate identified a generic passkey API path that requests Required for both registration and assertion. The registration builder maps policy to `authenticatorSelection.userVerification`; the assertion builder maps it to `PublicKeyCredentialRequestOptions.userVerification`.
+- The high-level assertion path rejects missing UP and missing UV under Required, verifies the signature, then constructs `AuthenticationResult`. Its public `user_verified()` getter is derived from the successfully verified authenticator data. This may let a future adapter explicitly enforce UV without exposing raw authenticator data to application code, subject to exact API tests and source pinning.
+- The core library does not expose a public UP result getter; UP is enforced internally. A future adapter test must prove UP=0 returns `UserNotPresent`, UV=0 returns `UserNotVerified`, and neither produces a verified result or state transition.
+- The library's credential-ID uniqueness check is commented out. Guardian must enforce global uniqueness in its host-owned credential store before activation.
+- The security-key convenience helpers still use Preferred and remain unacceptable. The generic passkey path is only a candidate for further evaluation, not selected or approved.
+- Updated the foundation assessment and UP/UV matrix to capture these source observations and sharpen the adapter test oracle. These changes remain documentation-only.
+- This is an internal source review, not an independent external security review. Independent review, API-level tests, Debian 13/browser/physical-key/UHID ceremonies, and actual UP/UV enforcement remain **UNVERIFIED / BLOCKED**.
+- No Guardian source, tests, dependencies, lockfiles, runtime, credentials, OS permissions, UHID configuration, GitHub settings, or main checkout changed. No dependency selection, production integration, release, or merge is authorized.

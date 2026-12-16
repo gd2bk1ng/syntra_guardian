@@ -111,6 +111,22 @@ The current high-level candidate for Guardian's WebAuthn relying-party role is `
 
 The earlier 0.5.5 release declares Rust 1.88 and MPL-2.0, so it remains a compatibility candidate for B0 evaluation only; it is not automatically approved or selected. B0 must compare the complete dependency tree, cryptographic backend, API behavior, advisories, license obligations, parser/raw-byte integration, origin and RP enforcement, and required-UV behavior. If those results do not support 0.5.5, raising Guardian's MSRV to at least 1.89 requires a separate explicit maintainer decision and CI/toolchain update before considering 0.6.3. Do not silently raise the MSRV or add either release. Do not substitute passkey-rs or soft-fido2 for the Guardian RP library; they occupy the authenticator side of the protocol.
 
+### Read-only 0.5.5 safe passkey API path review — candidate only
+
+A source-level review of the exact locally resolved 0.5.5 files found a generic high-level passkey API path that is materially different from the security-key convenience helpers. This is a candidate for further evaluation, not a dependency or API selection:
+
+- `Webauthn::start_passkey_registration` sets `UserVerificationPolicy::Required`, `AttestationConveyancePreference::None`, and no attachment restriction. The core challenge builder serializes the policy into `authenticatorSelection.userVerification`.
+- The core registration verifier checks the RP ID hash, rejects missing UP, and rejects missing UV when the saved registration policy is Required. With attestation conveyance None, these registration flags remain browser-delivered policy evidence, not cryptographically authenticated authenticator proof.
+- `Webauthn::start_passkey_authentication` sets Required. The core challenge builder serializes that policy into `PublicKeyCredentialRequestOptions.userVerification` and uses non-conditional mediation.
+- The core assertion path rejects missing UP and missing UV under Required, verifies the assertion signature, and only then returns authenticator data. `authenticate_credential` constructs `AuthenticationResult` from that successful verified data; its public `user_verified()` getter therefore provides a candidate post-signature UV result for an adapter to require explicitly.
+- `AuthenticationResult` has no public UP getter; the high-level core path enforces UP internally. A future adapter must test that UP=0 returns `UserNotPresent` and UV=0 returns `UserNotVerified` with no verified result or state transition.
+- The library's cross-account credential-ID uniqueness check is commented out in its registration path. Guardian must enforce global credential-ID uniqueness in its own host-owned store before activation.
+- The security-key convenience registration/authentication helpers still request UV Preferred by default and are not acceptable substitutes.
+
+Exact source hashes and line-level observations are retained in the private local review note `WEBAUTHN_0_5_5_SAFE_API_PATH_REVIEW.md`. No API-level serialized-option test, browser ceremony, physical-key test, or UHID test has been run. This source review does not complete independent security review and does not select `webauthn-rs 0.5.5`.
+
+Source references: [webauthn-rs 0.5.5 high-level API](https://docs.rs/crate/webauthn-rs/0.5.5/source/src/lib.rs), [webauthn-rs-core 0.5.5 verification and challenge builders](https://docs.rs/crate/webauthn-rs-core/0.5.5/source/src/core.rs), and [AuthenticationResult API](https://docs.rs/crate/webauthn-rs-core/0.5.5/source/src/interface.rs).
+
 ## 5. SyntraKey architecture recommendation
 
 Formalize SyntraKey as a distinct Rust component with its own repository/package boundary when a separate repository is explicitly approved. It should be reusable by Syntra Guardian and Syntra OS while remaining standards-compatible and independent of any single browser or application.
