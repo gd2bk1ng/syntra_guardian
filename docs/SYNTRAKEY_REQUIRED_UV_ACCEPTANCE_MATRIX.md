@@ -39,7 +39,7 @@ Therefore, the security-key convenience helpers cannot be accepted as proof of G
 1. Configure the RP to request `userVerification: required` for both registration and assertion.
 2. Configure the selected server-side WebAuthn verifier to require UV. Do not rely solely on browser request options.
 3. During registration, require the returned attestation object's authenticator data to report UP=1 and UV=1; document that `attestation: none` does not cryptographically authenticate those registration flags. During every assertion, after verifying the signature, require UP=1 and UV=1 in the signed authenticator data.
-4. Record the verified registration UV outcome in host-owned credential state. Credentials enrolled without verified UV are ineligible; they must be removed/re-enrolled through the approved local-console workflow.
+4. Record in host-owned credential state that the RP requested Required and observed UV=1 in the registration response. Mark this as a browser-delivered registration policy result under `attestation: none`, not as cryptographic authenticator attestation. Credentials whose records do not show the required request and observed flag are ineligible until replaced/re-enrolled through the approved local-console workflow.
 5. Require UV on every assertion, even when a credential was enrolled with UV. Historical enrollment state never permits a UV-less approval.
 6. Reject missing, malformed, contradictory, or untrusted verification state. Never infer UV from a successful PIN dialog, UI prompt, device name, transport, or an authenticator's claimed capability.
 7. Do not enable presence-only or weakened-UV features. Treat a library default change, configuration drift, feature change, or dependency upgrade as a security-sensitive review event.
@@ -55,7 +55,7 @@ Therefore, the security-key convenience helpers cannot be accepted as proof of G
 | UV-REG-02 | Registration success | Registration response's attestation-object authenticator data reports UP=1 and UV=1; UV was requested as Required | Registration policy checks pass; no authenticator attestation or hardware provenance is inferred; credential still needs a successful signed UV assertion before approval |
 | UV-REG-03 | Registration missing UV | Registration response's attestation-object authenticator data has UV=0 | Reject; do not activate or persist an approval-eligible credential |
 | UV-REG-04 | Registration missing UP | Registration response's attestation-object authenticator data has UP=0 | Reject; no credential activation |
-| UV-REG-05 | Registration legacy state | Existing credential record has no trustworthy evidence of UV at enrollment | Treat as ineligible; require local-console replacement/re-enrollment |
+| UV-REG-05 | Registration legacy state | Existing credential record does not show that UV was requested as Required and UV=1 was observed in registration authenticator data | Treat as ineligible; require local-console replacement/re-enrollment; do not represent the stored flag as attestation proof |
 | UV-AUTH-01 | Assertion request | Inspect generated request options | `userVerification` is exactly `required`; no downgrade |
 | UV-AUTH-02 | Assertion success | Valid fresh assertion, signature and challenge checks pass, UP=1 and UV=1 | May produce the crate-private verified result only after all other Slice B checks pass |
 | UV-AUTH-03 | Assertion missing UV | Valid signature/challenge but UV=0 | Reject; no verified result, no authorization side effect |
