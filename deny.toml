@@ -1,0 +1,24 @@
+# SPDX license policy for Syntra Guardian.
+# Unknown licenses are denied unless explicitly added here or in a versioned exception.
+
+[graph]
+all-features = true
+
+[licenses]
+confidence-threshold = 0.93
+include-dev = true
+include-build = true
+unused-allowed-license = "warn"
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "ISC",
+  "BSD-3-Clause",
+  "Zlib",
+  "Unicode-3.0",
+]
+
+# Narrow, version-pinned data-license exception. Do not broaden to all CDLA packages.
+exceptions = [
+  { name = "webpki-roots", version = "=1.0.12", allow = ["CDLA-Permissive-2.0"] },
+]

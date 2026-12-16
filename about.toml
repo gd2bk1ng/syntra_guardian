@@ -1,0 +1,17 @@
+# The order is intentional: choose MIT before Apache-2.0 when an OR expression
+# permits either. CDLA is not globally accepted; it is scoped to webpki-roots.
+accepted = [
+  "MIT",
+  "Apache-2.0",
+  "ISC",
+  "BSD-3-Clause",
+  "Zlib",
+  "Unicode-3.0",
+]
+
+ignore-build-dependencies = false
+ignore-dev-dependencies = false
+ignore-transitive-dependencies = false
+
+[webpki-roots]
+accepted = ["CDLA-Permissive-2.0"]
