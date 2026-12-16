@@ -1,6 +1,6 @@
 # Third-party license policy
 
-**Status:** Approved by the project maintainer on 2026-12-16; implementation is being validated in CI. This is a project policy decision, not legal advice or a legal opinion.
+**Status:** Approved by the project maintainer on 2026-12-16; implementation and exact-head hosted CI validation have passed on PR #78. Merge and required branch-protection enforcement remain pending. This is a project policy decision, not legal advice or a legal opinion.
 
 ## Scope and default rule
 
