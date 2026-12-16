@@ -1286,3 +1286,14 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - No dependency selection, production integration, release, or merge is authorized. PR #45 remains **OPEN / DRAFT / UNMERGED**.
 - B0 remains **PARTIAL / BLOCKED** pending independent security review, parser mitigation/integration design, Debian 13/browser/UHID/real-ceremony testing, and UP/UV validation.
 - Previous exact PR #45 head `72e3eb44ad532f30e4fcd154ad39f44092d4d208` passed all four hosted checks. This documentation-only follow-up requires fresh exact-head CI and CodeQL checks.
+
+## Latest checkpoint — 2026-12-15: Rust 1.88 strict JSON parser-gate evaluation
+
+- The separate local strict-JSON validator evaluation now includes `tests/webauthn_parser_gate.rs`; it remains outside the Guardian repository and is not wired into Guardian or production WebAuthn runtime.
+- The valid-input integration test validates first, then deserializes the exact same immutable byte slice into `webauthn_rs_proto::CollectedClientData`. It verifies the input pointer, length, and byte contents are unchanged; no re-encoding or normalization occurs.
+- The duplicate-unknown-key integration test confirms `webauthn-rs-proto 0.5.5` accepts the duplicate when called directly, while the guard rejects it before the parser is invoked.
+- Exact Rust/Cargo 1.88.0 local verification, all commands `--locked --offline`: format check **PASS**; validator unit tests **29/29 PASS**; parser-gate integration tests **2/2 PASS**; all-targets `cargo check` **PASS**; all-targets Clippy with `-D warnings` **PASS**.
+- Evaluation `Cargo.toml` and `Cargo.lock` SHA-256 hashes are unchanged: `cb8bcc8469aa6c0cae571754d2977cd4a232c6d2b59980cbbe8c17d4a1bd7fc4` and `6d8e0418ccf17d04dadc7b6cab74fa5e54a6d2e11a824e24e0ff53741e07cbba`.
+- Final local verification log: `~/.syntra-guardian/b0-preflight-20261214/webauthn-parser-gate-rust-1.88-final-verification.log`; SHA-256 `7a4bba7b5ea6aa0d9ef96dbfd4b6119c40877fef4fc071f0b319228e899e0275`.
+- These results validate only the isolated parser-gate call sequence and its Rust 1.88 compatibility. They do not establish browser-to-UHID behavior, a real authenticator ceremony, UP/UV semantics, Debian 13 behavior, independent security approval, or production readiness.
+- No Guardian source, tests, dependency declarations, lockfiles, CI, or runtime behavior changed. No dependency selection, production integration, release, or merge is authorized. PR #45 remains **OPEN / DRAFT / UNMERGED**.
