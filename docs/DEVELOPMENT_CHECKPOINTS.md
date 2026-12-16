@@ -1591,3 +1591,15 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 
 
 - Follow-up wording precision: credential state records the registration request as Required and the observed UV=1 registration flag, explicitly labeled as browser-delivered under `attestation: none`, not as cryptographic authenticator attestation. Legacy records lacking that request/observation are not grandfathered.
+
+
+## Incremental checkpoint — WebAuthn UP/UV standards precision review
+
+- PR #45 branch `architecture/syntrakey-foundation-b0-amendment` was rechecked before editing: exact remote head `679e33727fdc2e894a5a8042702a4260e8be82f1`; base branch `architecture/phase-b-slice-b-implementation-plan` exact SHA `1d8d80781265ff60ee3be35f101aba4a10951646`. PR #45 remains **OPEN / DRAFT / UNMERGED**.
+- Read-only standards cross-check confirmed WebAuthn Level 3 is the W3C Recommendation dated 25 August 2026; WebAuthn Level 4 is a First Public Working Draft dated 15 September 2026. The matrix now cites Level 3 as its normative baseline and identifies Level 4 as draft-only supplemental material.
+- Corrected the distinct API option locations: registration uses `authenticatorSelection.userVerification = "required"`; assertion uses `PublicKeyCredentialRequestOptions.userVerification = "required"`.
+- Made the project's registration UP policy explicit: this approval-enrollment flow must not use conditional mediation; it requires UP=1 and UV=1 at registration. The W3C Level 3 reference now states its conditional-mediation exception accurately.
+- This is a documentation precision review, not an independent external security review. The outstanding independent security review remains **UNVERIFIED / BLOCKED**.
+- Local PR worktree: `/tmp/syntra-guardian-pr45-rebased`; branch `review/pr45-rebased-checkpoint`; pre-change HEAD exactly matched the remote PR head. Only the UP/UV matrix and this append-only checkpoint record are intended to change.
+- No Guardian Rust source, tests, dependency declarations, lockfiles, CI, runtime configuration, credentials, OS permissions, UHID configuration, GitHub settings, or main checkout changed. No dependency selection, production integration, release, or merge is authorized.
+- Local `git diff --check` passed after the matrix edit. Fresh exact-head hosted checks are required after the documentation commit/push.
