@@ -558,3 +558,22 @@ The normative registration/assertion user-presence and user-verification policy,
 This matrix is a design-only acceptance contract. It does not select `webauthn-rs`, approve a security-key or passkey helper, approve SyntraKey, or authorize implementation. In particular, a helper that requests UV `Preferred` is not acceptable for the mandatory-UV approval path. The RP must request UV `Required`. During registration, it must check UP/UV in the returned attestation object's authenticator data while recognizing that the plan's `attestation: none` setting provides no authenticator attestation signature or trust path; these registration flags are not cryptographically attested. On every assertion, the RP must verify the signature and require both UP and UV in the signed authenticator data. Historical enrollment without the required request/flags is not grandfathered. See the matrix for the complete negative and interoperability tests.
 
 B0 remains **PARTIAL / BLOCKED** until a safe adapter and real supported-platform ceremonies demonstrate the contract, with independent security review.
+
+
+## 20. B0 preflight evidence update — 2026-12-16
+
+Section 18 is retained as a historical snapshot of the 2026-12-14 state. This update supersedes its statements that Rust 1.88 was unavailable, OpenSSL development headers were absent, a full dependency audit was outstanding, and no duplicate-key guard evaluation existed.
+
+Verified since that snapshot:
+
+- The isolated webauthn-rs 0.5.5 evaluation passed Rust 1.88.0 locked all-targets check, Clippy (`-D warnings`), rustfmt, metadata/lock validation, and cargo audit. The evaluation executable has no tests; no API behavior is inferred. The local audit reported zero known vulnerabilities in that locked graph.
+- The exact OpenSSL development package prerequisite was installed and independently verified on the development host. No Guardian manifest, lockfile, source, runtime, or service configuration was changed.
+- An isolated, non-production strict JSON duplicate-key guard prototype passed 29 unit tests and two parser-gate integration tests on Rust 1.88.0, plus format/check/Clippy. It rejects duplicate unknown JSON keys before the candidate WebAuthn parser and preserves the original input slice for the valid parse path.
+- The deterministic 100,000-case mutation campaign and extended 303-second coverage-guided fuzz campaign completed without observed crash, timeout, OOM, or crash artifact. The extended campaign recorded 4,270,786 executions, 1,258 coverage counters, and 4,423 feature edges. This is bounded evidence, not exhaustive testing.
+- Targeted Miri parser-gate tests passed 2/2. The full Miri unit suite remains incomplete; do not describe it as passing.
+
+The exact evidence inventory, hashes, caveats, and independent reviewer scope are in [B0_SECURITY_REVIEW_PACKAGE.md](B0_SECURITY_REVIEW_PACKAGE.md). The detailed source findings remain in [SYNTRAKEY_FOUNDATION_ASSESSMENT.md](SYNTRAKEY_FOUNDATION_ASSESSMENT.md) and the normative [SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md](SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md).
+
+Unchanged blockers: no independent third-party security review; no API-level serialized Required-option regression tests; no production parser integration; no Debian 13 interactive ceremony; no physical FIDO2 control ceremony; no SyntraKey UHID/CTAP2/ClientPIN ceremony; no production credential lifecycle implementation; and no formal BE/BS policy decision. The current host remains Linux Mint 22.3. The 0.5.5 candidate remains unselected, and B0 remains **PARTIAL / BLOCKED**.
+
+This update is documentation-only. It does not authorize a dependency, source integration, credential handling, device permissions, production runtime, release, or merge.

@@ -223,3 +223,23 @@ The conclusions above are based on the following public source snapshots. Branch
 ## 9. B0 local preflight checkpoint — 2026-12-14
 
 The detailed exact-host, browser, UHID, dependency-resolution, build-blocker, advisory, and evidence-path record is maintained in §18 of docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md. The key decision remains unchanged: the 0.5.5 relying-party candidate is not approved; 0.6.3 does not meet Guardian's current Rust 1.88 MSRV. The current host is Linux Mint 22.3 rather than the Debian 13 first-release target. Localhost API presence is verified, but no WebAuthn ceremony or authenticator transport has been tested. The full dependency advisory scan and a reproducible Rust 1.88 build remain outstanding. This assessment does not authorize installation, permission changes, dependency adoption, implementation, or production use.
+
+
+## 10. B0 preflight evidence update — 2026-12-16
+
+**This dated update supersedes the environment/build/audit status statements in §9 only.** Section 9 remains a historical record of the 2026-12-14 checkpoint.
+
+Since that snapshot:
+
+- The isolated webauthn-rs 0.5.5 evaluation was completed with Rust 1.88.0: locked all-targets check, Clippy with warnings denied, rustfmt, metadata/lock validation, and cargo audit passed. The evaluation binary contains no tests; this is build evidence, not API behavior coverage. The audit found zero known vulnerabilities in the evaluated lockfile at scan time.
+- The previously missing OpenSSL development headers were installed as one exact host package, `libssl-dev=3.0.13-0ubuntu3.18`; post-install package and pkg-config checks passed. This was a development-host prerequisite, not a Guardian runtime or dependency change.
+- An isolated strict duplicate-key JSON guard prototype was created outside the repository. Its 29 unit tests and two parser-gate integration tests passed on Rust 1.88.0; format, check, and Clippy gates passed. The integration test reproduces the candidate parser accepting a duplicate unknown top-level key while the guard rejects it before deserialization, and verifies the valid path passes the original immutable byte slice onward.
+- A deterministic 100,000-case mutation campaign and an extended 303-second coverage-guided campaign completed. The latter recorded 4,270,786 executions, 1,258 coverage counters, 4,423 feature edges, no observed crash/timeout/OOM, and zero crash artifacts. This is bounded fuzz evidence, not exhaustive coverage.
+- The two targeted parser-gate integration tests passed under Miri. The full 29-test Miri suite remains incomplete because the resource-budget stress test was stopped after about 195 seconds to bound compute.
+- The exact 0.5.5 UP/UV source review and its policy implications are recorded in the local review notes and the normative [Required UP/UV Acceptance Matrix](SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md).
+
+The isolated parser prototype and its fuzz harness are not part of Guardian and have not been integrated. The 0.5.5 candidate remains unselected. The local host remains Linux Mint 22.3, not Debian 13. No interactive WebAuthn ceremony, physical FIDO2 key test, SyntraKey UHID/CTAP2/ClientPIN test, or independent third-party security review has been completed. BE/BS policy remains undecided.
+
+See [B0 Security Review Package](B0_SECURITY_REVIEW_PACKAGE.md) for the consolidated evidence inventory, exact local artifact hashes, limitations, reviewer scope, and next gates.
+
+**B0 remains PARTIAL / BLOCKED.** No dependency selection, Guardian source integration, authenticator implementation, device-permission change, production approval, or release is authorized by this evidence update.
