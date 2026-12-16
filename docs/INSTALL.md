@@ -4,7 +4,7 @@ Syntra Guardian is currently distributed as source code. There are no prebuilt b
 
 ## Requirements
 
-- Linux (the current CI checks run on Ubuntu; the maintainer's local development environment is Linux Mint 22.3). A Debian 13 runtime validation pass is still outstanding.
+- Linux (the current CI checks run on Ubuntu; the maintainer's local development environment is Linux Mint 22.3). The Debian 13 Trixie source-install, fast-forward update, binary-replacement, package-removal, source-preservation, and user-configuration-preservation lifecycle was validated by the dedicated CI workflow added in PR #77; all post-merge checks passed on main commit `67b29f13d077eec9673a423cd1fd20b05e7dda8a`.
 - Rust 1.88 or newer, with Cargo. Rust 1.88 is the project's declared minimum supported Rust version (MSRV).
 - Git.
 - A native C toolchain and CMake for building the AWS-LC-backed cryptographic dependency. On Debian or Ubuntu, the usual packages are `build-essential` and `cmake`.
@@ -114,4 +114,4 @@ The example path is illustrative; create and validate the trust file according t
 - Pull-request content is treated as untrusted input and is not executed.
 - Guardian retrieves review data; it does not submit GitHub comments or reviews, approve or merge pull requests, push commits, or change repository settings.
 - Findings are advisory and require human review. Guardian is not a complete semantic analyzer, SAST product, independent security audit, or SOC 2 certification.
-- The current project has source installation instructions only. Prebuilt binaries, tagged releases, a Debian 13 runtime validation pass, and a broad platform support matrix remain future work.
+- The current project has source installation instructions only. Prebuilt binaries, tagged releases, and a broad platform support matrix remain future work.

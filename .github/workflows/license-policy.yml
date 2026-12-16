@@ -1,0 +1,98 @@
+name: Third-party License Policy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: guardian-license-policy-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  license-policy:
+    name: Deny unapproved licenses and preserve attributions
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+      RUSTUP_TOOLCHAIN: 1.88.0
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned project MSRV toolchain
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal
+          rustc --version
+          cargo --version
+
+      - name: Install checksum-pinned license tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/license-tools/deny" "$RUNNER_TEMP/license-tools/about" "$RUNNER_TEMP/license-tools/bin"
+
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz \
+            -o "$RUNNER_TEMP/cargo-deny.tar.gz"
+          printf '%s  %s\n' \
+            'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c' \
+            "$RUNNER_TEMP/cargo-deny.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/license-tools/deny"
+          install -m 0755 "$RUNNER_TEMP/license-tools/deny/cargo-deny" "$RUNNER_TEMP/license-tools/bin/cargo-deny"
+
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+            https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz \
+            -o "$RUNNER_TEMP/cargo-about.tar.gz"
+          printf '%s  %s\n' \
+            '3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4' \
+            "$RUNNER_TEMP/cargo-about.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/cargo-about.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/license-tools/about"
+          install -m 0755 "$RUNNER_TEMP/license-tools/about/cargo-about" "$RUNNER_TEMP/license-tools/bin/cargo-about"
+
+          echo "$RUNNER_TEMP/license-tools/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/license-tools/bin:$PATH"
+          cargo deny --version
+          cargo about --version
+
+      - name: Enforce deny-by-default SPDX policy
+        run: cargo deny check licenses
+
+      - name: Generate third-party license texts
+        run: cargo about generate --all-features --locked --fail -o "$RUNNER_TEMP/third-party-licenses.md" about.hbs
+
+      - name: Collect non-standard attribution files
+        run: |
+          python3 scripts/ci/collect-third-party-attributions.py \
+            --output "$RUNNER_TEMP/third-party-attributions.md"
+
+      - name: Verify evidence outputs
+        run: |
+          test -s "$RUNNER_TEMP/third-party-licenses.md"
+          test -s "$RUNNER_TEMP/third-party-attributions.md"
+          awk '/^### MIT License / { in_mit=1; next } /^### / { in_mit=0 } in_mit && /- r-efi 6.0.0/ { found=1 } END { exit !found }' \
+            "$RUNNER_TEMP/third-party-licenses.md"
+          awk '/^### Community Data License Agreement Permissive 2.0 / { in_cdla=1; next } /^### / { in_cdla=0 } in_cdla && /- webpki-roots 1.0.12/ { found=1 } END { exit !found }' \
+            "$RUNNER_TEMP/third-party-licenses.md"
+          grep -q 'cfg_aliases' "$RUNNER_TEMP/third-party-attributions.md"
+          grep -q 'r-efi' "$RUNNER_TEMP/third-party-attributions.md"
+          grep -q 'memchr' "$RUNNER_TEMP/third-party-attributions.md"
+          grep -q 'rand_core' "$RUNNER_TEMP/third-party-attributions.md"
+
+      - name: Upload license and attribution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: third-party-license-evidence
+          path: |
+            ${{ runner.temp }}/third-party-licenses.md
+            ${{ runner.temp }}/third-party-attributions.md
+          if-no-files-found: warn
+          retention-days: 90

@@ -1,0 +1,26 @@
+# Syntra Guardian — third-party license inventory
+
+Generated from the locked Cargo dependency graph by the pinned `cargo-about` tool.
+This report is attribution evidence, not legal advice or a substitute for source review.
+
+## License summary
+
+{{#each overview}}
+- {{name}} (`{{id}}`): {{count}} package(s)
+{{/each}}
+
+## License texts
+
+{{#each licenses}}
+### {{name}} (`{{id}}`)
+
+Used by:
+{{#each used_by}}
+- {{crate.name}} {{crate.version}}
+{{/each}}
+
+<pre>
+{{text}}
+</pre>
+
+{{/each}}
