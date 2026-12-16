@@ -4,7 +4,7 @@
 
 ## Scope and default rule
 
-The policy applies to the complete locked Cargo dependency graph, including transitive, build, development, and all-feature dependencies. Unknown, missing, or newly introduced license expressions fail closed until reviewed and explicitly approved. A passing automated check does not prove that package metadata perfectly describes all source code; source-level attribution and license review remain required.
+The policy applies to the active locked Cargo dependency graph for all Guardian features, including reachable transitive, build, and development dependencies. Optional features of transitive crates that Guardian does not activate remain in Cargo metadata but are not part of the active graph or license-text report; if a Guardian feature change activates them, the CI checks evaluate them. Unknown, missing, or newly introduced license expressions in the active graph fail closed until reviewed and explicitly approved. A passing automated check does not prove that package metadata perfectly describes all source code; source-level attribution and license review remain required.
 
 ## Globally accepted SPDX identifiers
 
@@ -26,7 +26,7 @@ For `r-efi` 6.0.0, select the MIT alternative in its declared `MIT OR Apache-2.0
 ## Enforcement and evidence
 
 - `deny.toml` enforces the allowlist and the exact `webpki-roots` exception. The workflow downloads the official x86_64-musl release binaries for cargo-deny 0.22.3 and cargo-about 0.9.3 and verifies their pinned SHA-256 digests before execution.
-- `about.toml` and `about.hbs` generate a dependency license-text inventory with MIT-first alternative selection.
+- `about.toml` and `about.hbs` generate a license-text inventory for the active all-features dependency graph, with MIT-first alternative selection.
 - `scripts/ci/collect-third-party-attributions.py` separately collects `AUTHORS`, `COPYING`, `COPYRIGHT`, `NOTICE`, and `NOTICES` files (including package-specific attribution material not represented by SPDX license text).
 - `.github/workflows/license-policy.yml` pins `cargo-deny` 0.22.3 and `cargo-about` 0.9.3, checks the policy, and retains generated license/attribution evidence as a 90-day workflow artifact.
 - The workflow examines all features and includes development and build dependencies. It does not silently waive unapproved licenses or failed attribution collection.
@@ -53,4 +53,4 @@ The CI workflow uses the official x86_64-unknown-linux-musl release archives and
 - `cargo-deny` 0.22.3: `f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c`
 - `cargo-about` 0.9.3: `3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4`
 
-At the current locked dependency baseline (Cargo.lock blob `b3199f7ce6b5d1d24093f75f1e5aabbe998ca89b`), the graph contains 105 external registry packages (106 total including Guardian), 18 distinct declared SPDX expressions, and zero missing license declarations. The supplementary collector finds four non-standard attribution files across `cfg_aliases`, `memchr`, `r-efi`, and `rand_core` (5,809 source bytes). The exact generated reports are retained as CI artifacts for each run; the inventory must be regenerated after dependency changes.
+At the current locked dependency baseline (Cargo.lock blob `b3199f7ce6b5d1d24093f75f1e5aabbe998ca89b`), Cargo metadata records 105 external registry packages (106 total including Guardian), 18 distinct declared SPDX expressions, and zero missing license declarations. The active all-features graph rendered by cargo-about contains 102 unique crate/version entries (101 external plus Guardian) across 130 license assignments. Four optional transitive package records are not activated by Guardian's current feature selection (`equivalent` 1.0.3, `hashbrown` 0.17.2, `indexmap` 2.14.2, and `zlib-rs` 0.6.9); they remain visible to Cargo metadata and will be evaluated if activated by a future feature change. The supplementary collector scans all 105 external metadata package records and finds four non-standard attribution files across `cfg_aliases`, `memchr`, `r-efi`, and `rand_core` (5,809 source bytes). The exact generated reports are retained as CI artifacts for each run; regenerate them after dependency or feature changes.
