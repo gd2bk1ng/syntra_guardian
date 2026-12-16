@@ -7,16 +7,18 @@
 
 ## 1. Security invariant
 
-Every credential ceremony that can produce a Slice B `VerifiedAuthorization` must demonstrate both:
+Every assertion that can produce a Slice B `VerifiedAuthorization` must demonstrate both flags in authenticator data covered by the assertion signature:
 
 - **UP (User Presence):** the signed authenticator data has the User Present flag set.
 - **UV (User Verification):** the signed authenticator data has the User Verified flag set.
 
-Both flags must be checked on the server from the authenticator data covered by signature verification. A browser response field, UI message, callback, authenticator label, transport type, or client-supplied boolean is not evidence of either flag.
+For assertions, both flags must be checked by the server after verifying the assertion signature. A browser response field, UI message, callback, authenticator label, transport type, or client-supplied boolean is not evidence of either flag.
+
+For registration, the RP must inspect the returned attestation object's authenticator data and enforce the UP/UV bits required by its policy. However, the parent plan specifies attestation conveyance `none`: the WebAuthn None attestation statement is an empty map and supplies no authenticator attestation signature or trust path. Therefore registration UP/UV bits in that response are policy checks on data delivered by the browser, not cryptographically authenticated proof of authenticator behavior or model. Do not describe them as signed/attested, and do not infer hardware identity or provenance from them. Mandatory UV on every subsequent signed assertion remains the decisive approval-time check.
 
 The relying party must request user verification as **Required** and independently reject an assertion unless the verified authenticator data contains both UP and UV. Requesting Required is necessary but is not the sole acceptance check. No `Preferred`, `Discouraged`, presence-only, or silent fallback mode is permitted for this approval path.
 
-The same invariant applies to enrollment: a credential is eligible for approval only if registration completed with required UV and the verified registration authenticator data recorded both UP and UV. Enrollment without UV must not create an approval-eligible credential.
+Enrollment must request UV as Required and reject a registration response whose returned authenticator data lacks either UP or UV. Because attestation is `none`, this registration-time flag check does not authenticate the authenticator's claims. A credential becomes usable for approval only when a later assertion independently passes signature verification and has both UP and UV. Enrollment without the required request/flags must not create an approval-eligible credential.
 
 ## 2. Source-review finding that drives this contract
 
@@ -28,13 +30,15 @@ The read-only review of the exact isolated `webauthn-rs 0.5.5` source found:
 - Security-key registration also requests UV **Preferred** by default.
 - The opt-in dangerous user-presence-only feature is not enabled in the isolated candidate's default feature set, but must remain prohibited by Guardian policy.
 
+The parent plan's `attestation: none` privacy choice also limits registration assurance: the None attestation statement is empty, so the RP receives no cryptographic authenticator attestation. The RP still checks the registration UP/UV flags as required by WebAuthn policy, but must not treat those flags as attested hardware proof.
+
 Therefore, the security-key convenience helpers cannot be accepted as proof of Guardian's mandatory-UV invariant. A generic passkey API may be evaluated for an external/roaming authenticator, but browser discovery, attachment classification, and actual UV behavior must be demonstrated on supported builds. No API path is approved by this matrix.
 
 ## 3. Normative policy
 
 1. Configure the RP to request `userVerification: required` for both registration and assertion.
 2. Configure the selected server-side WebAuthn verifier to require UV. Do not rely solely on browser request options.
-3. After cryptographic verification, require UP and UV flags in the signed authenticator data for both registration and assertion.
+3. During registration, require the returned attestation object's authenticator data to report UP=1 and UV=1; document that `attestation: none` does not cryptographically authenticate those registration flags. During every assertion, after verifying the signature, require UP=1 and UV=1 in the signed authenticator data.
 4. Record the verified registration UV outcome in host-owned credential state. Credentials enrolled without verified UV are ineligible; they must be removed/re-enrolled through the approved local-console workflow.
 5. Require UV on every assertion, even when a credential was enrolled with UV. Historical enrollment state never permits a UV-less approval.
 6. Reject missing, malformed, contradictory, or untrusted verification state. Never infer UV from a successful PIN dialog, UI prompt, device name, transport, or an authenticator's claimed capability.
@@ -48,9 +52,9 @@ Therefore, the security-key convenience helpers cannot be accepted as proof of G
 | ID | Phase / condition | Test stimulus | Required result |
 |---|---|---|---|
 | UV-REG-01 | Registration request | Inspect generated creation options | `userVerification` is exactly `required`; no fallback |
-| UV-REG-02 | Registration success | Supported authenticator performs verified registration with UP=1 and UV=1 | Registration verifies; credential may become eligible subject to all other gates |
-| UV-REG-03 | Registration missing UV | Authenticator returns signed registration data with UV=0 | Reject; do not activate or persist an approval-eligible credential |
-| UV-REG-04 | Registration missing UP | Signed registration data has UP=0 | Reject; no credential activation |
+| UV-REG-02 | Registration success | Registration response's attestation-object authenticator data reports UP=1 and UV=1; UV was requested as Required | Registration policy checks pass; no authenticator attestation or hardware provenance is inferred; credential still needs a successful signed UV assertion before approval |
+| UV-REG-03 | Registration missing UV | Registration response's attestation-object authenticator data has UV=0 | Reject; do not activate or persist an approval-eligible credential |
+| UV-REG-04 | Registration missing UP | Registration response's attestation-object authenticator data has UP=0 | Reject; no credential activation |
 | UV-REG-05 | Registration legacy state | Existing credential record has no trustworthy evidence of UV at enrollment | Treat as ineligible; require local-console replacement/re-enrollment |
 | UV-AUTH-01 | Assertion request | Inspect generated request options | `userVerification` is exactly `required`; no downgrade |
 | UV-AUTH-02 | Assertion success | Valid fresh assertion, signature and challenge checks pass, UP=1 and UV=1 | May produce the crate-private verified result only after all other Slice B checks pass |
@@ -80,7 +84,8 @@ Before a relying-party library can be selected:
 
 - Demonstrate the exact safe API calls used for both registration and assertion.
 - Demonstrate that the request options are Required and the verifier independently enforces Required.
-- Demonstrate that signed authenticator data is available to the adapter and that UP and UV are checked after signature verification.
+- For registration, demonstrate that the adapter checks UP/UV in the returned attestation object's authenticator data and accurately represents the `none`-attestation limitation (no authenticator attestation signature/trust path).
+- For assertions, demonstrate that the signed authenticator data is available to the adapter and UP/UV are checked after signature verification.
 - Demonstrate that missing UV is rejected for credentials enrolled both with and without UV.
 - Demonstrate that no security-key convenience helper silently selects Preferred.
 - Demonstrate that no dangerous or presence-only feature is enabled.
@@ -126,4 +131,10 @@ No implementation or candidate is approved by this matrix. Before B0 can close, 
 - If SyntraKey remains in scope, real UHID/CTAP2 browser interoperability and verified UP/UV ceremonies.
 - All applicable negative tests above, plus the existing Slice B challenge, origin, document-digest, revocation, and non-authority tests.
 
-**Current status: PARTIAL / BLOCKED.** The source-level distinction between Preferred and Required is verified, but no real registration/assertion, physical-key ceremony, SyntraKey ceremony, Debian 13 browser test, or UP/UV enforcement integration has been performed. No dependency selection, production integration, release, or merge is authorized.
+**Current status: PARTIAL / BLOCKED.** The source-level distinction between Preferred and Required is verified. The parent plan's `attestation: none` setting means registration UP/UV flags are checked but not independently authenticated by an attestation signature; approval-time assertions must still carry signed UP=1 and UV=1. No real registration/assertion, physical-key ceremony, SyntraKey ceremony, Debian 13 browser test, or UP/UV enforcement integration has been performed. No dependency selection, production integration, release, or merge is authorized.
+
+## 9. Normative references
+
+- [W3C Web Authentication Level 4](https://www.w3.org/TR/webauthn/) — §5.4.7 defines `none` conveyance; §7.1 requires RP checks of UP and, when required, UV during registration; §8.7 defines the None attestation statement as an empty map with no attestation trust path.
+- [MDN: Authenticator data](https://developer.mozilla.org/en-US/docs/Web/API/Web_Authentication_API/Authenticator_data) — describes the UP and UV flag bits in authenticator data.
+- [OWASP Web Security Testing Guide: Passkeys and WebAuthn](https://wstg.owasp.org/latest/08-Authentication/12-Passkeys_and_WebAuthn/) — explains the registration `attestation: none` limitation and contrasts signed assertions.

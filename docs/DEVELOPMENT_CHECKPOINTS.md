@@ -1316,3 +1316,11 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - **VERIFIED:** exact-head hosted checks all green; matrix and plan cross-reference authored.
 - **UNVERIFIED / BLOCKED:** matrix review/approval, independent security review, safe adapter enforcement, physical-key interactive ceremonies, Debian 13 browser matrix, SyntraKey UHID/CTAP2 interoperability, and real UP/UV ceremonies.
 - PR #45 remains **OPEN / DRAFT / UNMERGED**. No implementation, dependency adoption, release, or merge is authorized. Main checkout and six untracked G3 evidence directories remain untouched.
+
+
+### UP/UV matrix precision correction — attestation:none
+
+- A standards cross-check against W3C WebAuthn Level 4 §5.4.7, §7.1 and §8.7 identified an important wording distinction: the parent plan sets registration attestation conveyance to `none`; the None attestation statement is empty and supplies no authenticator attestation signature or trust path.
+- The matrix now distinguishes registration from assertion. Registration still checks the returned attestation object's UP/UV flags because the RP requires UV, but those flags are not cryptographically attested under `attestation: none`. Every approval-time assertion must carry UP=1 and UV=1 in authenticator data covered by a verified assertion signature.
+- No hardware/model/provenance assurance is inferred from registration flags. The physical-key and SyntraKey real-ceremony gates remain unverified.
+- Updated the matrix and implementation-plan §19 cross-reference before treating the design as stable. Sources are linked in the matrix.
