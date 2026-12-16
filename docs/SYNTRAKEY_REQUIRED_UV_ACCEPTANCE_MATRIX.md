@@ -68,6 +68,8 @@ Therefore, the security-key convenience helpers cannot be accepted as proof of G
 | UV-LIB-01 | Library policy | Candidate API or wrapper resolves to Preferred/Discouraged | Fail configuration/adapter test; path is not eligible |
 | UV-LIB-02 | Dangerous feature | Presence-only/UV-weakening feature is enabled directly or transitively | Fail dependency/configuration gate |
 | UV-LIB-03 | Upgrade regression | Dependency/API/default-feature update changes UV policy or acceptance behavior | Block until matrix reruns and review approves |
+| UV-LIB-04 | Verified-result UV exposure | Successful verifier result reports UV=false or does not expose an authenticator-derived UV result after signature verification | Adapter rejects; no verified result or state transition |
+| UV-LIB-05 | Credential ID uniqueness | Registration attempts to reuse a credential ID already stored for any principal | Reject before activation; host-owned uniqueness check is mandatory |
 | UV-SK-01 | Physical roaming key | Exact supported browser and physical FIDO2 key complete registration and assertion with required UV | Record exact versions and verified UP/UV results; this is the control path |
 | UV-SK-02 | SyntraKey UHID roaming device | Exact supported browser discovers external/roaming device and completes CTAP2 registration/assertion | Accept only if real ceremony proves UP=1 and UV=1; no platform attachment claim |
 | UV-SK-03 | SyntraKey PIN/UV failure | Wrong PIN, exhausted retries, cancelled PIN prompt, unavailable verification, timeout, or device reset | No assertion accepted; no fallback to UP-only |
@@ -85,7 +87,8 @@ Before a relying-party library can be selected:
 - Demonstrate the exact safe API calls used for both registration and assertion.
 - Demonstrate that the request options are Required and the verifier independently enforces Required.
 - For registration, demonstrate that the adapter checks UP/UV in the returned attestation object's authenticator data and accurately represents the `none`-attestation limitation (no authenticator attestation signature/trust path).
-- For assertions, demonstrate that the signed authenticator data is available to the adapter and UP/UV are checked after signature verification.
+- For assertions, require a successful high-level verifier result to expose an authenticator-derived UV value only after signature verification, and explicitly reject false. If raw authenticator data is not exposed, exact source review and regression tests must prove the returned result's semantics. The verifier must also reject missing UP before it can return a verified result.
+- Enforce credential-ID uniqueness against the complete host-owned credential store before activation; do not assume the library performs a cross-account uniqueness check.
 - Demonstrate that missing UV is rejected for credentials enrolled both with and without UV.
 - Demonstrate that no security-key convenience helper silently selects Preferred.
 - Demonstrate that no dangerous or presence-only feature is enabled.
