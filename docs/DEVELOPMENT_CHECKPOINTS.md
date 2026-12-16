@@ -1297,3 +1297,11 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - Final local verification log: `~/.syntra-guardian/b0-preflight-20261214/webauthn-parser-gate-rust-1.88-final-verification.log`; SHA-256 `7a4bba7b5ea6aa0d9ef96dbfd4b6119c40877fef4fc071f0b319228e899e0275`.
 - These results validate only the isolated parser-gate call sequence and its Rust 1.88 compatibility. They do not establish browser-to-UHID behavior, a real authenticator ceremony, UP/UV semantics, Debian 13 behavior, independent security approval, or production readiness.
 - No Guardian source, tests, dependency declarations, lockfiles, CI, or runtime behavior changed. No dependency selection, production integration, release, or merge is authorized. PR #45 remains **OPEN / DRAFT / UNMERGED**.
+
+## Latest checkpoint — 2026-12-16: hosted CI complete; Miri parser-gate evaluation
+
+- Exact PR #45 head `29a9acf8b2ba98d51cd37bd10863ba61e9514dd8` completed all four hosted jobs successfully: Guardian stable CI (format/check/test/Clippy), Guardian Rust 1.88 MSRV (check/test), CodeQL Rust, and CodeQL Actions. Workflow runs: Guardian CI `49685282049`; CodeQL `49685281975`.
+- The isolated strict-JSON evaluation's two parser-gate integration tests passed under Miri 1.102.0-nightly default mode: 2 passed, 0 failed. They cover duplicate unknown-key rejection before WebAuthn deserialization and the valid-data same-immutable-slice parser path.
+- Miri scope is deliberately reported as **PARTIAL**. A full 29-test Miri run was not completed: the first run's optional symbolic-alignment mode flagged a `memchr` SSE2 alignment path through `serde_json` and explicitly warned of possible false positives; the normal-mode full run passed the earlier tests but was stopped after 194.88 seconds in `rejects_value_count_over_budget` to bound compute. Do not interpret this as a full Miri pass. The resource-stress test remains covered by native tests and the bounded fuzz campaign.
+- Miri targeted log: `~/.syntra-guardian/b0-preflight-20261214/strict-json-miri-parser-gate-tests.log`, SHA-256 `314d31272ebd380c3364ee0d77936106f03887c63823f634e90b2539c6914b35`.
+- The isolated evaluation manifest/lockfile/source/test hashes are unchanged. No Guardian production code, dependencies, or runtime behavior changed. PR #45 remains **OPEN / DRAFT / UNMERGED**.
