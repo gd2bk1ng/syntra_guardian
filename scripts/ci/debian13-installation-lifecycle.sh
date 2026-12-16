@@ -44,6 +44,25 @@ INSTALL_ROOT="$HOME/.local"
 GUARDIAN_BIN="$INSTALL_ROOT/bin/guardian"
 CONFIG_DIR="$HOME/.syntra-guardian"
 
+# The current CLI prints its usage and exits with status 2 for --help; it does
+# not implement a conventional zero-exit help flag. Verify that documented
+# usage contract rather than treating the intentional usage exit as failure.
+assert_cli_usage() {
+  local output_file="$1"
+  local status=0
+  "$GUARDIAN_BIN" --help > "$output_file" 2>&1 || status=$?
+  if [[ "$status" -ne 2 ]]; then
+    echo "ERROR: expected CLI usage exit status 2, received $status" >&2
+    cat "$output_file" >&2
+    return 1
+  fi
+  if ! grep -Eq 'usage: .*review OWNER/REPOSITORY PULL_REQUEST_NUMBER' "$output_file"; then
+    echo 'ERROR: installed binary did not emit the expected Guardian review usage' >&2
+    cat "$output_file" >&2
+    return 1
+  fi
+}
+
 if [[ -e "$SOURCE_DIR" || -e "$INSTALL_ROOT" || -e "$CONFIG_DIR" ]]; then
   echo 'ERROR: test home is not clean; refusing to overwrite existing paths' >&2
   exit 1
@@ -61,8 +80,7 @@ printf 'PRE_UPGRADE_HEAD=%s\n' "$(git rev-parse HEAD)"
 printf '%s\n' '=== FIRST SOURCE INSTALL ==='
 cargo install --path . --locked --root "$INSTALL_ROOT"
 test -x "$GUARDIAN_BIN"
-"$GUARDIAN_BIN" --help > "$HOME/guardian-help-before-update.txt"
-grep -q 'review' "$HOME/guardian-help-before-update.txt"
+assert_cli_usage "$HOME/guardian-usage-before-update.txt"
 BEFORE_UPDATE_SHA256="$(sha256sum "$GUARDIAN_BIN" | awk '{print $1}')"
 printf 'INSTALLED_BINARY_BEFORE_UPDATE_SHA256=%s\n' "$BEFORE_UPDATE_SHA256"
 
@@ -92,8 +110,7 @@ printf 'UPDATED_PACKAGE_PATHS:\n%s\n' "$CHANGED_PACKAGE_PATHS"
 printf '%s\n' '=== REINSTALL UPDATED SOURCE ==='
 cargo install --path . --locked --root "$INSTALL_ROOT" --force
 test -x "$GUARDIAN_BIN"
-"$GUARDIAN_BIN" --help > "$HOME/guardian-help-after-update.txt"
-grep -q 'review' "$HOME/guardian-help-after-update.txt"
+assert_cli_usage "$HOME/guardian-usage-after-update.txt"
 AFTER_UPDATE_SHA256="$(sha256sum "$GUARDIAN_BIN" | awk '{print $1}')"
 printf 'INSTALLED_BINARY_AFTER_UPDATE_SHA256=%s\n' "$AFTER_UPDATE_SHA256"
 if [[ "$BEFORE_UPDATE_SHA256" == "$AFTER_UPDATE_SHA256" ]]; then
