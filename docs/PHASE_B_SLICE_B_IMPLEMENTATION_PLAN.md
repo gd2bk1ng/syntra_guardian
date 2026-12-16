@@ -549,3 +549,12 @@ This confirms secure-context treatment and API exposure only. It does not prove 
 - No Guardian source, tests, dependencies, lockfiles, package files, runtime behavior, credentials, device permissions, kernel state, or GitHub settings changed. No SyntraKey prototype, CTAP implementation, or production integration was created.
 
 **B0 gate remains closed.** To continue beyond this read-only snapshot, the remaining environment blockers must be addressed explicitly: a Debian 13 test environment, a reproducible Rust 1.88 build environment, OpenSSL development headers for the candidate build, and a full dependency advisory scan. UHID/browser tests require an independently reviewed test authenticator and a deliberate device-access design; do not broaden /dev/uhid permissions to make the test pass.
+
+
+## 19. Required UP/UV acceptance contract
+
+The normative registration/assertion user-presence and user-verification policy, negative-case matrix, library-adapter gates, SyntraKey-specific conformance requirements, and per-platform evidence requirements are maintained in `docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md`.
+
+This matrix is a design-only acceptance contract. It does not select `webauthn-rs`, approve a security-key or passkey helper, approve SyntraKey, or authorize implementation. In particular, a helper that requests UV `Preferred` is not acceptable for the mandatory-UV approval path. The RP must request UV `Required` and reject unless verified signed authenticator data contains both UP and UV on registration and every assertion. Historical enrollment without verified UV is not grandfathered. See the matrix for the complete negative and interoperability tests.
+
+B0 remains **PARTIAL / BLOCKED** until a safe adapter and real supported-platform ceremonies demonstrate the contract, with independent security review.

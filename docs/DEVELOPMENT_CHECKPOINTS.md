@@ -1569,3 +1569,14 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - Miri scope is deliberately reported as **PARTIAL**. A full 29-test Miri run was not completed: the first run's optional symbolic-alignment mode flagged a `memchr` SSE2 alignment path through `serde_json` and explicitly warned of possible false positives; the normal-mode full run passed the earlier tests but was stopped after 194.88 seconds in `rejects_value_count_over_budget` to bound compute. Do not interpret this as a full Miri pass. The resource-stress test remains covered by native tests and the bounded fuzz campaign.
 - Miri targeted log: `~/.syntra-guardian/b0-preflight-20261214/strict-json-miri-parser-gate-tests.log`, SHA-256 `314d31272ebd380c3364ee0d77936106f03887c63823f634e90b2539c6914b35`.
 - The isolated evaluation manifest/lockfile/source/test hashes are unchanged. No Guardian production code, dependencies, or runtime behavior changed. PR #45 remains **OPEN / DRAFT / UNMERGED**.
+
+
+## Latest checkpoint — 2026-12-16: exact-head hosted verification and required UP/UV acceptance matrix
+
+- Exact PR #45 head `dda790aefcbbca01a3f4900de37b1cef6da1ee52`: Guardian CI run `49686680291` completed both jobs successfully (stable format/check/test/Clippy; Rust 1.88 MSRV check/test). CodeQL run `49686680038` completed both jobs successfully (CodeQL Rust; CodeQL Actions). All four jobs are **PASS** for this exact head.
+- Added `docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md`, a design-only security acceptance contract. It defines mandatory UP+UV checks at registration and every assertion, required RP and verifier policy, no grandfathering for credentials enrolled without verified UV, fail-closed library/configuration behavior, SyntraKey UP/UV conformance, physical-key control testing, exact browser/platform evidence, and negative cases.
+- Added a cross-reference to §19 of `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`. These are documentation-only changes; no Rust source, tests, dependencies, lockfiles, features, runtime, OS permissions, UHID configuration, or GitHub settings changed.
+- The matrix is a proposed acceptance contract, not proof of enforcement. The source-level observation remains: `webauthn-rs 0.5.5` security-key convenience helpers request UV **Preferred**, while the generic passkey authentication helper requests **Required**. No API path or dependency is selected.
+- **VERIFIED:** exact-head hosted checks all green; matrix and plan cross-reference authored.
+- **UNVERIFIED / BLOCKED:** matrix review/approval, independent security review, safe adapter enforcement, physical-key interactive ceremonies, Debian 13 browser matrix, SyntraKey UHID/CTAP2 interoperability, and real UP/UV ceremonies.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. No implementation, dependency adoption, release, or merge is authorized. Main checkout and six untracked G3 evidence directories remain untouched.
