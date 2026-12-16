@@ -61,4 +61,4 @@ Syntra Guardian is currently distributed as source; prebuilt binary downloads an
     cargo test --all-targets --locked
     cargo clippy --all-targets --all-features -- -D warnings
 
-See [Architecture](docs/ARCHITECTURE.md), [Security Model](docs/SECURITY_MODEL.md), [AI/Agent/Retrieval Threat Model](docs/AI_THREAT_MODEL.md), [Repository Hardening Baseline](docs/REPOSITORY_HARDENING.md), and [Roadmap](docs/ROADMAP.md) in the docs directory.
+See [Product Vision](docs/PRODUCT_VISION.md), [Architecture](docs/ARCHITECTURE.md), [Security Model](docs/SECURITY_MODEL.md), [AI/Agent/Retrieval Threat Model](docs/AI_THREAT_MODEL.md), [Repository Hardening Baseline](docs/REPOSITORY_HARDENING.md), and [Roadmap](docs/ROADMAP.md) in the docs directory.
