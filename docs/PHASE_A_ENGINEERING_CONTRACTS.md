@@ -413,7 +413,7 @@ No code execution, repository write capability, GitHub permission change, policy
 
 ## 12. Reconciliation against the current implementation baseline
 
-**Reviewed baseline:** `main` at `3babf87f62c654b95bb5b55695b370e73d89fa37` (2026-12-14), after the Phase A parent mandate PR #33, SOC 2 readiness register PR #74, and ADR baseline correction PR #75 were merged. The reconciliation is against the shipped reviewer and does not treat the future-agent design documents as implemented capability.
+**Reviewed baseline:** `main` at `948f61a9e5b05f01600ce6e9997850d822f16710` (2026-12-14), after the Phase A parent mandate PR #33, SOC 2 readiness register PR #74, and ADR baseline correction PR #75 were merged. The reconciliation is against the shipped reviewer and does not treat the future-agent design documents as implemented capability.
 **Review method:** source/document inspection of `src/main.rs`, `src/review.rs`, `src/lib.rs`, `src/github_app.rs`, `docs/POLICY_MODEL.md`, `docs/SECURITY_MODEL.md`, `docs/AI_THREAT_MODEL.md`, and `.github/workflows/ci.yml`. This is an architecture reconciliation, not a full security audit.
 
 ### 12.1 Verified current-state observations

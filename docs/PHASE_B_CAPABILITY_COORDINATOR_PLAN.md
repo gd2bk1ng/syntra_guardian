@@ -2,7 +2,7 @@
 
 **Status:** Proposed design; no runtime implementation or authority granted.
 **Parent:** Phase A engineering contracts, PR #34 (merged).
-**Baseline:** Guardian `main` at `fd5add933a629312aec7d0fa0219f859e4fa680e` (2026-12-14), after Phase A PR #34 merged. G2 trusted-base, read-only App, object-format, and G2-P2 hardening work is already on main; this plan does not depend on unmerged G2 branches.
+**Baseline:** Guardian `main` at `ec84ebb4336c4527db4915c87ca234dc52a4e889` (2026-12-14), after Phase A PR #34 merged. G2 trusted-base, read-only App, object-format, and G2-P2 hardening work is already on main; this plan does not depend on unmerged G2 branches.
 **Decision owner:** Single accountable maintainer.
 **Scope:** A deterministic, in-process authorization coordinator exercised only through simulated operations and adversarial tests.
 
