@@ -52,9 +52,11 @@ jobs:
         env:
           REPOSITORY_URL: https://github.com/${{ github.repository }}.git
           UPGRADE_FROM_REF: 14b811894902fd0cfbec3e26d0ae3db95f2c5af4
+          UPGRADE_TO_REF: ${{ github.ref }}
         run: |
           runuser -u guardian-test -- env \
             HOME="$(getent passwd guardian-test | cut -d: -f6)" \
             REPOSITORY_URL="$REPOSITORY_URL" \
             UPGRADE_FROM_REF="$UPGRADE_FROM_REF" \
+            UPGRADE_TO_REF="$UPGRADE_TO_REF" \
             bash "$GITHUB_WORKSPACE/scripts/ci/debian13-installation-lifecycle.sh"
