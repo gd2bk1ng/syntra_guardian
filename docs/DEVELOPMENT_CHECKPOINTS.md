@@ -10,7 +10,7 @@
 
 - Repository: `gd2bk1ng/syntra_guardian`.
 - Current remote `main`: `fd5add933a629312aec7d0fa0219f859e4fa680e`.
-- Local `main` branch ref on `SYNTRA-RIG-01` was advanced by fast-forward from `52ebdcdae7ad5b8e9ff7146f8439ddbe67b86150` to the exact `origin/main` SHA above. The old local ref was 48 commits behind and had no local-only commits.
+- Local `main` branch ref on `local workstation` was advanced by fast-forward from `52ebdcdae7ad5b8e9ff7146f8439ddbe67b86150` to the exact `origin/main` SHA above. The old local ref was 48 commits behind and had no local-only commits.
 - `main` is protected. Do not push directly to it; continue through isolated, reviewable branches and pull requests.
 - PR #71, `ci: lock Clippy dependency resolution`, is merged. Its merge commit is `ea8cb4ea629f9e3063abfb6e7fab14ec56f264a9`; Guardian CI and CodeQL passed on exact head `a8df5341ca9dab9dc226df10ba3e0ef1f22b2fda`. The current `main` is 26 commits ahead of that merge and contains it.
 - PR #34, Phase A engineering contracts, is merged. Its accepted scope is design-only and permits the narrowly bounded in-process Phase B experiment; it does not grant production authority.
@@ -40,7 +40,7 @@
 
 ### Local rig preservation
 
-- The primary working directory `SYNTRA-RIG-01/syntra_guardian` remains on `docs/g3-4-installation-packaging` at `188cb7107de1345e62d4669d26aaa6775ba0ad69`; it was not switched or reset.
+- The primary working directory `~/syntra_guardian` remains on `docs/g3-4-installation-packaging` at `188cb7107de1345e62d4669d26aaa6775ba0ad69`; it was not switched or reset.
 - These six untracked G3 evidence roots remain present and untouched: `.g3-resource-repeat-current`, `g3-incomplete-input-20261206-060317/`, `g3-live-reviews-20261206-054250/`, `g3-patch-budget-20261206-063220/`, `g3-repeat-20261206-055544/`, and `g3-resource-repeat-20261206-074514/`.
 - Other existing review and documentation worktrees were inspected and left intact. The `docs/g3-4-control-reconciliation` and `docs/pr73-branch-inventory-correction` worktrees were clean at their recorded heads; no worktree, local evidence directory, or remote branch was deleted.
 
@@ -841,7 +841,7 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Exact PR #45 head before this documentation checkpoint: e3b18d17e226e67a0954f183ed730bb437e4e743. Exact PR #44 parent: 1d8d80781265ff60ee3be35f101aba4a10951646. The merge-base of the local PR #45 HEAD and that exact parent equals the parent SHA.
 - The local branch ref for the parent name was stale at d3448357d941c7e9e04d99e9bb7f44174bfa1cb6, but git ls-remote confirmed the actual GitHub base branch at 1d8d80781265ff60ee3be35f101aba4a10951646. The exact SHA was used for validation; no rebase or branch-ref rewrite was performed.
 - Before this documentation update, PR #45 exact head e3b18d17e226e67a0954f183ed730bb437e4e743 had Guardian CI run #379 stable and Rust 1.88 jobs PASS and CodeQL run #100 Rust and Actions jobs PASS. These results apply only to that prior head; the new documentation commit requires fresh exact-head checks.
-- The primary checkout at SYNTRA-RIG-01/syntra_guardian remains on docs/g3-4-installation-packaging at 188cb7107de1345e62d4669d26aaa6775ba0ad69, ahead 13/behind 46 versus origin/main, with previously existing untracked G3 evidence directories. It was not modified, reset, cleaned, or switched. All existing worktrees and untracked evidence were preserved.
+- The primary checkout at `~/syntra_guardian` remains on docs/g3-4-installation-packaging at 188cb7107de1345e62d4669d26aaa6775ba0ad69, ahead 13/behind 46 versus origin/main, with previously existing untracked G3 evidence directories. It was not modified, reset, cleaned, or switched. All existing worktrees and untracked evidence were preserved.
 
 ### Verified host and browser observations
 
@@ -916,8 +916,8 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 
 ### Connection and preservation
 
-- Desktop Commander device `SYNTRA-RIG-01` (ID `SYNTRA-RIG-01`) reconnected and accepted read-only inspection commands.
-- The primary checkout remains `SYNTRA-RIG-01/syntra_guardian`, branch `docs/g3-4-installation-packaging`, HEAD `188cb7107de1345e62d4669d26aaa6775ba0ad69`. Its configured upstream is `origin/main` (SHA `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`); after a non-pruning `git fetch origin`, it remains 13 commits ahead and 46 behind that mainline reference. The same local HEAD is also present at `origin/docs/g3-4-installation-packaging`; the local branch's upstream configuration was not changed.
+- Desktop Commander device `local workstation` (device identifier redacted) reconnected and accepted read-only inspection commands.
+- The primary checkout remains `~/syntra_guardian`, branch `docs/g3-4-installation-packaging`, HEAD `188cb7107de1345e62d4669d26aaa6775ba0ad69`. Its configured upstream is `origin/main` (SHA `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`); after a non-pruning `git fetch origin`, it remains 13 commits ahead and 46 behind that mainline reference. The same local HEAD is also present at `origin/docs/g3-4-installation-packaging`; the local branch's upstream configuration was not changed.
 - Six pre-existing untracked G3 evidence paths remain untouched: `.g3-resource-repeat-current`, `g3-incomplete-input-20261206-060317/`, `g3-live-reviews-20261206-054250/`, `g3-patch-budget-20261206-063220/`, `g3-repeat-20261206-055544/`, and `g3-resource-repeat-20261206-074514/`.
 - The primary checkout was not switched, rebased, reset, cleaned, committed, or otherwise modified. No untracked evidence was moved or deleted.
 - The earlier statement that `/tmp/syntra-guardian-pr45-rebased` was absent was incorrect: Git worktrees use a `.git` file, not necessarily a `.git` directory. The worktree exists and is registered; no replacement worktree was created.
@@ -1351,3 +1351,10 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - Updated the foundation assessment and UP/UV matrix to capture these source observations and sharpen the adapter test oracle. These changes remain documentation-only.
 - This is an internal source review, not an independent external security review. Independent review, API-level tests, Debian 13/browser/physical-key/UHID ceremonies, and actual UP/UV enforcement remain **UNVERIFIED / BLOCKED**.
 - No Guardian source, tests, dependencies, lockfiles, runtime, credentials, OS permissions, UHID configuration, GitHub settings, or main checkout changed. No dependency selection, production integration, release, or merge is authorized.
+
+
+### Public checkpoint privacy correction
+
+- Host-specific workstation names, absolute home-directory paths, and the remote desktop device identifier in earlier entries are redacted in this public copy.
+- Repository refs, commit IDs, verification outcomes, and preservation decisions are retained; the private local audit record remains the source for host-specific operational evidence.
+- This correction changes documentation only and does not alter the local checkout, evidence directories, credentials, or project runtime.
