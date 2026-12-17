@@ -134,6 +134,12 @@ impl JsonFetchError {
 
 const TOP_LEVEL_FAILURE_MESSAGE: &str =
     "guardian: operation failed; details withheld to protect sensitive information";
+const CLI_USAGE: &str = "usage: guardian review OWNER/REPOSITORY PULL_REQUEST_NUMBER [--trust-config PATH --report-format v2]";
+
+fn is_help_request(args: &[String]) -> bool {
+    (args.len() == 2 && matches!(args[1].as_str(), "-h" | "--help"))
+        || (args.len() == 3 && args[1] == "review" && matches!(args[2].as_str(), "-h" | "--help"))
+}
 
 fn main() {
     if run().is_err() {
@@ -147,10 +153,7 @@ fn main() {
 
 fn parse_cli_args(args: &[String]) -> Result<CliOptions, String> {
     if args.len() < 4 || args[1] != "review" {
-        return Err(format!(
-            "usage: {} review OWNER/REPOSITORY PULL_REQUEST_NUMBER [--trust-config PATH --report-format v2]",
-            args.first().map(String::as_str).unwrap_or("guardian")
-        ));
+        return Err(CLI_USAGE.to_owned());
     }
 
     let repository = args[2].clone();
@@ -381,6 +384,10 @@ fn trusted_input_failure_message(error: &str) -> String {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
+    if is_help_request(&args) {
+        println!("{CLI_USAGE}");
+        return Ok(());
+    }
     let options = parse_cli_args(&args)?;
     let repo = &options.repository;
     let Some((owner, name)) = repo.split_once('/') else {
@@ -1952,6 +1959,25 @@ mod cli_tests {
             diagnostic,
             "GDN-POLICY-AUTH-002: GitHub authentication could not be established [unclassified_authentication_failure]"
         );
+    }
+
+    #[test]
+    fn top_level_help_is_recognized_without_network_access() {
+        assert!(is_help_request(&args(&["guardian", "--help"])));
+        assert!(is_help_request(&args(&["guardian", "-h"])));
+    }
+
+    #[test]
+    fn review_help_is_recognized_without_network_access() {
+        assert!(is_help_request(&args(&["guardian", "review", "--help"])));
+        assert!(is_help_request(&args(&["guardian", "review", "-h"])));
+        assert!(!is_help_request(&args(&[
+            "guardian",
+            "review",
+            "owner/repo",
+            "7"
+        ])));
+        assert!(CLI_USAGE.starts_with("usage: guardian review OWNER/REPOSITORY"));
     }
 
     #[test]

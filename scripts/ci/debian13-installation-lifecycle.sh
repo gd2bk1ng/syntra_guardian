@@ -44,19 +44,18 @@ INSTALL_ROOT="$HOME/.local"
 GUARDIAN_BIN="$INSTALL_ROOT/bin/guardian"
 CONFIG_DIR="$HOME/.syntra-guardian"
 
-# The current CLI prints its usage and exits with status 2 for --help; it does
-# not implement a conventional zero-exit help flag. Verify that documented
-# usage contract rather than treating the intentional usage exit as failure.
+# Help is a static, zero-exit operation and must not initiate network access.
+# Verify the documented command contract before and after the source update.
 assert_cli_usage() {
   local output_file="$1"
   local status=0
   "$GUARDIAN_BIN" --help > "$output_file" 2>&1 || status=$?
-  if [[ "$status" -ne 2 ]]; then
-    echo "ERROR: expected CLI usage exit status 2, received $status" >&2
+  if [[ "$status" -ne 0 ]]; then
+    echo "ERROR: expected CLI help exit status 0, received $status" >&2
     cat "$output_file" >&2
     return 1
   fi
-  if ! grep -Eq 'usage: .*review OWNER/REPOSITORY PULL_REQUEST_NUMBER' "$output_file"; then
+  if ! grep -Eq '^usage: guardian review OWNER/REPOSITORY PULL_REQUEST_NUMBER' "$output_file"; then
     echo 'ERROR: installed binary did not emit the expected Guardian review usage' >&2
     cat "$output_file" >&2
     return 1
