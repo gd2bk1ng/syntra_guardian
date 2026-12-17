@@ -52,7 +52,7 @@ The maintainer confirmed in the GitHub UI on 2026-12-16 that these requested set
 - Private vulnerability reporting.
 - Dependency graph.
 - Dependabot alerts.
-- Dependabot security updates, including grouped security updates.
+- Dependabot security updates (enabled); grouped security updates (disabled, as shown in the 2026-12-16 Advanced Security screenshot).
 - Push protection.
 - Secret-scanning alerts (shown as Enabled in the Security overview).
 - Code-scanning alerts (shown as Enabled; CodeQL advanced setup active).
