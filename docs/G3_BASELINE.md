@@ -1,9 +1,9 @@
 # G3.0 — Deterministic Review Baseline and Rule Inventory
 
-**Status:** Source baseline and deterministic schema-v1 fixture recorded; schema compatibility and rule-version conventions approved by maintainer.  
-**Plan:** `docs/G3_IMPLEMENTATION_PLAN.md` (approved and merged in PR #9).  
-**Baseline source commit:** `5754e14abdbabe7ac392d64660ccc6899fb5aeea`  
-**Plan merge commit:** `1d16d3401ca2877499d893eb1161d1f56178aafb`  
+**Status:** Source baseline and deterministic schema-v1 fixture recorded; schema compatibility and rule-version conventions approved by maintainer.
+**Plan:** `docs/G3_IMPLEMENTATION_PLAN.md` (approved and merged in PR #9).
+**Baseline source commit:** `73fd82e13f56e67926488a8f2c4f2b821d2cba5f`
+**Plan merge commit:** `d4ddd56a74736e947a14a2c4b4d832f185e0754f`
 **Application-source baseline:** unchanged from `5754e14`; PR #9 added documentation only.
 
 This document records the observed implementation before G3 changes. It is not a claim that the current checks are comprehensive or that the audit risks have already been measured against real-world ground truth.
@@ -142,8 +142,8 @@ These should become focused, independently understandable fixtures. The tests sh
 
 ## 5. Captured schema-v1 baseline fixture
 
-**Captured fixture:** `tests/fixtures/g3_schema_v1_baseline.json`  
-**Reproduction test:** `tests/baseline_capture.rs`  
+**Captured fixture:** `tests/fixtures/g3_schema_v1_baseline.json`
+**Reproduction test:** `tests/baseline_capture.rs`
 **Capture method:** fixed in-memory `PullRequestSnapshot`, passed directly to the existing `review()` function, then serialized with `serde_json::to_string_pretty`.
 
 The maintainer ran the capture test locally on 2026-12-06. It completed with **1 passed, 0 failed** and asserted byte-for-byte equality between two serializations of the same pre-G3 report. The emitted JSON was checked into the fixture path above. The fixture is retained unchanged as historical evidence. After the intentional G3.2 rule corrections, `tests/baseline_capture.rs` validates that this historical fixture remains canonical and unchanged; current rule behavior is covered by focused tests in `tests/review_engine.rs` and `src/report_v2.rs`.
@@ -181,7 +181,7 @@ The implementation therefore supersedes the original “no v1 compatibility mode
 
 ### 6.3 Current baseline and post-merge verification
 
-PR #9's exact PR-head CI run `47607279079` completed successfully. The available workflow-run lookup did not return a push-triggered run for merge commit `1d16d3401ca2877499d893eb1161d1f56178aafb`. Therefore post-merge `main` CI is **not verified in this record**. Do not infer success from PR-head CI.
+PR #9's exact PR-head CI run `47607279079` completed successfully. The available workflow-run lookup did not return a push-triggered run for merge commit `d4ddd56a74736e947a14a2c4b4d832f185e0754f`. Therefore post-merge `main` CI is **not verified in this record**. Do not infer success from PR-head CI.
 
 ## 7. G3.0 exit checklist
 
@@ -195,7 +195,7 @@ PR #9's exact PR-head CI run `47607279079` completed successfully. The available
 - [x] Maintainer approves schema-v2 compatibility strategy (2026-12-06).
 - [x] Maintainer confirms initial rule-version convention (2026-12-06).
 - [x] Capture and check in a deterministic schema-v1 report fixture from a reproducible in-memory test input (PR #11; maintainer capture passed 1/1 on 2026-12-06).
-- [x] Verify post-merge CI on a later `main` commit: merge `00e743b1ae67e8506e7ca333ddc24b0ee63ff402`, push workflow run `47607974044` completed successfully; Format, Check, Test, and Clippy steps all passed.
+- [x] Verify post-merge CI on a later `main` commit: merge `75ae2706ebcea5879ac9e5a1f4efbf8759a4207d`, push workflow run `47607974044` completed successfully; Format, Check, Test, and Clippy steps all passed.
 
 ## 8. G3.2 follow-up — current rule behavior
 

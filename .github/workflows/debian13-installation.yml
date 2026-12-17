@@ -51,10 +51,10 @@ jobs:
       - name: Validate source install, update, and removal on Debian 13
         env:
           REPOSITORY_URL: https://github.com/${{ github.repository }}.git
-          UPGRADE_FROM_REF: 06369d8786ed46c2047126da18e2efc6cb78376f
+          UPGRADE_FROM_REF: 14b811894902fd0cfbec3e26d0ae3db95f2c5af4
         run: |
           runuser -u guardian-test -- env \
-            HOME=/home/guardian-test \
+            HOME="$(getent passwd guardian-test | cut -d: -f6)" \
             REPOSITORY_URL="$REPOSITORY_URL" \
             UPGRADE_FROM_REF="$UPGRADE_FROM_REF" \
             bash "$GITHUB_WORKSPACE/scripts/ci/debian13-installation-lifecycle.sh"

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 : "${REPOSITORY_URL:?REPOSITORY_URL must identify the public source repository}"
-UPGRADE_FROM_REF="${UPGRADE_FROM_REF:-06369d8786ed46c2047126da18e2efc6cb78376f}"
+UPGRADE_FROM_REF="${UPGRADE_FROM_REF:-14b811894902fd0cfbec3e26d0ae3db95f2c5af4}"
 
 if [[ "$(id -u)" -eq 0 ]]; then
   echo "ERROR: lifecycle test must run as an unprivileged user" >&2
