@@ -1,6 +1,6 @@
 # GitHub Repository Hardening Baseline
 
-**Status:** The `Protect main` ruleset was API-read-back verified on 2026-12-16, including the fifth required license-policy check. The maintainer also confirmed selected repository security features enabled in the GitHub UI on 2026-12-16; the connected read-only interface does not expose their feature flags or alert records for independent API verification. Secret-scanning status, alert triage, and evidence retention remain open.
+**Status:** The `Protect main` ruleset was API-read-back verified on 2026-12-16, including the fifth required license-policy check. The maintainer also confirmed selected repository security features enabled in the GitHub UI on 2026-12-16; the connected read-only interface does not expose their feature flags or alert records for independent API verification. Secret-scanning status, alert triage, and evidence retention remain open. PR #80 remediated top-level cleartext error logging; the individual CodeQL alert closure state remains unverified pending alert-level confirmation.
 
 This document separates observed GitHub configuration from settings that still require verification. Do not treat a checked-in document or Guardian policy report as proof that GitHub enforces these settings.
 
@@ -60,7 +60,7 @@ The repository's `.github/dependabot.yml` was independently inspected: Cargo and
 Remaining verification and operations:
 
 - Determine whether secret scanning is enabled and review its alert coverage.
-- Review and triage Dependabot and CodeQL alerts; record severity, owner, disposition, and remediation evidence.
+- Review and triage Dependabot and CodeQL alerts; record severity, owner, disposition, and remediation evidence. PR #80 fixed the top-level cleartext error logging path; do not dismiss the original alert without verifying its resolved state against the merged main commit.
 - Verify GitHub Actions default token permissions are read-only; inspect the workflow-level permission grants separately.
 - Establish vulnerability response targets and an exception register.
 - Actions pinned to immutable full commit SHAs; review update PRs before adoption.
