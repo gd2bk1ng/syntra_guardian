@@ -29,7 +29,7 @@ The approved long-term product direction is documented in [PRODUCT_VISION.md](PR
 - [x] Verify local formatting, compilation, tests, and Clippy on constrained hardware.
 - [x] Verify hosted CI on the foundation branch.
 - [x] Verify that an active ruleset protects `main` and identify its configured required CI check.
-- [x] Apply and re-fetch the complete `Protect main` ruleset baseline (ID `28842501`). API read-back on 2026-12-14 verified: active on `refs/heads/main`, no bypass actors, deletion and non-fast-forward blocked, pull requests and linear history required, zero approvals, conversation resolution required, rebase-only merging, strict/up-to-date checks, and the five exact required checks (`Format, check, test, clippy`, `Rust 1.88 MSRV`, `CodeQL (rust)`, `CodeQL (actions)`, `Deny unapproved licenses and preserve attributions`). The connected GitHub interface remains read-only for ruleset writes; the maintainer applied the settings in the UI.
+- [x] Apply and re-fetch the complete `Protect main` ruleset baseline (ID `28842501`). API read-back on 2026-12-16 verified: active on `refs/heads/main`, no bypass actors, deletion and non-fast-forward blocked, pull requests and linear history required, zero approvals, conversation resolution required, rebase-only merging, strict/up-to-date checks, and the five exact required checks (`Format, check, test, clippy`, `Rust 1.88 MSRV`, `CodeQL (rust)`, `CodeQL (actions)`, `Deny unapproved licenses and preserve attributions`). The connected GitHub interface remains read-only for ruleset writes; the maintainer applied the settings in the UI.
 
 ## G1 — Read-only PR inspection
 
@@ -282,7 +282,7 @@ At every handoff, record the exact branch and commit, working-tree status, verif
 
 Deferred and unverified: independently labeled real-world quality data and production metrics; semantic Rust/API analysis; live GitHub pagination and page-fetch-failure behavior; connection/timeouts and rate-limit recovery; concurrent/long-running/full-application operation; broader private-repository/App-authenticated operation beyond two controlled runs against the same dedicated SHA-256 fixture; and validation on platforms beyond Debian 13 Trixie. Do not claim these are implemented, tested, or solved. Do not claim production precision/recall, security effectiveness, or universal 8 GiB compatibility.
 
-This closes only the bounded G3.3 characterization gate. G3.4 documentation consistency and Debian 13 lifecycle validation are complete; repository-security verification, license enforcement, SOC 2 scope/ownership/operating evidence, and historical branch disposition remain in progress. Future work on deferred gaps requires separate scope and approval.
+This closes only the bounded G3.3 characterization gate. Debian 13 lifecycle validation and third-party license enforcement are merged and verified. G3.4 documentation reconciliation is updated in PR #79 and awaits merge; repository-security alert inventory/triage, durable evidence retention, Actions default token-permission verification, SOC 2 scope/ownership/operating evidence, independent review, and historical branch disposition remain in progress. Future work on deferred gaps requires separate scope and approval.
 
 ### G2 operational evidence update — 2026-12-13
 

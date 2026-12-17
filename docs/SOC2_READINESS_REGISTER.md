@@ -4,7 +4,7 @@
 
 **System:** Syntra Guardian project and any future service or distribution operation that management elects to include in a SOC examination. The in-scope entity, system boundary, service commitments, locations, personnel, data, and subservice organizations have not yet been formally approved.
 
-**Last reconciled:** 2026-12-16. Evidence references must be refreshed when the relevant configuration or implementation changes.
+**Last reconciled:** 2026-12-16 (PR #80 post-merge verification and PR #79 documentation review). Evidence references must be refreshed when the relevant configuration or implementation changes.
 
 ## 1. Purpose and scope decision
 
