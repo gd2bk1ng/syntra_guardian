@@ -44,19 +44,35 @@ INSTALL_ROOT="$HOME/.local"
 GUARDIAN_BIN="$INSTALL_ROOT/bin/guardian"
 CONFIG_DIR="$HOME/.syntra-guardian"
 
-# Help is a static, zero-exit operation and must not initiate network access.
-# Verify the documented command contract before and after the source update.
-assert_cli_usage() {
+# The pre-upgrade checkpoint uses the legacy error-based usage response.
+# The updated binary exposes a static, zero-exit help path without network access.
+assert_legacy_cli_usage() {
+  local output_file="$1"
+  local status=0
+  "$GUARDIAN_BIN" --help > "$output_file" 2>&1 || status=$?
+  if [[ "$status" -ne 2 ]]; then
+    echo "ERROR: expected legacy CLI usage exit status 2, received $status" >&2
+    cat "$output_file" >&2
+    return 1
+  fi
+  if ! grep -Eq 'usage: .*review OWNER/REPOSITORY PULL_REQUEST_NUMBER' "$output_file"; then
+    echo 'ERROR: pre-upgrade binary did not emit the expected legacy Guardian review usage' >&2
+    cat "$output_file" >&2
+    return 1
+  fi
+}
+
+assert_cli_help() {
   local output_file="$1"
   local status=0
   "$GUARDIAN_BIN" --help > "$output_file" 2>&1 || status=$?
   if [[ "$status" -ne 0 ]]; then
-    echo "ERROR: expected CLI help exit status 0, received $status" >&2
+    echo "ERROR: expected updated CLI help exit status 0, received $status" >&2
     cat "$output_file" >&2
     return 1
   fi
   if ! grep -Eq '^usage: guardian review OWNER/REPOSITORY PULL_REQUEST_NUMBER' "$output_file"; then
-    echo 'ERROR: installed binary did not emit the expected Guardian review usage' >&2
+    echo 'ERROR: updated binary did not emit the expected Guardian review help' >&2
     cat "$output_file" >&2
     return 1
   fi
@@ -79,7 +95,7 @@ printf 'PRE_UPGRADE_HEAD=%s\n' "$(git rev-parse HEAD)"
 printf '%s\n' '=== FIRST SOURCE INSTALL ==='
 cargo install --path . --locked --root "$INSTALL_ROOT"
 test -x "$GUARDIAN_BIN"
-assert_cli_usage "$HOME/guardian-usage-before-update.txt"
+assert_legacy_cli_usage "$HOME/guardian-usage-before-update.txt"
 BEFORE_UPDATE_SHA256="$(sha256sum "$GUARDIAN_BIN" | awk '{print $1}')"
 printf 'INSTALLED_BINARY_BEFORE_UPDATE_SHA256=%s\n' "$BEFORE_UPDATE_SHA256"
 
@@ -109,7 +125,7 @@ printf 'UPDATED_PACKAGE_PATHS:\n%s\n' "$CHANGED_PACKAGE_PATHS"
 printf '%s\n' '=== REINSTALL UPDATED SOURCE ==='
 cargo install --path . --locked --root "$INSTALL_ROOT" --force
 test -x "$GUARDIAN_BIN"
-assert_cli_usage "$HOME/guardian-usage-after-update.txt"
+assert_cli_help "$HOME/guardian-usage-after-update.txt"
 AFTER_UPDATE_SHA256="$(sha256sum "$GUARDIAN_BIN" | awk '{print $1}')"
 printf 'INSTALLED_BINARY_AFTER_UPDATE_SHA256=%s\n' "$AFTER_UPDATE_SHA256"
 if [[ "$BEFORE_UPDATE_SHA256" == "$AFTER_UPDATE_SHA256" ]]; then
