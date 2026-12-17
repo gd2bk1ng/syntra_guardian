@@ -1,6 +1,6 @@
 # GitHub Repository Hardening Baseline
 
-**Status:** The `Protect main` ruleset was API-read-back verified on 2026-12-16, including the fifth required license-policy check. The maintainer also confirmed selected repository security features enabled in the GitHub UI on 2026-12-16; the connected read-only interface does not expose their feature flags or alert records for independent API verification. Secret-scanning status, alert triage, and evidence retention remain open. PR #80 remediated top-level cleartext error logging; the individual CodeQL alert closure state remains unverified pending alert-level confirmation.
+**Status:** The `Protect main` ruleset was API-read-back verified on 2026-12-16, including the fifth required license-policy check. The maintainer also confirmed selected repository security features enabled in the GitHub UI on 2026-12-16; the connected read-only interface does not expose their feature flags or alert records for independent API verification. Secret-scanning alerts are operator-confirmed enabled from the 2026-12-16 GitHub Security overview screenshot; alert inventory/triage and evidence retention remain open. PR #80 remediated top-level cleartext error logging; the individual CodeQL alert closure state remains unverified pending alert-level confirmation.
 
 This document separates observed GitHub configuration from settings that still require verification. Do not treat a checked-in document or Guardian policy report as proof that GitHub enforces these settings.
 
@@ -54,12 +54,14 @@ The maintainer confirmed in the GitHub UI on 2026-12-16 that these requested set
 - Dependabot alerts.
 - Dependabot security updates, including grouped security updates.
 - Push protection.
+- Secret-scanning alerts (shown as Enabled in the Security overview).
+- Code-scanning alerts (shown as Enabled; CodeQL advanced setup active).
 
-The repository's `.github/dependabot.yml` was independently inspected: Cargo and GitHub Actions updates are scheduled weekly, with a maximum of five open update PRs per ecosystem. The connected read-only GitHub interface does not expose the selected security feature flags or alert records. The UI settings above are therefore operator-confirmed, not independent API read-back; retain dated screenshots or an owner-visible settings export as durable audit evidence.
+The repository's `.github/dependabot.yml` was independently inspected: Cargo and GitHub Actions updates are scheduled weekly, with a maximum of five open update PRs per ecosystem. The connected read-only GitHub interface does not expose the selected security feature flags or alert records. The UI settings above are therefore operator-confirmed, not independent API read-back; retain dated screenshots or an owner-visible settings export as durable audit evidence. The Security overview screenshot explicitly showed Security policy, security advisories, private vulnerability reporting, Dependabot alerts, code-scanning alerts, and secret-scanning alerts as Enabled. The Advanced Security screenshot showed the dependency graph, Dependabot alerts/security updates, push protection, and CodeQL advanced setup enabled; AI scan features were off and were not requested as required controls.
 
 Remaining verification and operations:
 
-- Determine whether secret scanning is enabled and review its alert coverage.
+- Review the secret-scanning alert inventory and coverage; the maintainer-confirmed Security overview showed secret-scanning alerts Enabled on 2026-12-16.
 - Review and triage Dependabot and CodeQL alerts; record severity, owner, disposition, and remediation evidence. PR #80 fixed the top-level cleartext error logging path; do not dismiss the original alert without verifying its resolved state against the merged main commit.
 - Verify GitHub Actions default token permissions are read-only; inspect the workflow-level permission grants separately.
 - Establish vulnerability response targets and an exception register.
@@ -72,7 +74,7 @@ Remaining verification and operations:
 1. **Ruleset UI configuration:** updated by the maintainer before the 2026-12-16 API read-back.
 2. **Ruleset API read-back:** completed on 2026-12-16; exact values and timestamp are recorded above.
 3. **Operational evidence:** PR #71 was flagged as behind when `main` advanced, then rebased and successfully passed its required checks. Review-thread resolution was required and the relevant PR #70 review thread was resolved before merge. A deliberately failing check, bypass attempt, or unresolved-thread negative test was not performed.
-4. **Other repository security settings:** selected toggles are operator-confirmed as listed above, but are not independently API-read-back. Retain a dated screenshot/export, determine secret-scanning status, inspect and triage Dependabot/CodeQL alerts, and verify Actions default token permissions before treating the related operating controls as fully evidenced.
+4. **Other repository security settings:** selected toggles are operator-confirmed as listed above, but are not independently API-read-back. Retain a dated screenshot/export, inspect and triage secret-scanning, Dependabot, and CodeQL alerts, and verify Actions default token permissions before treating the related operating controls as fully evidenced.
 5. Never claim enforcement based only on this document, a local config, or policy provenance fields.
 6. Re-audit after GitHub plan changes, workflow renames, new merge methods, new maintainers, or security-setting changes.
 
