@@ -3,6 +3,7 @@ set -euo pipefail
 
 : "${REPOSITORY_URL:?REPOSITORY_URL must identify the public source repository}"
 UPGRADE_FROM_REF="${UPGRADE_FROM_REF:-14b811894902fd0cfbec3e26d0ae3db95f2c5af4}"
+UPGRADE_TO_REF="${UPGRADE_TO_REF:-refs/heads/main}"
 
 if [[ "$(id -u)" -eq 0 ]]; then
   echo "ERROR: lifecycle test must run as an unprivileged user" >&2
@@ -26,6 +27,7 @@ printf '%s\n' '=== PLATFORM ==='
 printf 'PRETTY_NAME=%s\n' "${PRETTY_NAME:-unknown}"
 printf 'USER=%s\n' "$(id -un)"
 printf 'UPGRADE_FROM_REF=%s\n' "$UPGRADE_FROM_REF"
+printf 'UPGRADE_TO_REF=%s\n' "$UPGRADE_TO_REF"
 
 # Install the documented MSRV toolchain as the unprivileged test user.
 curl --proto '=https' --tlsv1.2 --fail --silent --show-error https://sh.rustup.rs \
@@ -87,8 +89,6 @@ printf '%s\n' '=== CLONE AND SELECT PRE-UPGRADE CHECKPOINT ==='
 git clone --branch main --single-branch "$REPOSITORY_URL" "$SOURCE_DIR"
 cd "$SOURCE_DIR"
 git checkout --force -B main "$UPGRADE_FROM_REF"
-git branch --set-upstream-to=origin/main main
-git merge-base --is-ancestor "$UPGRADE_FROM_REF" origin/main
 test -z "$(git status --porcelain)"
 printf 'PRE_UPGRADE_HEAD=%s\n' "$(git rev-parse HEAD)"
 
@@ -107,11 +107,18 @@ chmod 600 "$CONFIG_DIR/uninstall-sentinel"
 SENTINEL_SHA256="$(sha256sum "$CONFIG_DIR/uninstall-sentinel" | awk '{print $1}')"
 
 printf '%s\n' '=== FAST-FORWARD SOURCE UPDATE ==='
-git pull --ff-only origin main
+git fetch --no-tags origin "$UPGRADE_TO_REF"
+UPGRADE_TARGET_SHA="$(git rev-parse FETCH_HEAD)"
+REMOTE_UPGRADE_TARGET="$(git ls-remote origin "$UPGRADE_TO_REF" | awk '{print $1}')"
+if [[ -z "$REMOTE_UPGRADE_TARGET" || "$UPGRADE_TARGET_SHA" != "$REMOTE_UPGRADE_TARGET" ]]; then
+  echo "ERROR: fetched upgrade target does not match the observed remote ref (target=$UPGRADE_TO_REF fetched=$UPGRADE_TARGET_SHA remote=$REMOTE_UPGRADE_TARGET)" >&2
+  exit 1
+fi
+git merge-base --is-ancestor "$UPGRADE_FROM_REF" "$UPGRADE_TARGET_SHA"
+git merge --ff-only "$UPGRADE_TARGET_SHA"
 UPDATED_HEAD="$(git rev-parse HEAD)"
-REMOTE_MAIN="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
-if [[ -z "$REMOTE_MAIN" || "$UPDATED_HEAD" != "$REMOTE_MAIN" ]]; then
-  echo "ERROR: update did not reach the observed origin/main head (local=$UPDATED_HEAD remote=$REMOTE_MAIN)" >&2
+if [[ "$UPDATED_HEAD" != "$REMOTE_UPGRADE_TARGET" ]]; then
+  echo "ERROR: update did not reach the observed upgrade target (local=$UPDATED_HEAD remote=$REMOTE_UPGRADE_TARGET)" >&2
   exit 1
 fi
 CHANGED_PACKAGE_PATHS="$(git diff --name-only "$UPGRADE_FROM_REF"..HEAD -- src Cargo.toml Cargo.lock)"
