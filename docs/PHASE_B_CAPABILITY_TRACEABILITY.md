@@ -1,0 +1,40 @@
+# Phase B Capability Coordinator: Contract-to-Code Traceability
+
+**Status:** Implementation hardening checkpoint; test-only prototype.
+**Implementation parent:** PR #36, `implementation/phase-b-capability-coordinator`.
+**Scope:** `src/agent_capability.rs`, compiled only under `cfg(test)`.
+**Assurance boundary:** This matrix documents code and adversarial test coverage. It is not a production security assessment, durable audit guarantee, or SOC 2 attestation.
+
+## Traceability matrix
+
+| Contract / transition | Enforcing component | Authorization input | Budget effect | Evidence event | Failure behavior | Adversarial verification |
+|---|---|---|---|---|---|---|
+| Grant issuance | `HostAuthority::issue`, `validate_authorization` | Host-created `AuthorizationRecord`; immutable scope, limits, expiry, event ID/digest | Initializes zeroed counters; no operation budget consumed | `grant_issued` | Invalid record rejected; evidence failure prevents grant; ID exhaustion checked before append/state change | Existing authorization validation and `evidence_failure_prevents_grant_or_permit_issuance`; issuance is host-only and module is test-only |
+| Grant lookup / handle integrity | `HostAuthority::reserve`, `revoke`; grant registry | Opaque non-cloneable `GrantHandle` resolved by ID and generation | None | Rejected operation records stable denial | Unknown ID or generation mismatch denied; no fallback | `forged_unknown_and_stale_generation_handles_are_rejected` |
+| Operation authorization | `reserve` + `reserve_inner`, `validate_request` | Exact task, subject, numeric repo ID/name, base/candidate commits, branch, policy digest, operation, path | No change until every validation and budget check succeeds | `operation_reserved` or `operation_rejected` | Scope/path/operation mismatch denied; raw request data is not copied to evidence | `scope_and_path_mismatches_fail_closed`, `rejected_operations_emit_sanitized_reason_evidence` |
+| Replay protection | `reserve_inner`; per-grant operation/idempotency sets | Operation ID and idempotency key scoped to resolved grant | No change on replay | `operation_rejected` | Duplicate operation or key denied | `duplicate_operation_or_idempotency_key_is_rejected` |
+| Atomic reservation | `ensure_budget`, `add_usage`, `reserve_inner` | Host-issued total/per-operation/input/output/execution limits | All dimensions reserved together; all arithmetic preflighted before mutation | `operation_reserved` | Exhaustion/overflow denies without partial counters | `each_budget_dimension_rejects_without_partial_reservation`, `concurrent_reservations_cannot_oversubscribe_multiple_budget_dimensions`, `concurrent_requests_cannot_oversubscribe_total_budget`, `add_usage_overflow_does_not_partially_mutate_counters` |
+| Rejection decision + evidence ordering | `HostAuthority::reserve` under one ledger mutex | Same inputs as operation authorization | None | `operation_rejected` receives sequence while decision lock remains held | Evidence append failure poisons ledger and denies; sequence exhaustion poisons/fails closed | `rejection_evidence_sequence_matches_decision_order_under_contention`, `rejection_evidence_failure_poison_fails_closed` |
+| Permit settlement: not started | `OperationPermit::settle`, `settle_reservation` | One-shot permit/reservation identity; explicit `ReleasedNotStarted` outcome | Releases all reserved dimensions; does not increase spent counters | `operation_settled` | Duplicate/mismatched settlement denied; evidence failure consumes unknown and poisons | `released_not_started_refunds_all_dimensions`, `accounting_invariants_hold_for_release_completed_and_unknown_settlement` |
+| Permit settlement: completed | `settle_reservation` | One-shot permit; `ConsumedCompleted` | Moves all reserved dimensions to spent | `operation_settled` | Evidence failure conservatively consumes unknown and poisons | `valid_request_reserves_and_consumes_budget`, `accounting_invariants_hold_for_release_completed_and_unknown_settlement` |
+| Permit settlement: ambiguous/dropped | `OperationPermit::drop`, `settle_reservation` | Permit drop or explicit `ConsumedOutcomeUnknown` | Consumes reservation; no refund or automatic retry | `operation_settled` when sink is available | Evidence failure retains conservative consumed/unknown state and poisons | `dropped_permit_consumes_as_unknown_and_does_not_refund`, `accounting_invariants_hold_for_release_completed_and_unknown_settlement` |
+| Revocation | `HostAuthority::revoke` and `reserve` share ledger mutex | Host-held valid handle/generation | Blocks future reservations; does not undo already-reserved permit | `grant_revoked`; later denied requests emit `operation_rejected` | Evidence failure prevents revocation state change; poisoned ledger denies all | `expiry_and_revocation_are_checked_before_reservation`, `revocation_race_has_one_serialized_reservation_boundary` |
+| Expiry | `MonotonicClock`, `reserve_inner` | Host-set monotonic expiry deadline | No change after expiry | `operation_rejected` | Expired request denied before reservation | `expiry_and_revocation_are_checked_before_reservation` |
+| Identifier exhaustion | `issue`, `revoke`, `reserve_inner`, `settle_reservation` | Internal monotonic grant/reservation/evidence counters | No partial budget mutation | No event emitted if sequence cannot be safely allocated | Preflight checked arithmetic; fail closed before state mutation; settlement uncertainty poisons | Checked-add preflight is explicit in each transition; deterministic counter-at-maximum injection remains a follow-up test gap |
+| Mutex poisoning / internal ledger failure | Every authority operation and settlement lock acquisition | Host-owned synchronized ledger | No further budget mutation | No new event can be trusted | Poisoned mutex or explicit poison flag denies all operations; no lock recovery | `lock_poisoning_fails_closed_for_issue_revoke_reserve_and_settlement` |
+| Evidence sink failure | `EvidenceLog::append`, issuance/reservation/rejection/settlement paths | In-memory test sink | Grant/permit not issued on pre-authorization failure; settlement remains consumed/unknown | Event absent when append fails | Fail closed; settlement ambiguity consumes and poisons | `evidence_failure_prevents_grant_or_permit_issuance`, `rejection_evidence_failure_poison_fails_closed`, `settlement_evidence_failure_consumes_unknown_and_poison_fails_closed` |
+
+## Review notes and explicit gaps
+
+- The mutex provides a process-local linearization boundary only. It does not coordinate separate processes or survive restart.
+- The evidence log is in-memory and neither durable nor tamper-resistant.
+- The coordinator still has no real operation adapters, filesystem access, process execution, network, GitHub, credentials, model calls, repository writes, or production integration.
+- A handle's fields are private and non-cloneable, but this is not protection against arbitrary code executing inside the same compromised process.
+- The new rejection-ordering test checks strictly increasing sequence order and serialized rejection records under contention. It does not establish durable audit ordering across crashes or processes.
+- Counter exhaustion is now preflighted before evidence/state mutation. A deterministic test that seeds every counter at its maximum remains outstanding; adding an injection surface solely for that test is not justified until a narrow internal test strategy is selected.
+- Full property-based accounting/model checking, Miri, sanitizer, fuzzing, and crash-recovery tests are not part of this checkpoint.
+- This matrix must be updated whenever a transition, capability, budget dimension, evidence event, or failure mode changes.
+
+## Acceptance interpretation
+
+This checkpoint can be considered locally/CI verified only after the exact branch head passes formatting, check, all tests, and Clippy, and the maintainer confirms the same gates locally. Passing this prototype does not authorize production integration or real side effects.
