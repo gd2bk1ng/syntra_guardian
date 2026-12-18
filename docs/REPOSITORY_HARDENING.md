@@ -14,7 +14,7 @@ The authenticated GitHub API returned the following point-in-time results:
 - Default GitHub Actions workflow token permissions: **read**.
 - `can_approve_pull_request_reviews`: **false**.
 
-These observations do not establish complete alert coverage, historical response performance, or the correctness of every workflow-level permission. UI-only feature flags listed below remain operator-confirmed from 2026-12-16 screenshots, not independent API read-back. Recheck alert inventories on the documented cadence and after security events. Proposed response targets and exception handling are drafts in `docs/SECURITY_RESPONSE_POLICY.md` and `docs/SECURITY_EXCEPTION_PROCESS.md`; they are not approved or operational controls.
+These observations do not establish complete alert coverage, historical response performance, or the correctness of every workflow-level permission. UI-only feature flags listed below remain operator-confirmed from 2026-12-16 screenshots, not independent API read-back. Recheck alert inventories on the documented cadence and after security events. Response targets and exception constraints are approved internal policy in `docs/SECURITY_RESPONSE_POLICY.md` and `docs/SECURITY_EXCEPTION_PROCESS.md`. Their consistent operation is not yet evidenced; ownership, evidence custody, and independent review remain gaps.
 
 
 ## Observed active ruleset — verified

@@ -1,9 +1,9 @@
-# Security Exception Process (Draft)
+# Security Exception Process
 
-**Status:** DRAFT — process proposal only; not an approved risk-acceptance policy.
+**Status:** APPROVED INTERNAL PROCESS — exception constraints approved by the repository maintainer. Operational ownership and evidence of operation remain incomplete.
 **Last updated:** 2026-12-18
 
-This document defines the minimum information and decision process for a temporary security exception. The live exception register and supporting evidence are maintained privately and access-controlled; this public file intentionally contains no active vulnerability details.
+This approved document defines the minimum information and decision process for a temporary security exception. The live exception register and supporting evidence are maintained privately and access-controlled; this public file intentionally contains no active vulnerability details.
 
 ## Required entry fields
 
@@ -31,4 +31,4 @@ Each exception receives a stable ID (`SECEX-YYYY-NNN`) and records:
 
 No exception entries have been recorded in the private register as of 2026-12-18. This is a register initialization statement, not proof that no vulnerabilities, policy deviations, or operational risks exist. The latest GitHub API readback found zero open secret-scanning, Dependabot, and code-scanning alerts at that point in time; those counts do not replace ongoing triage or an independent assessment.
 
-The response targets and exception rules remain **proposed and unapproved** until the maintainer records an explicit approval and assigns accountable ownership. See `docs/SECURITY_RESPONSE_POLICY.md` and `docs/SOC2_READINESS_REGISTER.md`.
+The response targets and exception rules have been approved by the repository maintainer. Approval does not approve any individual exception, establish an accountable security owner or evidence custodian, or demonstrate operating effectiveness. No exception may be accepted without the required case-specific human decision and evidence. High-severity exceptions remain blocked until an independent security reviewer is available. See `docs/SECURITY_RESPONSE_POLICY.md` and `docs/SOC2_READINESS_REGISTER.md`.
