@@ -1,6 +1,6 @@
-# GitHub API reliability and retry policy (proposal)
+# GitHub API reliability and retry policy
 
-**Status: PROPOSED — maintainer approval required.** This document records the current implementation and proposes an explicit fail-closed retry policy. It does not claim live GitHub failure/recovery validation.
+**Status: APPROVED INTERNAL POLICY — 2026-12-18.** The maintainer approved no automatic retry/backoff. This document records the existing implementation and the approved fail-closed operating policy. It does not claim live GitHub failure/recovery validation or a contractual SLA.
 
 ## Verified current behavior
 
@@ -10,9 +10,9 @@ Every non-2xx response is rejected. The surfaced error includes the HTTP status 
 
 Local mock-server tests cover status rejection for 401, 403, 404, 429, and 500; malformed JSON; redirect rejection; response-size limits; pagination; later-page failure; aggregate budgets; and a slow-drip response exceeding the configured total request deadline. These tests do not establish live GitHub behavior under rate limiting or network faults.
 
-## Proposed retry decision
+## Approved retry decision
 
-**Do not retry automatically in the current CLI.** Treat HTTP 403/429, other non-2xx responses, transport errors, timeouts, malformed responses, and incomplete pagination as fail-closed errors. The operator may initiate a new review after checking credentials, permissions, and GitHub rate-limit state.
+**Do not retry automatically in the current CLI.** This is the approved internal operating policy. Treat HTTP 403/429, other non-2xx responses, transport errors, timeouts, malformed responses, and incomplete pagination as fail-closed errors. The operator may initiate a new review after checking credentials, permissions, and GitHub rate-limit state.
 
 Rationale:
 
@@ -21,7 +21,7 @@ Rationale:
 - GitHub 403 responses can represent authorization failures or secondary rate limits; status alone is insufficient to retry safely.
 - The reviewer is read-only, so an explicit operator-initiated rerun is preferable to hidden backoff until live evidence justifies a more complex policy.
 
-No `Retry-After` or `X-RateLimit-Reset` header is currently parsed. No automatic retry/backoff is implemented. A future retry design must be separately reviewed and must specify retryable response classes, bounded attempts, total operation deadline, maximum delay, cancellation behavior, and tests proving that authentication/configuration errors are never retried.
+No `Retry-After` or `X-RateLimit-Reset` header is currently parsed. No automatic retry/backoff is implemented. Any future change to this policy must be separately reviewed and approved, and must specify retryable response classes, bounded attempts, total operation deadline, maximum delay, cancellation behavior, and tests proving that authentication/configuration errors are never retried.
 
 ## Remaining validation gaps
 
