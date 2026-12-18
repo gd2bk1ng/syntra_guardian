@@ -4,6 +4,19 @@
 
 This document separates observed GitHub configuration from settings that still require verification. Do not treat a checked-in document or Guardian policy report as proof that GitHub enforces these settings.
 
+## 2026-12-18 API readback supplement
+
+The authenticated GitHub API returned the following point-in-time results:
+
+- Open secret-scanning alerts: **0**.
+- Open Dependabot alerts: **0**.
+- Open code-scanning alerts: **0**.
+- Default GitHub Actions workflow token permissions: **read**.
+- `can_approve_pull_request_reviews`: **false**.
+
+These observations do not establish complete alert coverage, historical response performance, or the correctness of every workflow-level permission. UI-only feature flags listed below remain operator-confirmed from 2026-12-16 screenshots, not independent API read-back. Recheck alert inventories on the documented cadence and after security events. Proposed response targets and exception handling are drafts in `docs/SECURITY_RESPONSE_POLICY.md` and `docs/SECURITY_EXCEPTION_PROCESS.md`; they are not approved or operational controls.
+
+
 ## Observed active ruleset — verified
 
 Repository: `gd2bk1ng/syntra_guardian`
