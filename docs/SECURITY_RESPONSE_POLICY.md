@@ -1,10 +1,10 @@
-# Security Vulnerability Response Policy (Draft)
+# Security Vulnerability Response Policy
 
-**Status:** DRAFT — proposed internal operating targets; not yet approved.
+**Status:** APPROVED INTERNAL POLICY — response objectives and exception constraints approved by the repository maintainer. Operational ownership and effectiveness evidence remain incomplete.
 **Last updated:** 2026-12-18
 **Scope:** Syntra Guardian source, dependencies, CI/workflows, GitHub App integration, development/release configuration, and any future Guardian-operated service.
 
-This document proposes response objectives for security reports and findings. It is not a contractual service-level agreement, a promise of 24/7 monitoring, a SOC 2 control operating-effectiveness assertion, or a guarantee that every vulnerability will be detected. The policy becomes effective only after maintainer approval and assignment of an accountable owner.
+This document establishes approved internal response objectives for security reports and findings. It is not a contractual service-level agreement, a promise of 24/7 monitoring, a SOC 2 control operating-effectiveness assertion, or a guarantee that every vulnerability will be detected. Approval does not establish that the process is staffed, consistently operated, or independently reviewed. Until a named accountable owner and evidence custodian are assigned, the repository maintainer is the interim decision owner; this single-maintainer limitation is a documented control gap.
 
 ## 1. Intake and handling principles
 
@@ -16,9 +16,9 @@ Accepted intake sources include GitHub private vulnerability reporting, GitHub s
 - Actively exploited vulnerabilities, confirmed credential exposure, and suspected compromise of signing/authentication material require immediate containment. Revoke or rotate affected credentials and disable the affected integration where safe; do not wait for a complete severity assessment.
 - Keep the current deterministic, read-only product baseline intact. A vulnerability fix must not silently add write, execution, network, or model authority.
 
-## 2. Proposed severity and response objectives
+## 2. Approved severity and response objectives
 
-The following are proposed internal targets measured from receipt of a credible report or alert. “Acknowledge” means confirm receipt where a reporter contact exists. “Triage” means establish affected components, severity, exploitability, and immediate containment needs. Remediation targets are calendar days; acknowledgement and triage targets are business days unless a shorter containment target is specified.
+The following approved internal targets are measured from receipt of a credible report or alert. “Acknowledge” means confirm receipt where a reporter contact exists. “Triage” means establish affected components, severity, exploitability, and immediate containment needs. Remediation targets are calendar days; acknowledgement and triage targets are business days unless a shorter containment target is specified.
 
 | Severity | Typical impact (illustrative, not exhaustive) | Acknowledge | Initial triage | Mitigation target | Remediation target |
 |---|---|---:|---:|---:|---:|
@@ -61,9 +61,9 @@ Proposed interim owner: Repository maintainer. A named security owner, evidence 
 
 | Decision | Status | Evidence |
 |---|---|---|
-| Severity definitions and response objectives | PENDING maintainer approval | This draft |
-| Exception rules and expiry limits | PENDING maintainer approval | This draft |
+| Severity definitions and response objectives | APPROVED | Explicit maintainer approval recorded in the project conversation; PR #83 documents the approved policy. |
+| Exception rules and expiry limits | APPROVED | Explicit maintainer approval recorded in the project conversation; PR #83 documents the approved process. |
 | Accountable security owner and evidence custodian | NOT ASSIGNED | Single-maintainer limitation recorded in `docs/SOC2_READINESS_REGISTER.md` |
 | Independent security reviewer | NOT AVAILABLE / GAP | Must be obtained before accepting high-risk exceptions or making production-security claims |
 
-Until approved, describe these values only as proposed targets. Do not claim an operating security-response SLA or SOC 2 compliance.
+The targets and exception constraints are approved internal policy. They are not a contractual SLA and do not prove operating effectiveness or SOC 2 compliance. Operationalization remains pending: assign named ownership and evidence custody, establish intake/triage records and review cadence, and retain evidence that each response target and exception control is actually followed. High-severity exceptions remain prohibited unless independent security review is obtained; no such reviewer is currently assigned.
