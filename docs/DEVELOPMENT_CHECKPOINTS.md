@@ -1,0 +1,107 @@
+# Development Checkpoints
+
+**Purpose:** Maintainer-facing, append-only project handoff record for live Guardian development. Add a new dated checkpoint when a meaningful branch, commit, verification, review, merge, or release-gate state changes. Do not replace historical results with newer ones; retain exact commit identities and label unverified items explicitly.
+
+**Important boundary:** This is a manually maintained repository document. It is not a Guardian runtime checkpoint, durable agent memory, audit log, tamper-resistant evidence store, or SOC 2 control by itself.
+
+## Current resume checkpoint — 2026-12-14
+
+### Mainline and synchronization
+
+- Repository: `gd2bk1ng/syntra_guardian`.
+- Current remote `main`: `fd5add933a629312aec7d0fa0219f859e4fa680e`.
+- Local `main` branch ref on `SYNTRA-RIG-01` was advanced by fast-forward from `52ebdcdae7ad5b8e9ff7146f8439ddbe67b86150` to the exact `origin/main` SHA above. The old local ref was 48 commits behind and had no local-only commits.
+- `main` is protected. Do not push directly to it; continue through isolated, reviewable branches and pull requests.
+- PR #71, `ci: lock Clippy dependency resolution`, is merged. Its merge commit is `ea8cb4ea629f9e3063abfb6e7fab14ec56f264a9`; Guardian CI and CodeQL passed on exact head `a8df5341ca9dab9dc226df10ba3e0ef1f22b2fda`. The current `main` is 26 commits ahead of that merge and contains it.
+- PR #34, Phase A engineering contracts, is merged. Its accepted scope is design-only and permits the narrowly bounded in-process Phase B experiment; it does not grant production authority.
+
+### Phase B parent plan — PR #35
+
+- PR: [#35](https://github.com/gd2bk1ng/syntra_guardian/pull/35), `docs: plan host-side capability coordinator prototype`.
+- State: **OPEN / READY FOR REVIEW**; not merged.
+- Branch: `architecture/phase-b-capability-coordinator-plan`.
+- Latest pushed head at this checkpoint: `e4aa9c6e36d33e6b6e01b74fda22748a4a4e00b0`.
+- Base: `main` at `fd5add933a629312aec7d0fa0219f859e4fa680e`.
+- The Codex P2 review finding about settlement-evidence failure was addressed and its review thread resolved. The plan now requires a required settlement-event append failure to transition the affected reservation to `ConsumedOutcomeUnknown`, consume the reserved budget without refund, poison the coordinator, and deny all subsequent issue/revoke/reserve/settle operations even if accounting otherwise appears consistent. The in-memory prototype has no recovery path; production reconciliation requires a separate design and approval.
+- Hosted Guardian CI, CodeQL Rust/Actions, and Rust 1.88 MSRV checks on `e4aa9c6e36d33e6b6e01b74fda22748a4a4e00b0` were **IN PROGRESS** when this checkpoint was written. Do not merge until the required checks are completed successfully and the exact head is reverified.
+
+### Phase B test-only coordinator — PR #36
+
+- PR: [#36](https://github.com/gd2bk1ng/syntra_guardian/pull/36), `feat(agent): prototype isolated capability coordinator`.
+- State: **OPEN / DRAFT / STACKED ON PR #35**; not merged.
+- Remote head branch: `implementation/phase-b-capability-coordinator`.
+- Latest pushed head: `b8390477031bf8608ebd92d513d98ab138c8fa60`.
+- The PR remains deliberately test-only (`#[cfg(test)]`) and disconnected from production CLI and all real adapters. It does not access the repository filesystem, execute processes/build scripts, make network/GitHub/model calls, load credentials, persist grants, or perform repository writes, commits, pushes, reviews, merges, releases, or deployments.
+- Portable path validation is deliberately restrictive: at most 256 allowed paths and 128 KiB total path bytes; each path is at most 512 bytes, with at most 32 components and 128 bytes per component. The namespace is ASCII-only, `/`-separated, exact-spelling allowlisted, and rejects dot/parent/empty components, traversal and separator ambiguity, case-fold collisions in any prefix, Windows-invalid characters/device names, `.git`, trailing dot/space, and overlong paths. No filesystem path is opened.
+- A regression test now verifies that after settlement-evidence append failure, the reservation is conservatively consumed as outcome unknown and the poisoned coordinator rejects subsequent reserve, revoke, and issue operations.
+- Exact-head local verification on `b8390477031bf8608ebd92d513d98ab138c8fa60`: `cargo fmt --all -- --check` **PASS**; `cargo check --all-targets --locked` **PASS**; `cargo test --all-targets --locked` **PASS** (129 tests, zero failures: 72 library, 34 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
+- Hosted checks for this exact PR #36 head had not yet appeared in the check-runs API when this checkpoint was written: **UNVERIFIED / PENDING**.
+- The parent plan branch has since advanced beyond PR #36's recorded base SHA. Once PR #35 merges, rebase PR #36 onto the resulting `main`, change its base to `main`, rerun all local gates on the exact rebased head, push with a lease, and wait for exact-head hosted checks. Keep PR #36 draft until the parent is merged and all acceptance/review gates are complete.
+
+### Local rig preservation
+
+- The primary working directory `SYNTRA-RIG-01/syntra_guardian` remains on `docs/g3-4-installation-packaging` at `188cb7107de1345e62d4669d26aaa6775ba0ad69`; it was not switched or reset.
+- These six untracked G3 evidence roots remain present and untouched: `.g3-resource-repeat-current`, `g3-incomplete-input-20261206-060317/`, `g3-live-reviews-20261206-054250/`, `g3-patch-budget-20261206-063220/`, `g3-repeat-20261206-055544/`, and `g3-resource-repeat-20261206-074514/`.
+- Other existing review and documentation worktrees were inspected and left intact. The `docs/g3-4-control-reconciliation` and `docs/pr73-branch-inventory-correction` worktrees were clean at their recorded heads; no worktree, local evidence directory, or remote branch was deleted.
+
+### Release and compliance limitations
+
+- G3.4 remains **IN PROGRESS**. The roadmap's outstanding items still include a current-main SHA-256 trusted-mode smoke test, Debian 13 Trixie install/update/removal validation, repository-level security-setting verification, approval and operation of SOC 2 readiness controls, an explicit third-party license policy/enforcement, and evidence-based historical branch disposition. A pre-release SBOM, license inventory, checksums, artifact/tag signing, and build provenance/attestation are also required before the first tagged release.
+- `docs/SOC2_READINESS_REGISTER.md` is readiness planning only. It is not an approved operating-control framework, SOC 2 report, certification, or evidence of operating effectiveness.
+- G4 remains the planned local read-only dashboard and must wait for G3.4 release gates. The dashboard must not become a second review engine or authority surface.
+
+## Next verified actions
+
+1. Re-check PR #35's exact-head Guardian CI, CodeQL Rust/Actions, and Rust 1.88 MSRV results. Merge only when all required checks are successful and the review finding remains resolved.
+2. Rebase PR #36 onto the resulting protected `main`; update the PR base to `main`; confirm the diff contains only the intended test-only coordinator and checkpoint documentation.
+3. Repeat formatting, locked check, locked tests, strict locked Clippy, and diff checks on the exact rebased PR #36 head. Push with an expected-head lease and verify the remote SHA matches local.
+4. Review the coordinator file-by-file against the Phase A/Phase B contracts, record any finding before expanding scope, and keep the PR draft until all parent/implementation gates pass.
+5. Continue G3.4 operational/release gates as separately evidenced work. Do not treat the Phase B test prototype as shipped Guardian functionality.
+
+
+## Incremental checkpoint — 2026-12-14: Phase B parent merged; child rebased
+
+### Phase B plan PR #35
+
+- PR #35 was merged by rebase after every required exact-head check succeeded on plan head `e4aa9c6e36d33e6b6e01b74fda22748a4a4e00b0`: Guardian Format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions all **PASS**.
+- The settlement-evidence P2 review finding is resolved. The merged contract requires `ConsumedOutcomeUnknown`, no budget refund, coordinator poisoning, and denial of every later issue/revoke/reserve/settle operation after a settlement-evidence append failure, even if accounting appears consistent.
+- Merge commit and new protected `main`: `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`.
+- Post-merge checks on this commit: Guardian CI **PASS** (Format/check/test/Clippy and Rust 1.88 MSRV); CodeQL Actions **PASS**; CodeQL Rust was still **IN PROGRESS** at this checkpoint. Do not report post-merge CodeQL as complete until its exact check-run conclusion is successful.
+
+### Phase B implementation PR #36
+
+- PR #36 remains **OPEN / DRAFT**. It is deliberately a `#[cfg(test)]` in-process prototype with no production CLI, filesystem, process, network, credential, model, persistence, or real side-effect adapter integration.
+- Its local worktree branch `review/pr36-portable-paths` has been rebased to the merged parent baseline. Exact merge base is current `main` `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`.
+- Latest exact source/test commit: `3fedb9fade6ea51bfed037d69cca5779f4540074` (`feat(agent): bound coordinator metadata fields`). The path-hardening and settlement-evidence regression commits are included in its history.
+- The PR diff against current `main` is limited to four paths: `src/agent_capability.rs`, `src/lib.rs`, `docs/DEVELOPMENT_CHECKPOINTS.md`, and `docs/ROADMAP.md`. The PR #35 design document and Phase A/ADR files are already on `main` and are not duplicated in the child diff.
+- Portable path grammar: maximum 256 allowed paths, 128 KiB aggregate path bytes, 512 bytes per path, 32 components, 128 bytes per component; ASCII-only slash-separated paths, exact allowlist spelling, no empty/dot/parent components, case-fold prefix collisions, Windows-invalid characters/device names, `.git`, trailing dot/space, or overlong paths.
+- Added metadata bounds: event/task/subject identifiers at 128 bytes; canonical `owner/repository` names at 256 bytes total; `refs/heads/` refs at 512 bytes; policy digests at 128 bytes. Authorization metadata is validated before grant insertion, and matching request metadata is validated before reservation. Adversarial tests confirm oversized values create neither grants nor reservations.
+- Settlement-evidence append failure is tested to consume the affected reservation as outcome unknown, poison the ledger, and deny future reserve, revoke, and issue attempts.
+- Exact local verification on rebased source/test head `3fedb9fade6ea51bfed037d69cca5779f4540074`: `cargo fmt --all -- --check` **PASS**; `cargo check --all-targets --locked` **PASS**; `cargo test --all-targets --locked` **PASS** (202 tests: 95 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review engine, 6 trust boundary; zero failures); `cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check origin/main...HEAD` and worktree `git diff --check` **PASS**.
+- At the time of this note, GitHub PR #36 still points to its prior remote head `8a515255d09ca33ef8eec09140a898c7f9f8715f` and old stacked base. The rebased local branch must be pushed with a force-with-lease against that exact old remote head; then update PR #36's base to `main` and verify the remote head and exact-head hosted checks. Keep it draft until all gates/review are complete.
+
+### Preserved downstream Phase B stack
+
+- PRs #37–#45 remain open drafts and were not modified in this checkpoint. They are stacked sequentially: #37 on #36, #38 on #37, #39 on #38, #40 on #39, #41 on #40, #42 on #41, #43 on #42, #44 on #43, and #45 on #44.
+- Their recorded heads and base SHAs are preserved on GitHub and in local review worktrees. Do not merge or mass-rebase them out of order. After #36 is accepted/merged, rebase each successor in dependency order, verify its unique patch and security boundaries, run exact-head local/hosted checks, and update the PR base to its new parent only after successful rebase.
+
+### Immediate next actions
+
+1. Push the rebased PR #36 branch using a lease against prior remote head `8a515255d09ca33ef8eec09140a898c7f9f8715f`; verify GitHub reports the exact local head.
+2. Update PR #36's base from the obsolete parent branch to `main`; verify only the four intended files appear in the PR diff.
+3. Poll post-merge CodeQL Rust for commit `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2` and exact-head CI/CodeQL/MSRV for PR #36. Any cancelled/neutral/queued/in-progress result remains unverified, not a pass.
+4. Keep PR #36 draft and continue file-by-file review before marking it ready or merging.
+5. Continue G3.4 release gates independently; the pending operational/assurance items recorded in the prior checkpoint remain open. G4 dashboard work remains gated on G3.4 release readiness.
+
+
+## Verification update — exact PR #36 remote head 812ab0e — 2026-12-14
+
+- Exact tested commit: `812ab0e287b9a54063bb5abd408d4b2fc6969361`.
+- Exact merge base: `main` at `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`.
+- PR #36 remains **OPEN / DRAFT** with base `main`; GitHub reported the PR as mergeable/clean and no unresolved review threads at this checkpoint.
+- Local exact-head verification on this pushed commit: `cargo fmt --all -- --check` **PASS**; `cargo check --all-targets --locked` **PASS**; `cargo test --all-targets --locked` **PASS** (211 tests, zero failures: 104 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check origin/main...HEAD` **PASS**; Markdown relative-link validation **PASS** (20 files).
+- Exact-head hosted checks on `812ab0e287b9a54063bb5abd408d4b2fc6969361`: Guardian `Format, check, test, clippy` **PASS**; Rust 1.88 MSRV **PASS**; CodeQL Rust **PASS**; CodeQL Actions **PASS**; CodeQL aggregate **SUCCESS**; `.github/dependabot.yml` workflow check **SUCCESS**.
+- Main post-merge checks on `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2` are all **PASS**: Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions.
+- The latest source includes the metadata limits introduced in commit `3fedb9fade6ea51bfed037d69cca5779f4540074`: identifiers/event references 128 bytes, repository names 256 bytes total with exact `owner/repository` form, branch refs 512 bytes, and policy digests 128 bytes. Tests reject oversized authorization metadata before grant insertion and oversized request metadata before reservation.
+- The previously recorded 202-test result refers to an earlier exact-head run. The 211-test count above supersedes it for remote head `812ab0e`; historical checkpoints remain unchanged.
+- Keep PR #36 draft pending the file-by-file review and downstream hardening slices. Its current test-only boundary and all durability/security limitations remain unchanged.
