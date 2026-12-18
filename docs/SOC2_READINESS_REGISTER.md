@@ -4,7 +4,7 @@
 
 **System:** Syntra Guardian project and any future service or distribution operation that management elects to include in a SOC examination. The in-scope entity, system boundary, service commitments, locations, personnel, data, and subservice organizations have not yet been formally approved.
 
-**Last reconciled:** 2026-12-16 (PR #80 post-merge verification and PR #79 documentation review). Evidence references must be refreshed when the relevant configuration or implementation changes.
+**Last reconciled:** 2026-12-18 (PR #82 roadmap reconciliation; GitHub security alert and Actions permission API readbacks). Evidence references must be refreshed when the relevant configuration or implementation changes.
 
 ## 1. Purpose and scope decision
 
@@ -60,6 +60,22 @@ Owner is shown as a **role**, not an assigned individual. Until management forma
 | TPRM-02 | Maintain a complete dependency and license inventory; evaluate license expressions; approve a policy; automate policy enforcement and exceptions. | Engineering / legal owner | Every dependency change; quarterly review | PARTIAL | Maintainer-approved permissive-first policy is documented in `docs/THIRD_PARTY_LICENSE_POLICY.md`: six global SPDX identifiers, one exact `webpki-roots 1.0.12` CDLA exception, and MIT selection for `r-efi 6.0.0`. `deny.toml`, cargo-about generation, and non-standard attribution collection are merged to `main` in PR #78 (merge commit `979b8f164b834d9eb75a7407c788fc460b0efb4c`). All seven exact-head PR checks and all six returned post-merge check runs completed SUCCESS. The exact `Deny unapproved licenses and preserve attributions` context is now included in the required `Protect main` checks, verified by API read-back on 2026-12-16. Human source/notice review remains required; this is not legal advice. |
 | REL-01 | Control production releases: authorized release approval, reproducible build inputs, SBOM, dependency/license inventory, artifact checksums, signing, provenance/attestation, distribution channel, and rollback/withdrawal. | Release owner | Every release | GAP | No tag/release has been authorized or created. SBOM, checksums, signing, provenance, release approval, and rollback procedures remain release gates. |
 | COMP-01 | Maintain competence and security-awareness evidence for personnel with privileged development, release, or operational access. | Management / people owner | On onboarding; periodic refresh; role change | GAP | No formal role-based training or competence record is maintained. |
+
+## 3.1 Current security evidence refresh — 2026-12-18
+
+The following narrow API readbacks supplement, but do not replace, the control register above:
+
+- Open secret-scanning alerts: **0**.
+- Open Dependabot alerts: **0**.
+- Open code-scanning alerts: **0**.
+- GitHub Actions default workflow token permission: **read**.
+- `can_approve_pull_request_reviews`: **false**.
+
+These are point-in-time observations from the connected GitHub API on 2026-12-18. They do not establish alert-detection coverage, timely historical triage, secure operation of every workflow, or control effectiveness over an examination period. UI-only security settings remain operator-confirmed from maintainer-provided screenshots dated 2026-12-16; durable owner-visible evidence and periodic review remain required.
+
+A proposed vulnerability response policy and exception process were drafted on 2026-12-18 in `docs/SECURITY_RESPONSE_POLICY.md` and `docs/SECURITY_EXCEPTION_PROCESS.md`. Both remain **DRAFT / UNAPPROVED**. A private owner-only exception register was initialized with no entries; an empty register is not evidence that no risks or deviations exist. The proposed severity targets are not an approved SLA and must not be described as an operating control until management approves ownership and the process is used consistently.
+
+The current single-maintainer limitation remains. No independent security reviewer or separate control owner is evidenced. The register remains **SOC 2 readiness work in progress**, not an audit, report, or certification.
 
 ## 4. Evidence handling standard (proposed)
 
