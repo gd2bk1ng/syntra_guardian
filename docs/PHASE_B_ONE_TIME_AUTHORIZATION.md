@@ -1,6 +1,6 @@
 # Phase B: One-Time Maintainer Authorization Consumption
 
-**Status:** Implemented as a test-only, in-memory prototype; awaiting exact-head verification.
+**Status:** Implemented as a test-only, in-memory prototype; exact local verification passed on the current rebased head, with fresh hosted verification pending.
 **Parent:** PR #38, `implementation/phase-b-counter-exhaustion-tests`.
 **Implementation:** PR #39 candidate, `implementation/phase-b-one-time-authorization`.
 **Scope:** `src/agent_capability.rs` under `cfg(test)`; no production capability integration.
