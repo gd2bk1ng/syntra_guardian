@@ -480,3 +480,89 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - PR #41 remains local only at this checkpoint. Before pushing, verify remote PR #41 still points to exact old head `0742f35df1709ad08a3be0874cf5bcc3ed40986f`; then use `--force-with-lease` against that SHA and read back remote head and PR base.
 - PR #41 must remain **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license checks must pass on the final pushed head. Do not merge or mark ready.
 - The canonical data-model tests do not authorize Slice B, WebAuthn, credential enrollment/recovery, SQLite, IPC, SyntraKey, production authorization, or real side effects. Continue PRs #42–#45 sequentially only after each exact parent has been pushed and all hosted gates have passed.
+
+
+## Incremental checkpoint — 2026-12-14: PR #42 Slice B authenticator design rebase
+
+### Parent stack status at this checkpoint
+
+- PR #39 exact head `a69b91a422d8335106fcc10c8d09bd0a020f58d1`: all required hosted checks **PASS** (Guardian CI, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, Dependabot).
+- PR #40 exact head `727f6548409c03797dd762c27564d4978b642377`: all required hosted checks **PASS** (Guardian CI, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, Dependabot).
+- PR #41 exact head `773eb333cfa29ffbee00ba79621fc078dac02a93`: Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions were **IN PROGRESS** at the latest poll; Dependabot **PASS**. The exact local source/test head `5f4b9a648c68f770cf81dcab970b097abd6476ff` passed 223 tests and all locked Rust gates as recorded above. Re-poll hosted checks before marking #41 ready.
+
+### PR #42 design-only checkpoint
+
+- PR #42 `docs(agent): design Phase B Slice B approval ingress` was rebased from its recorded old parent PR #41 SHA `15ef2c52b62089918852436f47e9018f1093a9c1` onto updated PR #41 head `773eb333cfa29ffbee00ba79621fc078dac02a93`. Both PR-specific commits replayed cleanly.
+- New PR #42 rebase head before header correction: `e6f6e6e6673082bbdef9de6b1130635c12cad058`; merge base exactly equals updated PR #41 head `773eb33...`.
+- The unique design patch remains one file: `docs/PHASE_B_SLICE_B_AUTHENTICATOR_APPROVAL_DESIGN.md` (311 lines). It specifies the host-controlled maintainer credential model, WebAuthn registration/assertion policy, origin/RP/session/challenge binding, explicit trusted UI approval, bidi/invisible-text handling, bootstrap/credential replacement/recovery, revocation ordering, process-local challenge consumption, failure/rate-limit behavior, acceptance tests, and downstream durable-storage boundary.
+- The document explicitly excludes production grant issuance, SQLite, durable challenge/event consumption, production adapters, repository side effects, GitHub permission/ruleset changes, multi-host coordination, second reviewer, agent-mediated enrollment/approval/recovery, and SOC 2 certification claims. No source, tests, dependencies, credentials, workflows, permissions, or runtime behavior changed.
+- Review found stale parent/base SHA metadata in the design header after rebase. The metadata-only correction now identifies PR #41 head `773eb333cfa29ffbee00ba79621fc078dac02a93` and PR #40 base design head `727f6548409c03797dd762c27564d4978b642377`.
+- Design validation **PASS**: all 16 expected sections exist, required WebAuthn/hosted-approval/challenge/process-local/explicit-exclusion markers are present, no trailing whitespace, and `git diff --check` passes.
+- The branch remains local at this checkpoint; remote PR #42 still points to original head `078fb3829d4815f1b82a9551ca5d1b75ef55ead9`. Push must use a lease against this exact old head, then verify the remote SHA and PR base SHA.
+
+### Next actions
+
+1. Append this checkpoint, commit, push PR #42 with a force-with-lease against old head `078fb382...`, verify remote head and PR base, and update the PR description.
+2. Poll exact-head hosted checks for PRs #41 and #42. Queued, running, cancelled, neutral, skipped, or absent is not a pass.
+3. Rebase PR #43 from its recorded old PR #42 parent `078fb3829d4815f1b82a9551ca5d1b75ef55ead9` onto the new PR #42 head. Then continue #44 and #45 sequentially using recorded base SHAs.
+4. Keep every downstream branch draft; Slice B implementation is not authorized by this design proposal. Resolve every B0 decision and create/approve its separate implementation plan before any code/dependency/credential/UI/service/IPC changes.
+
+
+## Incremental checkpoint — 2026-12-14: PR #42 authenticator design rebased onto current PR #41
+
+### Parent and rebase reconciliation
+
+- PR #42 was rebased from its immediately previous parent PR #41 head `773eb333cfa29ffbee00ba79621fc078dac02a93` onto updated PR #41 head `46dfaa99a3e40ab89640f643ba04a27f0d1443de`.
+- All four PR-specific documentation commits replayed. The only conflict was the append-only `docs/DEVELOPMENT_CHECKPOINTS.md` tail; it was resolved by retaining both the PR #41 canonical-document checkpoint and the prior PR #42 design checkpoint. No historical checkpoint was deleted or rewritten.
+- Updated the design's Parent metadata to PR #41 exact head `46dfaa...` and Base design metadata to PR #40 exact head `bddf815...`.
+- Local PR #42 head after metadata correction: `2d04be2efae6c8b3f324233f0f96ee53cad36d27`; exact merge base equals PR #41 `46dfaa...`.
+
+### Design scope and validation
+
+- Unique PR #42 patch remains documentation-only: `docs/PHASE_B_SLICE_B_AUTHENTICATOR_APPROVAL_DESIGN.md` (311 lines, 16 level-two sections) and this append-only checkpoint log.
+- The design retains the host-controlled maintainer credential model, WebAuthn registration/assertion policy, origin/RP/session/challenge binding, explicit trusted UI approval, bidi/invisible-text handling, bootstrap/credential replacement/recovery, revocation ordering, process-local challenge consumption, failure/rate-limit behavior, acceptance tests, and downstream durable-storage boundary.
+- It explicitly excludes production grant issuance, SQLite, durable challenge/event consumption, production adapters, repository side effects, GitHub permission/ruleset changes, multi-host coordination, second reviewer, agent-mediated enrollment/approval/recovery, and SOC 2 certification claims.
+- No source, tests, dependencies, credentials, workflows, permissions, runtime behavior, or production integration changed.
+- Structure validation: **PASS** (311 lines; 16 level-two sections); no trailing whitespace, no conflict markers, and `git diff --check` **PASS**.
+
+### Remote handoff and sequencing
+
+- PR #42 remote branch remains at previous head `155f01253fbbd7bfc2e25995a0ab5c5a6e7263d0` until a force-with-lease push is performed and read back. Its base must resolve to PR #41 new head `46dfaa...` before push.
+- PR #40 exact-head hosted Guardian CI, Rust 1.88 MSRV, and CodeQL Rust/Actions checks must pass before PR #41 can be pushed; PR #41's fresh hosted checks must pass before PR #42 is pushed. No stale or parent-branch check substitutes for the exact child head.
+- Keep PR #42 **DRAFT**. After its parent is fixed and verified, push with a lease against old head `155f012...`, verify remote/base, update PR metadata, and poll exact-head checks. Continue #43–#45 sequentially.
+- This remains a design proposal only; no authenticator or production approval implementation is authorized.
+
+
+## Incremental checkpoint — 2026-12-19: PR #42 Slice B design rebase onto verified PR #41
+
+### Parent and rebase provenance
+
+- PR #41 is fully verified and remains **OPEN / DRAFT** at head `cd4a7a96ff6dc176f3225a7143961306941fbb1f`, based on PR #40 `9fa16dcc6bf3835c99eda695664d7b571477b515`. Exact-head Guardian CI format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, and third-party license policy all **PASS**.
+- PR #42 original remote head was `b05cda0c6acc195e9093594dea359bbfa8a3add5`, with old base PR #41 head `0742f35df1709ad08a3be0874cf5bcc3ed40986f`. The remote ref was read before rebase; original branch/worktrees remain preserved.
+- Replayed all six PR-specific commits from exact old base `0742f35...` onto verified PR #41 head `cd4a7a9...`. The design document commits replayed cleanly. One conflict occurred only in append-only `docs/DEVELOPMENT_CHECKPOINTS.md`; both current PR #41 and historical PR #42 checkpoint entries were retained.
+- New rebased PR #42 head before final documentation synchronization: `40980accfd32562b343e49be49defc7b3b5d56db`; merge base exactly equals PR #41 `cd4a7a96ff6dc176f3225a7143961306941fbb1f`; six PR-specific commits are present.
+- Unique PR #42 patch is documentation-only: `docs/PHASE_B_SLICE_B_AUTHENTICATOR_APPROVAL_DESIGN.md` (311 lines) and append-only `docs/DEVELOPMENT_CHECKPOINTS.md`.
+
+### Design review and retained boundaries
+
+- The design keeps the single-accountable-maintainer model, host-installed trusted approval UI, WebAuthn registration/assertion with required user verification, exact challenge/origin/RP/document-digest binding, explicit human confirmation, host-generated challenge/session/request/event IDs, credential lifecycle, local-console bootstrap and recovery, revocation serialization, bounded failure/rate-limit handling, and an isolated fake-store contract.
+- It distinguishes WebAuthn credential proof, host-side canonical-document binding, and human approval; WebAuthn does not cryptographically sign the entire authorization document or prove what a person saw. A digest alone is not display-integrity proof.
+- The design explicitly states that Slice B challenge consumption is process-local only. SQLite/durable challenge and authorization-event consumption, crash/restart replay resistance, atomic grant/evidence issuance, production adapters, and real side effects remain later Slice C/D or separate gates.
+- The design's Unicode display requirements now explicitly include adversarial presentation vectors U+202E, U+2066–U+2069, and U+200B; tests must verify that untrusted strings cannot visually reorder host-verified labels and that the canonical document bytes/digest remain unchanged. This carries forward the still-open PR #41 presentation-integrity review finding without claiming that a renderer exists.
+- The header metadata now points to verified PR #41 head `cd4a7a9...` and PR #40 base design head `9fa16dc...`.
+- No Rust source, tests, dependencies, credentials, authenticator, SQLite, IPC, workflow, GitHub permission/ruleset, package, runtime behavior, or production integration changed. This PR remains design-only and does not authorize Slice B implementation.
+- The older December 14 PR #42 checkpoint above remains as historical evidence; this December 19 checkpoint supersedes its parent/base/head/check-status details.
+
+### Document validation
+
+- Structure review — **PASS** (311-line design document; 16 level-two sections).
+- Relative Markdown links — **PASS** (no relative links in the design document).
+- `cargo fmt --all -- --check` — **PASS** (no Rust files changed).
+- `git diff --check` — **PASS**.
+- Rust gates are inherited from verified parent PR #41 head `cd4a7a9...`; PR #42 contains no source/test changes.
+
+### Remote handoff
+
+- PR #42 remains local only at this checkpoint. Before pushing, verify its remote branch still points to exact old head `b05cda0c6acc195e9093594dea359bbfa8a3add5`; update with `--force-with-lease` against that exact SHA and read back remote head and PR base.
+- Keep PR #42 **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license-policy checks must pass before advancing to PR #43.
+- PR #43 has been prepared in a separate worktree from its exact old head `4e653522...`, based on old PR #42 head `b05cda0...`; do not rebase it until this PR #42 head is pushed and all required checks pass.
