@@ -1,8 +1,8 @@
 # G3 Real Pull Request Evaluation Protocol
 
-**Status:** PROPOSED — candidate frame frozen; human labels and Guardian runs not yet performed.  
-**Engine checkpoint:** `fd61c46adb5f23a98e7466b77e563ead2d5f1867`.  
-**Purpose:** characterize the current deterministic review rules against a small, privacy-conscious set of real public pull requests.  
+**Status:** PROPOSED — candidate frame frozen; human labels and Guardian runs not yet performed.
+**Engine checkpoint:** `fd61c46adb5f23a98e7466b77e563ead2d5f1867`.
+**Purpose:** characterize the current deterministic review rules against a small, privacy-conscious set of real public pull requests.
 **Not a security audit:** this protocol cannot establish production precision/recall, vulnerability-detection effectiveness, or SOC 2 control effectiveness.
 
 ## 1. Evaluation boundary
