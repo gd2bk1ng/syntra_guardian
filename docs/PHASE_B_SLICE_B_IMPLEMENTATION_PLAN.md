@@ -1,9 +1,9 @@
 # Phase B Slice B: Authenticator and Approval Ingress Implementation Plan
 
 **Status:** Proposed implementation plan; documentation-only; approval required before implementation
-**Parent design:** PR #42, amended by PR #43 at `d120686592c24997896a0747ae73d58e9e7464a2`
+**Parent design:** PR #42, amended by PR #43 at `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`
 **Plan branch base:** `architecture/phase-b-slice-b-design-review-amendments`
-**Exact base commit:** `d120686592c24997896a0747ae73d58e9e7464a2`
+**Exact base commit:** `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`
 **Scope:** Host-controlled WebAuthn enrollment and approval ingress, trusted local presentation, and process-local challenge lifecycle
 **Explicit boundary:** No production grant issuance, durable storage, repository operations, or autonomous engineering authority
 
@@ -112,9 +112,9 @@ For each exact build, test `window.isSecureContext`, `PublicKeyCredential` avail
 
 ### 5.1 Candidate assessment
 
-The initial high-level relying-party candidate remains `webauthn-rs`, but the version note must track the current repository MSRV. On 2026-12-14, docs.rs listed `webauthn-rs` 0.6.3 (published 2026-12-10) as the latest stable release. Its normalized manifest declares `rust-version = "1.89"` and `MPL-2.0`; its documentation describes `webauthn-rs` as the high-level safe API and `webauthn-rs-core` as the low-level unsafe protocol API. The project documentation states that 0.6.0 and later use RustCrypto for core cryptographic operations. Guardian's current required MSRV is Rust 1.88, so 0.6.3 is **not compatible with the current MSRV** and must not be added while that constraint remains unchanged.
+The initial high-level relying-party candidate remains `webauthn-rs`, but version compatibility must be checked against Guardian's required MSRV and the exact published crate artifact. On 2026-12-19, the crates.io sparse index listed `webauthn-rs` 0.6.3 as the latest stable published version (published 2026-12-10). I downloaded and inspected the exact 0.6.3 `.crate` archive's normalized `Cargo.toml`: it declares `rust-version = "1.89"` and `MPL-2.0`. The exact 0.5.5 `.crate` archive declares `rust-version = "1.88"` and `MPL-2.0`. This confirms that 0.6.3 is **not compatible with Guardian's current Rust 1.88 MSRV** and must not be added while that constraint remains unchanged. The project documentation states that the 0.6.x line uses RustCrypto for core cryptographic operations; the high-level `webauthn-rs` API and low-level `webauthn-rs-core` remain distinct interfaces.
 
-The older 0.5.5 release declares `rust-version = "1.88"` and `MPL-2.0`, so it is a compatibility candidate for B0 evaluation only; it is not automatically approved or selected. B0 must compare its complete dependency tree, cryptographic backend, API behavior, security advisories, license obligations, and exact-byte/parser compatibility against the 0.6.3 line. If those results do not support 0.5.5, the alternative is a separate, explicit maintainer decision to raise Guardian's MSRV to at least 1.89 and update its CI/toolchain policy before adopting 0.6.3. Do not silently raise the MSRV or add either release. These registry/documentation observations are a current preflight snapshot, not a completed dependency approval or proof that either release meets every Guardian-specific requirement.
+Version 0.5.5 is therefore a compatibility candidate for B0 evaluation only; it is not automatically approved or selected. B0 must compare its complete dependency tree, cryptographic backend, API behavior, security advisories, license obligations, and exact-byte/parser compatibility against the 0.6.3 line. If those results do not support 0.5.5, the alternative is a separate, explicit maintainer decision to raise Guardian's MSRV to at least 1.89 and update CI/toolchain policy before adopting 0.6.3. Do not silently raise the MSRV or add either release. These registry and artifact observations are a 2026-12-19 preflight snapshot, not a completed dependency approval or proof that either release meets every Guardian-specific requirement.
 
 A newer, less-established pure-Rust crate also appeared in discovery. It is not preferred over the established high-level candidate without a comparative security and compatibility review. Do not implement WebAuthn cryptography manually and do not depend directly on the low-level `webauthn-rs-core` API.
 
@@ -443,8 +443,8 @@ The following remain intentionally unresolved until B0 evidence is collected: ex
 - [W3C Secure Contexts](https://www.w3.org/TR/secure-contexts/) — potentially trustworthy loopback origins and secure-context requirements.
 - [MDN Secure Contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts) — localhost/loopback behavior and `isSecureContext` feature detection.
 - [Chromium: Origins that support WebAuthn](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/webauth/origins.md) — Chromium's documented localhost WebAuthn origin handling.
-- [webauthn-rs 0.6.3 documentation](https://docs.rs/webauthn-rs/0.6.3/webauthn_rs/) and [normalized crate manifest](https://docs.rs/crate/webauthn-rs/0.6.3/source/Cargo.toml) — current latest published candidate observed on 2026-12-14; declares Rust 1.89 and MPL-2.0, so it does not satisfy Guardian's current Rust 1.88 MSRV.
-- [webauthn-rs 0.5.5 manifest](https://docs.rs/crate/webauthn-rs/0.5.5/source/Cargo.toml) — earlier Rust-1.88-compatible candidate for B0 comparison only; not selected or approved.
+- [webauthn-rs 0.6.3 documentation](https://docs.rs/webauthn-rs/0.6.3/webauthn_rs/), [normalized crate manifest](https://docs.rs/crate/webauthn-rs/0.6.3/source/Cargo.toml), and [crates.io version page](https://crates.io/crates/webauthn-rs/0.6.3) — latest published stable candidate verified on 2026-12-19; exact published archive declares Rust 1.89 and MPL-2.0, so it does not satisfy Guardian's current Rust 1.88 MSRV.
+- [webauthn-rs 0.5.5 manifest](https://docs.rs/crate/webauthn-rs/0.5.5/source/Cargo.toml) and [crates.io version page](https://crates.io/crates/webauthn-rs/0.5.5) — exact published archive declares Rust 1.88 and MPL-2.0; B0 evaluation candidate only, not selected or approved.
 - [Debian 13 Trixie release notes](https://www.debian.org/releases/trixie/release-notes) — Debian browser support context; exact installed package versions still require local verification.
 
 ## 17. Design acceptance criteria
