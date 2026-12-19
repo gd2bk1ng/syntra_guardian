@@ -42,6 +42,8 @@ git diff --check
 
 ## Labeling and metric interpretation
 
+The report-blind real-world evaluation procedure is specified in [G3_REAL_PR_EVALUATION_PROTOCOL.md](G3_REAL_PR_EVALUATION_PROTOCOL.md). A 12-case public-PR candidate frame has been frozen privately; human labels and Guardian runs remain pending. The private manifest does not include Guardian findings and is not committed to this repository.
+
 Expected outcomes are labels for the current implementation's intended observable behavior, not claims about the underlying change's actual safety or correctness. Each fixture carries a rationale so future rule changes require deliberate relabeling.
 
 The synthetic set is deliberately small and hand-authored. It is useful for deterministic regression checks and examples of known limitations, but it is not suitable for meaningful aggregate precision/recall estimates. In particular:
