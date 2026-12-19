@@ -70,7 +70,7 @@ Therefore, the security-key convenience helpers cannot be accepted as proof of G
 | UV-LIB-03 | Upgrade regression | Dependency/API/default-feature update changes UV policy or acceptance behavior | Block until matrix reruns and review approves |
 | UV-LIB-04 | Verified-result UV exposure | Successful verifier result reports UV=false or does not expose an authenticator-derived UV result after signature verification | Adapter rejects; no verified result or state transition |
 | UV-LIB-05 | Credential ID uniqueness | Registration attempts to reuse a credential ID already stored for any principal | Reject before activation; host-owned uniqueness check is mandatory |
-| UV-SK-01 | Physical roaming key | Exact supported browser and physical FIDO2 key complete registration and assertion with required UV | Record exact versions and verified UP/UV results; this is the control path |
+| UV-SK-01 | Physical roaming key | Exact Debian 13 browser build and physical FIDO2 key complete registration and assertion with required UV | If completed, record exact versions and verified UP/UV results; this is the intended control path, not yet validated for this project |
 | UV-SK-02 | SyntraKey UHID roaming device | Exact supported browser discovers external/roaming device and completes CTAP2 registration/assertion | Accept only if real ceremony proves UP=1 and UV=1; no platform attachment claim |
 | UV-SK-03 | SyntraKey PIN/UV failure | Wrong PIN, exhausted retries, cancelled PIN prompt, unavailable verification, timeout, or device reset | No assertion accepted; no fallback to UP-only |
 | UV-SK-04 | SyntraKey false UV | Device implementation attempts to set UV without completing its defined, verified CTAP2 UV operation | Device conformance test fails; no approval |
@@ -108,7 +108,7 @@ SyntraKey remains a separate, unselected component. If a future, separately appr
 - The CTAP response flags must reflect the actual verified authenticator state; they must not be set merely because a callback returned success or a UI displayed a prompt.
 - Key generation, private-key protection, PIN verification, retry counters, credential metadata, and persistence need their own security review.
 - UHID/browser discovery and external/roaming classification must be tested on exact supported Debian/browser builds.
-- A physical FIDO2 key is the control and remains the fallback supported authenticator until SyntraKey passes the complete matrix.
+- A physical FIDO2 key is the intended control/fallback path for validation. No physical-key ceremony has yet been completed for this project, so do not describe this path as tested or supported until the exact Debian 13/browser/key combination passes the complete applicable matrix.
 
 ## 7. Evidence required per supported combination
 
