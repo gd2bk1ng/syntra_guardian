@@ -195,3 +195,33 @@
 - Documentation-only synchronization; no Rust source, tests, dependencies, runtime behavior, or authority boundary changed in this checkpoint.
 - Validation: `git diff --check` **PASS**; no trailing whitespace. The Rust gates remain those verified on source/test head `8489058640d7d3babf0081855eb5659995c8ac28`; this document-only commit does not change that tested source.
 - Fresh hosted checks must be observed on the final pushed PR head. PR #38 remains **DRAFT** and stacked on PR #37.
+
+
+## Incremental checkpoint — 2026-12-18: PR #38 reserved-counter invariant hardening
+
+### Finding and implementation
+
+- The exact reviewed PR #38 head was `b910a75a32c83611af9cf3d7c2fdd31b1296aefc`, based on PR #37 head `f536131dd74560f577031723491362af4b6d0a81`. File-by-file review found that settlement still used saturating subtraction for aggregate reserved usage and the per-operation reservation count. A missing or undersized reserved counter could therefore be silently converted to zero after the settlement evidence append attempt and falsely marked settled.
+- A scoped review comment was recorded on PR #38 against that exact head. The correction was made in an isolated worktree based on the same exact commit; the original root checkout and all pre-existing worktrees/untracked G3 data were left untouched.
+- Source/test commit: `2f75871e5c8243af8cbb8c92bf22d6b21f7df429` (`fix(agent): reject reserved counter underflow before settlement`).
+- `settle_reservation` now preflights checked subtraction for all four reserved-usage dimensions and requires a present, positive per-operation reserved counter before attempting any settlement evidence append or mutating reservation/grant state. Any missing/insufficient value poisons the ledger and returns `LedgerUnavailable`, preserving the reservation, reserved/spent counters, evidence sequence, and evidence log.
+- The same reserved-side preflight applies before either the ordinary settlement path or the evidence-append-failure path. The latter still consumes an unknown outcome conservatively only when all unknown-outcome spent counters can be represented; otherwise it poisons and retains the reservation without partial mutation or refund.
+- Replaced the saturating reservation decrement helpers with a pure checked-subtraction helper. No `saturating_sub`, `subtract_usage`, or silent `decrement` remains in `src/agent_capability.rs`.
+- Added adversarial tests for underflow of each aggregate reserved dimension and for missing/zero per-operation reservation counters. The per-operation tests also configure an evidence append failure and assert the invariant failure is caught before append is attempted.
+- Updated `docs/PHASE_B_CAPABILITY_TRACEABILITY.md` to map the checked reserved-side preflight and new adversarial tests to the settlement transitions.
+- Scope remains test-only under `cfg(test)`. No public API, dependency, production CLI integration, persistent store, credential handling, filesystem/process/network/GitHub/model adapter, repository side effect, or SOC 2 claim was added.
+
+### Exact local verification on source/test commit `2f75871e5c8243af8cbb8c92bf22d6b21f7df429`
+
+- `cargo fmt --all -- --check` — **PASS**.
+- `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` — **PASS**.
+- `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` — **PASS**, 218 tests, zero failures: 108 library, 87 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, and 6 trust-boundary.
+- `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` — **PASS**.
+- `git diff --check` — **PASS**.
+
+### Remote handoff and preserved successors
+
+- This source/test change is local only at this checkpoint. Before updating PR #38, verify its remote branch still has exact old head `b910a75a32c83611af9cf3d7c2fdd31b1296aefc`; then push the final docs-synchronized head with an explicit lease or safe fast-forward and read the ref back.
+- PR #38 remains **OPEN / DRAFT**. Its fresh hosted Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and review gates must pass on the final pushed head.
+- PR #39–#45 remain untouched. After PR #38's new remote head is fixed, rebase the successors sequentially using their exact recorded old bases, one at a time, and verify each head/base/check set before moving to the next. Do not merge, mark ready, or grant real side-effect authority from this checkpoint.
+- The PR #38 reserved-accounting finding is addressed in the local source/test commit, but PR #38 and the full Phase B stack remain **not technically accepted** pending full stack review and all separate authentication, durability, recovery, SyntraKey, and independent-review gates.
