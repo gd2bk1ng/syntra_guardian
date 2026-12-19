@@ -1,8 +1,8 @@
 # Phase B Draft Stack — Technical Acceptance Register
 
-**Review checkpoint:** 2026-12-19  
-**Repository main:** `c6b697ec07625507fbe9bc13d77848b8d3920efa`  
-**Status:** PRELIMINARY ASSISTANT-ASSISTED MAINTAINER REVIEW — NOT INDEPENDENT SECURITY ASSURANCE  
+**Review checkpoint:** 2026-12-19
+**Repository main:** `c6b697ec07625507fbe9bc13d77848b8d3920efa`
+**Status:** PRELIMINARY ASSISTANT-ASSISTED MAINTAINER REVIEW — NOT INDEPENDENT SECURITY ASSURANCE
 **Disposition:** PRs #36–#45 remain OPEN / DRAFT / UNMERGED. No production authorization, agent, or side-effect integration is accepted by this register.
 
 ## 1. Scope and evidence boundary
