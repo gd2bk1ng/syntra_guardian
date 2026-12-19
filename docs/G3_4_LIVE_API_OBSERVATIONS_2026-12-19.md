@@ -1,8 +1,8 @@
 # G3.4 Live API Observations — 2026-12-19
 
-**Repository:** `gd2bk1ng/syntra_guardian`  
-**Current main checkpoint when recorded:** `c950952af086def6c0be69a07dcc82ab26d340c7`  
-**Scope:** bounded observations from public-repository, read-only CLI invocations.  
+**Repository:** `gd2bk1ng/syntra_guardian`
+**Current main checkpoint when recorded:** `c950952af086def6c0be69a07dcc82ab26d340c7`
+**Scope:** bounded observations from public-repository, read-only CLI invocations.
 **Status:** PARTIAL OPERATIONAL EVIDENCE — not live failure/recovery validation.
 
 ## 1. Source and execution identity
