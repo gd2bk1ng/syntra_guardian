@@ -1395,3 +1395,45 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 
 - PR #45 remains local only at this checkpoint. Before pushing, verify its remote branch still points to exact old head `51c50936fe3684422331556879858cb6a5fe231c`; update with an explicit `--force-with-lease` against that SHA and read back both remote head and PR base.
 - Keep PR #45 **OPEN / DRAFT / UNMERGED** and preserve B0's **PARTIAL / BLOCKED** status. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license-policy checks must pass before considering any later action.
+
+
+## Final checkpoint — 2026-12-19: PR #45 rebased, pushed, and exact-head verification complete
+
+### Final remote identity
+
+- PR #45 head: `5c5196a8cf355d1785f96a908d4c4da0d5824f71`.
+- Parent PR #44 base: `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`.
+- The remote branch `architecture/syntrakey-foundation-b0-amendment` was read back as the exact head above; GitHub PR metadata independently reports the same head/base pair.
+- PR #45 is **OPEN / DRAFT / UNMERGED** and GitHub reports it as mergeable. It has not been marked ready or merged.
+- The original remote pre-rebase head `51c50936fe3684422331556879858cb6a5fe231c` and original worktrees were preserved. The new branch contains 29 replayed PR-specific commits plus the final lineage/evidence checkpoint commit.
+
+### Final exact-head hosted verification
+
+All required checks completed successfully for exact head `5c5196a8cf355d1785f96a908d4c4da0d5824f71`:
+
+- Guardian CI — Format, check, test, Clippy: **PASS** (run `50448083667`).
+- Guardian Rust 1.88 MSRV: **PASS** (run `50448083667`).
+- CodeQL Rust: **PASS** (run `50448083600`).
+- CodeQL Actions: **PASS** (run `50448083600`).
+- Third-party license policy — Deny unapproved licenses and preserve attributions: **PASS** (run `50448083738`).
+- Aggregate CodeQL status: **PASS**.
+
+These hosted jobs verify the Guardian repository baseline at this exact commit. They do not transform the separate local B0 candidate tests into production assurance or prove a real authenticator ceremony.
+
+### Final local documentation verification
+
+- Four substantive B0/design documents scanned: `docs/B0_SECURITY_REVIEW_PACKAGE.md`, `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`, `docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md`, and `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`.
+- Markdown links: **58 scanned; zero broken relative links**.
+- Literal escaped-newline/hyphen artifact scan: **zero matches**.
+- Document structure: **PASS** — 1,138 lines and 46 level-two sections across the four substantive documents.
+- `cargo fmt --all -- --check`: **PASS**.
+- `git diff --check` against exact PR #44 base: **PASS**.
+- PR #45 unique changes remain documentation-only. No Rust source/tests, dependencies, Cargo manifests/lockfiles, workflow, runtime, credentials, host permissions, UHID configuration, or GitHub repository settings changed.
+
+### Final security / decision status
+
+- **B0 remains PARTIAL / BLOCKED.** The strict duplicate-key validator remains isolated and is not integrated into Guardian. Independent third-party security review is not complete. API-level serialized Required-option tests are outstanding. No real interactive Debian 13 browser ceremony, physical FIDO2 control ceremony, SyntraKey UHID/CTAP2/ClientPIN browser ceremony, production credential lifecycle, or formal BE/BS policy decision has been completed.
+- The exact `webauthn-rs` 0.6.3 archive declares Rust 1.89/MPL-2.0 and is incompatible with Guardian's current Rust 1.88 MSRV. Version 0.5.5 declares Rust 1.88/MPL-2.0 but remains evaluation-only; neither is selected or approved. No dependency or MSRV change was made.
+- SyntraKey remains an optional separate authenticator-side component. `soft-fido2` remains an AGPL-3.0 reference, not an approved dependency; `passkey-rs` retains the documented Linux HIDRAW-client/UHID-server and ClientPIN feature gap. No SyntraKey source, repository, service, package, or prototype was created.
+- This final checkpoint supersedes only the prior December 19 remote-handoff instruction that said PR #45 was local-only. Earlier dated B0 observations remain historical evidence and are not rewritten as current test results.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. No dependency adoption, implementation, production integration, release, or merge is authorized by this checkpoint.
