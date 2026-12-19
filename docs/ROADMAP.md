@@ -169,7 +169,7 @@ The initial implementation should use the smallest maintainable UI stack that me
 
 ## AI, multi-agent, and retrieval security gates
 
-**Mandatory cross-cutting requirements for G5, G7, G8, and any RAG or persistent-memory feature.** See [AI_THREAT_MODEL.md](AI_THREAT_MODEL.md) for the threat register, architecture rules, and adversarial test programme.
+**Mandatory cross-cutting requirements for G5, G7, G8, and any RAG or persistent-memory feature.** See [AI_THREAT_MODEL.md](AI_THREAT_MODEL.md) for the threat register, architecture rules, and adversarial test programme. The Phase B prototype and approval-design stack is tracked separately in [PHASE_B_TECHNICAL_ACCEPTANCE_REGISTER.md](PHASE_B_TECHNICAL_ACCEPTANCE_REGISTER.md); its current drafts have passing CI but remain unaccepted for production integration.
 
 - [ ] Preserve the current deterministic, read-only CLI as a model-free baseline; optional AI must not become a runtime dependency.
 - [ ] Treat PR/repository content, retrieved documents, tool descriptions/results, model output, memory, and every agent handoff as untrusted data. Never elevate embedded instructions into host policy.
