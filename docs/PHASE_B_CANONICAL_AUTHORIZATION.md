@@ -1,7 +1,7 @@
 # Phase B Slice A: Canonical Authorization Document
 
 **Status:** Slice A implementation proposal; isolated data model only
-**Parent:** PR #40, `bddf815b05a1b550f32ac85879dccd5559260b09`
+**Parent:** PR #40, `9fa16dcc6bf3835c99eda695664d7b571477b515`
 **Implementation branch:** `implementation/phase-b-canonical-authorization-document`
 **Schema:** Authorization document v1
 **Assurance boundary:** Deterministic validation, encoding, digest, and state-transition vocabulary. Not an authenticator, approval service, grant issuer, durable store, or production security boundary.
@@ -32,7 +32,7 @@ The private Rust model is `AuthorizationDocument` in `src/authorization_document
 | `coordinator_audience` | Opaque coordinator audience token | Binds intended service; not parsed as a URI |
 | `purpose` | Closed enum | `ReviewSimulation=1`, `EngineeringTask=2` |
 | `task_id` | Host task token | Stable host-side task identity |
-| `task_summary` | UTF-8 display text | Non-empty, at most 4 KiB, no control characters; exact bytes are digest-bound |
+| `task_summary` | UTF-8 display text | Non-empty, at most 4 KiB, Unicode control characters rejected; bidi/format/default-ignorable characters may remain and require explicit safe rendering; exact bytes are digest-bound |
 | `subject_id` | Subject token | Identifies the work subject |
 | `base_repository` | Numeric ID and exact `owner/repository` name | Non-zero ID; exact ASCII identity for the trusted base repository |
 | `candidate_repository` | Numeric ID and exact `owner/repository` name | Non-zero ID; independently binds candidate source, including a fork |
@@ -151,6 +151,8 @@ A future trusted approval client must render directly from the validated typed d
 
 Untrusted summary/task text must be visibly distinguished from host-verified identity and policy metadata and rendered as inert text. If the complete scope cannot be displayed, approval must be blocked. The UI must not rebuild a new document from labels or formatted display text; the typed document and canonical bytes remain the source of truth.
 
+**Display-integrity gate for task summary text:** schema-v1 preserves the exact UTF-8 bytes in `task_summary`. `validate_text()` rejects Unicode control characters, but it does not reject every Unicode format or default-ignorable character. Bidirectional overrides/isolates and zero-width characters can therefore remain in a valid, digest-bound summary. This data model does not render or sanitize text. Before any approval UI consumes this type, that UI must either (a) visibly escape relevant bidi, format, and default-ignorable characters while preserving the underlying document bytes/digest, or (b) reject such summaries before presentation. Add adversarial presentation tests for at least U+202E, U+2066–U+2069, and U+200B, including checks that directionality cannot visually reorder host-verified scope fields. If the presentation cannot make the original text and its escaped form unambiguous, block approval. This remains an unresolved Slice B acceptance requirement; no UI or renderer is implemented in Slice A.
+
 ## 5. State-machine vocabulary
 
 The module defines pure legal-transition predicates only. They do not store state or perform authentication, persistence, or authorization.
@@ -174,7 +176,6 @@ The source tests use a fixed fixture with these key values:
 - audience `guardian-host:host-alice-key:coordinator`;
 - purpose `EngineeringTask`, task `task-01`, summary `Prepare a bounded engineering change`;
 - base repository ID `123456`, repository `gd2bk1ng/syntra_guardian`;
-- candidate repository ID `654321`, repository `gd2bk1ng/syntra_guardian-fork`;
 - candidate repository ID `654321`, repository `gd2bk1ng/syntra_guardian-fork`;
 - base `0123456789abcdef0123456789abcdef01234567`;
 - candidate `89abcdef0123456789abcdef0123456789abcdef`;
