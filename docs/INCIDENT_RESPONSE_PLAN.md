@@ -159,22 +159,43 @@ Store sensitive evidence separately with least privilege. Do not put tokens, pri
 
 ## 7. Proposed tabletop exercise — not yet performed
 
-**Scenario:** a maintainer receives a credible notice that a GitHub App private key may have been exposed in an artifact or local log. No real key or secret is used during the exercise.
+**Exercise format:** one facilitated tabletop with two independent scenario tracks, or two separate sessions. Both tracks must be completed and evidenced to satisfy the draft INC-02 objective. No real credential, production change, malicious dependency, or destructive action is used.
 
 **Participants:** management/system owner, incident commander, technical lead, evidence custodian, communications/privacy/legal liaison, and an independent observer. These roles must be assigned before the exercise; one person acting in several roles does not demonstrate segregation of duties.
 
-**Exercise objectives:**
+### Scenario A — suspected GitHub App private-key exposure
 
-1. identify the activation decision and severity;
-2. locate the private reporting/intake path and open a restricted incident record;
-3. preserve relevant commit, artifact, workflow, and alert evidence without copying the key;
-4. decide who can revoke the old key, create and protect a replacement, and verify the old key is unusable;
-5. assess repository/App scope and whether downstream users or other parties may be affected;
-6. document notification decisions and escalation where legal/privacy obligations are uncertain;
-7. verify recovery with the required tests and record the closure decision;
-8. capture gaps, owners, and due dates.
+A maintainer receives a credible notice that a GitHub App private key may have been exposed in an artifact or local log. No real key or secret is used during the exercise.
 
-Record the exercise date, participants and roles, scenario injects, decisions, elapsed time, evidence references, missed steps, corrective actions, owners, and re-test results. Do not mark INC-02 complete until the exercise is actually conducted and its evidence reviewed.
+Expected decisions and actions:
+
+1. identify activation and severity; open a restricted incident record;
+2. preserve relevant commit, artifact, workflow, and alert evidence without copying key material;
+3. decide who revokes the old key, creates and protects a replacement, and verifies the old key is unusable;
+4. assess installation/repository scope and whether downstream users or other parties may be affected;
+5. document notification decisions and legal/privacy escalation where obligations are uncertain;
+6. verify recovery with required checks and record the closure decision.
+
+### Scenario B — compromised dependency or GitHub Actions workflow
+
+A credible upstream notice or workflow alert indicates that a pinned third-party Action or Rust dependency used by Guardian may be compromised. The exercise injects a hypothetical suspicious workflow change or dependency version; no malicious code is run and no production credential is used.
+
+Expected decisions and actions:
+
+1. identify affected workflow files, action commit pins, dependency name/version, lockfile entries, source commit, artifacts, and any affected release or user scope;
+2. determine whether a workflow must be paused and whether the workflow token or other permissions should be reduced or revoked;
+3. preserve the workflow run, commit, lockfile, advisory, dependency metadata, and artifact evidence before cleanup;
+4. decide whether the affected dependency/action can be disabled, removed, or replaced with a verified upstream revision; document any temporary service limitation;
+5. inspect whether secrets, tokens, write permissions, build artifacts, or downstream repositories could have been accessed or altered;
+6. rotate affected credentials if exposure is plausible, verify release integrity, and ensure no untrusted workflow executes with privileged credentials;
+7. validate remediation on a reviewed isolated change with locked tests, MSRV, CodeQL, RustSec, license policy, and any relevant installation/release lifecycle checks;
+8. determine reporter, downstream-consumer, platform, and legal/privacy notification decisions and record evidence.
+
+### Exercise evidence and completion criteria
+
+For each scenario, record the exercise date, participants and roles, injects, activation/severity decision, elapsed time, evidence preserved, containment/recovery decisions, communications decisions, missed steps, corrective actions, owners, due dates, and re-test results.
+
+The facilitator must verify that both Scenario A and Scenario B were actually walked through. A plan that merely lists the scenarios is not exercise evidence. Do not mark INC-02 complete until both tracks are conducted, the findings are recorded, and corrective actions are assigned and reviewed.
 
 ## 8. Approval and operationalization checklist
 
