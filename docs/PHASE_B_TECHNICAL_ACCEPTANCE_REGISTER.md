@@ -17,7 +17,7 @@ This is an assistant-assisted source/design review. It is not an independent sec
 
 | PR | Current head | Current base | Reviewed scope | Disposition |
 |---:|---|---|---|---|
-| #36 | `9836e61c12f4eca4fca6442c030349cba3fa6d64` | `main` (remote main: `f42de70408ce470471cea589b2b1f18c90798f9e`; PR metadata last reported base OID: `a2622865fdb56a6eda9d36a6aedcd12185c4337c`) | In-memory capability coordinator prototype; module is test-only | Keep draft; B1–B5, B5 underflow later fixed |
+| #36 | `9836e61c12f4eca4fca6442c030349cba3fa6d64` | `main` (remote main: `f42de70408ce470471cea589b2b1f18c90798f9e`; PR metadata last reported base OID: `a2622865fdb56a6eda9d36a6aedcd12185c4337c`) | In-memory capability coordinator prototype; module is test-only | Keep draft; B1–B4 and B5 at this head; checked fix added in #38 |
 | #37 | `f536131dd74560f577031723491362af4b6d0a81` | #36 at `9836e61...` | Coordinator sequencing, counters, concurrency and evidence ordering | Keep draft; positive hardening, parent acceptance required |
 | #38 | `3d37744777a7458ae5b1b5f3bec884ed927f9dfa` | #37 at `f536131...` | Checked settlement arithmetic and conservative unknown outcome | Keep draft; B5 underflow addressed; state bounds remain open |
 | #39 | `b6c94ff726ebb3986bc495438cc6e68abe1347f4` | #38 at `3d377...` | One-time in-process authorization-event consumption | Keep draft; authentication and durable replay protection remain open |
