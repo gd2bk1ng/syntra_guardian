@@ -1,9 +1,9 @@
 # SyntraKey Foundation Assessment
 
 **Assessment date:** 2026-12-08
-**Evidence refresh:** 2026-12-14
+**Evidence refresh:** 2026-12-19
 **Status:** Read-only technical and licence assessment; documentation-only
-**Parent checkpoint:** Guardian PR #44, head `1d8d80781265ff60ee3be35f101aba4a10951646`
+**Parent checkpoint:** Guardian PR #44, head `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`
 **Decision:** Formalize SyntraKey as a separate reusable component; no implementation library or dependency is approved
 **Implementation authority:** Not granted
 
@@ -107,9 +107,9 @@ Latest GitHub release surfaced in this review: v0.6.0, dated 2026-10-01.
 
 ## 4. Guardian relying-party library remains a separate decision
 
-The current high-level candidate for Guardian's WebAuthn relying-party role is `webauthn-rs`. On 2026-12-14, docs.rs listed version 0.6.3 (published 2026-12-10) as the latest stable release. Its normalized manifest declares Rust 1.89 and MPL-2.0; its documentation distinguishes the high-level safe RP API from the lower-level `webauthn-rs-core` protocol API. Guardian's current required MSRV is Rust 1.88, so 0.6.3 is **not compatible with the current MSRV** and must not be added while that constraint remains unchanged.
+The current high-level candidate for Guardian's WebAuthn relying-party role is `webauthn-rs`. On 2026-12-19, the crates.io sparse index listed version 0.6.3 as the latest stable published release (published 2026-12-10). I inspected the exact published 0.6.3 crate archive's normalized manifest: it declares Rust 1.89 and MPL-2.0. Guardian's current required MSRV is Rust 1.88, so 0.6.3 is **not compatible with the current MSRV** and must not be added while that constraint remains unchanged. The high-level safe `webauthn-rs` RP API remains distinct from the lower-level `webauthn-rs-core` protocol API.
 
-The earlier 0.5.5 release declares Rust 1.88 and MPL-2.0, so it remains a compatibility candidate for B0 evaluation only; it is not automatically approved or selected. B0 must compare the complete dependency tree, cryptographic backend, API behavior, advisories, license obligations, parser/raw-byte integration, origin and RP enforcement, and required-UV behavior. If those results do not support 0.5.5, raising Guardian's MSRV to at least 1.89 requires a separate explicit maintainer decision and CI/toolchain update before considering 0.6.3. Do not silently raise the MSRV or add either release. Do not substitute passkey-rs or soft-fido2 for the Guardian RP library; they occupy the authenticator side of the protocol.
+The exact published 0.5.5 crate archive declares Rust 1.88 and MPL-2.0, so it remains a compatibility candidate for B0 evaluation only; it is not automatically approved or selected. B0 must compare the complete dependency tree, cryptographic backend, API behavior, advisories, license obligations, parser/raw-byte integration, origin and RP enforcement, and required-UV behavior. If those results do not support 0.5.5, raising Guardian's MSRV to at least 1.89 requires a separate explicit maintainer decision and CI/toolchain update before considering 0.6.3. Do not silently raise the MSRV or add either release. Do not substitute passkey-rs or soft-fido2 for the Guardian RP library; they occupy the authenticator side of the protocol.
 
 ### Read-only 0.5.5 safe passkey API path review — candidate only
 
@@ -213,8 +213,10 @@ The conclusions above are based on the following public source snapshots. Branch
 
 ### Guardian relying-party candidate and standards
 
-- [webauthn-rs 0.6.3 documentation and manifest](https://docs.rs/crate/webauthn-rs/0.6.3) — Rust 1.89/MPL-2.0; not compatible with Guardian current Rust 1.88 MSRV.
-- [webauthn-rs 0.5.5 manifest](https://docs.rs/crate/webauthn-rs/0.5.5/source/Cargo.toml) — Rust 1.88/MPL-2.0; B0 evaluation candidate only, not selected or approved.\n- [webauthn-rs-core 0.5.5 dependency metadata](https://docs.rs/crate/webauthn-rs-core/0.5.5) — includes OpenSSL and parser/X.509 dependencies.\n- [GHSA-22w3-693w-x895](https://github.com/kanidm/webauthn-rs/security/advisories/GHSA-22w3-693w-x895) — origin-validation suffix issue affecting versions through 0.5.4; fixed in 0.5.5.
+- [webauthn-rs 0.6.3 documentation](https://docs.rs/webauthn-rs/0.6.3/webauthn_rs/), [normalized manifest](https://docs.rs/crate/webauthn-rs/0.6.3/source/Cargo.toml), and [crates.io version page](https://crates.io/crates/webauthn-rs/0.6.3) — exact published archive declares Rust 1.89/MPL-2.0; not compatible with Guardian current Rust 1.88 MSRV.
+- [webauthn-rs 0.5.5 normalized manifest](https://docs.rs/crate/webauthn-rs/0.5.5/source/Cargo.toml) and [crates.io version page](https://crates.io/crates/webauthn-rs/0.5.5) — exact published archive declares Rust 1.88/MPL-2.0; B0 evaluation candidate only, not selected or approved.
+- [webauthn-rs-core 0.5.5 dependency metadata](https://docs.rs/crate/webauthn-rs-core/0.5.5) — includes OpenSSL and parser/X.509 dependencies.
+- [GHSA-22w3-693w-x895](https://github.com/kanidm/webauthn-rs/security/advisories/GHSA-22w3-693w-x895) — origin-validation suffix issue affecting versions through 0.5.4; fixed in 0.5.5.
 - [W3C Web Authentication Level 3](https://www.w3.org/TR/webauthn-3/)
 - [FIDO CTAP specifications](https://fidoalliance.org/specifications/)
 - [Linux UHID userspace API documentation](https://docs.kernel.org/hid/uhid.html)
