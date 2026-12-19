@@ -1,8 +1,8 @@
 # Phase B Slice B: Authenticator Registration and Approval Ingress
 
 **Status:** Proposed design; documentation-only checkpoint
-**Parent:** PR #41, `46dfaa99a3e40ab89640f643ba04a27f0d1443de`
-**Base design:** PR #40, `bddf815b05a1b550f32ac85879dccd5559260b09`
+**Parent:** PR #41, `cd4a7a96ff6dc176f3225a7143961306941fbb1f`
+**Base design:** PR #40, `9fa16dcc6bf3835c99eda695664d7b571477b515`
 **Scope:** Host-controlled maintainer enrollment, WebAuthn verification, approval presentation, and in-memory challenge lifecycle
 **Explicit boundary:** No durable grant issuance, SQLite, production capability adapters, or repository side effects
 
@@ -170,6 +170,7 @@ Display requirements for untrusted Unicode text:
 - Escape all markup and render content as inert text.
 - Apply bidirectional isolation to untrusted strings.
 - Make bidirectional formatting controls, zero-width format characters, and other invisible formatting characters visible or reject them in security-relevant display fields.
+- Include explicit adversarial display tests for U+202E, U+2066–U+2069, and U+200B. Verify the original untrusted string cannot visually reorder host-verified scope labels and that any escaped representation remains visibly distinguishable while the canonical bytes/digest remain unchanged.
 - Do not silently normalize, trim, case-fold, truncate, or replace text that is included in the canonical digest.
 - Distinguish host-verified identity/policy metadata from untrusted task summaries and repository-provided text.
 - Provide a complete scrollable presentation; no security-relevant value may be hidden behind collapsed sections or clipped.
@@ -265,6 +266,7 @@ Tests must use synthetic credentials, deterministic clocks, fake host configurat
 - The approval client displays every canonical field without truncation.
 - HTML/Markdown/script injection is rendered inert.
 - Bidirectional controls, zero-width characters, and invisible formatting cannot visually rewrite authority-bearing labels.
+- Include U+202E, U+2066–U+2069, and U+200B test vectors; verify that untrusted task text cannot visually reorder host-verified identity/policy fields, and that the exact underlying document bytes/digest remain bound.
 - A changed task, candidate commit, repository, path, budget, policy digest, egress rule, expiry, or trust epoch invalidates the challenge.
 - Cross-origin requests, invalid Host headers, CSRF attempts, and non-loopback access are rejected.
 - Agent-originated requests cannot trigger the approval-completion path or forge a maintainer gesture.
