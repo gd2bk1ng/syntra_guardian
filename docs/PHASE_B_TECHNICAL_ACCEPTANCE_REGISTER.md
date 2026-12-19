@@ -17,7 +17,7 @@ This is an assistant-assisted source/design review. It is not an independent sec
 
 | PR | Current head | Current base | Reviewed scope | Disposition |
 |---:|---|---|---|---|
-| #36 | `9836e61c12f4eca4fca6442c030349cba3fa6d64` | `main` at `a2622865fdb56a6eda9d36a6aedcd12185c4337c` | In-memory capability coordinator prototype; module is test-only | Keep draft; blockers B1–B5 |
+| #36 | `9836e61c12f4eca4fca6442c030349cba3fa6d64` | `main`; historical fork/base SHA `a2622865fdb56a6eda9d36a6aedcd12185c4337c` (current main at review: `c6b697ec07625507fbe9bc13d77848b8d3920efa`) | In-memory capability coordinator prototype; module is test-only | Keep draft; blockers B1–B5 |
 | #37 | `f536131dd74560f577031723491362af4b6d0a81` | #36 at its head | Coordinator sequencing, counters, concurrency and evidence ordering | Keep draft; positive hardening, parent acceptance required |
 | #38 | `b910a75a32c83611af9cf3d7c2fdd31b1296aefc` | #37 at its head | Settlement overflow preflight and conservative unknown outcome | Keep draft; retain B5 accounting-invariant hardening |
 | #39 | `78bda8c253bbadb3d5701d52df761550989fb035` | #38 at its head | One-time authorization-event consumption | Keep draft; process-local replay protection only |
