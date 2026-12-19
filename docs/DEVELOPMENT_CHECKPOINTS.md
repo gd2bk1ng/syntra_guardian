@@ -601,3 +601,16 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - PR #41 remains local only at this checkpoint. Before pushing, verify remote PR #41 still points to exact old head `0742f35df1709ad08a3be0874cf5bcc3ed40986f`; then use `--force-with-lease` against that SHA and read back remote head and PR base.
 - PR #41 must remain **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license checks must pass on the final pushed head. Do not merge or mark ready.
 - The canonical data-model tests do not authorize Slice B, WebAuthn, credential enrollment/recovery, SQLite, IPC, SyntraKey, production authorization, or real side effects. Continue PRs #42–#45 sequentially only after each exact parent has been pushed and all hosted gates have passed.
+
+
+## Incremental checkpoint — 2026-12-19: PR #41 exact-head local verification
+
+- Revalidated exact PR #41 source/document head `cd4a7a96ff6dc176f3225a7143961306941fbb1f` in the isolated worktree `pr41-canonical-auth-rebase-20261219`.
+- `cargo fmt --all -- --check` — **PASS**.
+- `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` — **PASS**.
+- `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` — **PASS**, 230 tests across library (120), CLI (87), baseline fixture (1), evaluation corpus (1), review engine (15), and trust boundary (6); zero failures. The benchmark example compiled and reported zero tests.
+- `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` — **PASS**.
+- `git diff --check` — **PASS**; worktree clean before this append-only checkpoint update.
+- No source, tests, dependencies, lockfiles, runtime behavior, approval UI, authenticator, credentials, or production integration changed in this verification checkpoint.
+- The scoped display-integrity review item remains an unresolved future Slice B acceptance gate: exact UTF-8 task summaries may contain bidi/format/default-ignorable characters; the schema document requires a trusted renderer to visibly escape or reject them and test U+202E, U+2066–U+2069, and U+200B. This source-only data model does not claim to solve presentation safety.
+- This entry records local verification only. The resulting documentation commit must receive fresh exact-head hosted CI, CodeQL, and license-policy checks. PR #41 remains **OPEN / DRAFT / UNMERGED**; B0 remains **PARTIAL / BLOCKED**.
