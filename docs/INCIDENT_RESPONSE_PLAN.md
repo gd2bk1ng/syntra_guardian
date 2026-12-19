@@ -1,6 +1,6 @@
 # Incident Response Plan
 
-**Status:** DRAFT — PROPOSED FOR MANAGEMENT REVIEW; NOT APPROVED OR YET OPERATIONAL  
+**Status:** DRAFT — PROPOSED FOR MANAGEMENT REVIEW; NOT APPROVED OR YET OPERATIONAL
 **Last updated:** 2026-12-18  
 **System:** Syntra Guardian repository, local CLI, GitHub App integration, development/release workflow, and any future Guardian-operated service explicitly brought into scope.
 
