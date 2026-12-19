@@ -8,7 +8,7 @@ Review-data collection uses read-only GitHub `GET` requests. The separate GitHub
 
 Every non-2xx response is rejected. The surfaced error includes the HTTP status and request URL but does not echo the response body. Transport, response-read, response-size, and JSON-parse failures are errors. If a later changed-file page fails, the collector rejects the entire collection rather than returning a partial-success review.
 
-Local mock-server tests cover status rejection for 401, 403, 404, 429, and 500; malformed JSON; redirect rejection; response-size limits; pagination; later-page failure; aggregate budgets; and a slow-drip response exceeding the configured total request deadline. These tests do not establish live GitHub behavior under rate limiting or network faults.
+Local mock-server tests cover status rejection for 401, 403, 404, 429, and 500 without echoing response bodies; malformed JSON; redirect rejection; response-size and aggregate page-byte limits; pagination; later-page failure; patch budgets; and a slow-drip response exceeding the configured total request deadline. The specific later-page test returns 100 files on page 1 and HTTP 500 on page 2, then asserts that the collector returns an error rather than partial success. The deadline test uses a local slow-drip response to exercise the configured total request timeout. These are deterministic local/mock tests, not live GitHub failure observations.
 
 ## Approved retry decision
 
@@ -25,10 +25,12 @@ No `Retry-After` or `X-RateLimit-Reset` header is currently parsed. No automatic
 
 ## Remaining validation gaps
 
-- Live GitHub pagination and page-fetch failure behavior.
-- Live malformed/partial payload and transport-failure behavior.
-- Actual primary/secondary rate-limit responses and reset behavior.
-- Independent evidence that an operator rerun after recovery succeeds.
+- A direct live GitHub API readback now confirms the page structure and unique paths for the 347-file Kubernetes PR recorded below. It does not provide Guardian's historical per-request trace.
+- A later-page failure against live GitHub remains unobserved; the page-2 HTTP 500 path is covered only by local mock-server tests.
+- A malformed/partial live GitHub payload remains unobserved; malformed JSON is covered only by local mock-server tests.
+- A real live transport failure/timeout remains unobserved; slow-drip total-deadline behavior is covered only by a local mock server.
+- Actual primary/secondary rate-limit responses, reset headers, and operator behavior at reset remain unobserved. The client rejects HTTP 429 but does not parse `Retry-After` or `X-RateLimit-Reset`.
+- Independent evidence that an operator rerun after a genuine transient network or rate-limit recovery succeeds.
 
 Until those are observed, describe the current behavior as **bounded fail-closed handling with mock-server coverage**, not live API recovery or automatic rate-limit resilience.
 
