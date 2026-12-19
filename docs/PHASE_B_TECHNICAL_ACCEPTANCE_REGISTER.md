@@ -102,6 +102,22 @@ The actual GitHub PR bases currently chain #36–#45 correctly. Some documents e
 - B0 must freeze supported Debian 13 and exact browser builds, localhost secure context, origin/RP ID/port, service audience, WebAuthn library version, Rust MSRV, license, advisory status, parser behavior and algorithm allowlist before any dependency or source change.
 - PR #44 explicitly gates implementation on B0 evidence and approval.
 - PR #45 remains PARTIAL / BLOCKED: no real Debian 13 browser ceremony, physical FIDO2 key ceremony, SyntraKey UHID/CTAP2 ClientPIN ceremony, or independent security review has been completed. No library or authenticator was selected.
+
+### B0 candidate metadata snapshot — 2026-12-19 (research only; no selection)
+
+The metadata review separates three roles that must not be conflated: (1) Guardian as WebAuthn relying party (RP/server), (2) a client application that talks to an external physical FIDO2 key over CTAP2, and (3) a software authenticator core/virtual device that may expose UHID. A crate in one role does not substitute for the others.
+
+| Candidate and version inspected | MSRV / license metadata | Role and relevant features | Limitations for this project |
+|---|---|---|---|
+| [webauthn-rs 0.5.5](https://docs.rs/crate/webauthn-rs/0.5.5/source/Cargo.toml) | Rust 1.88; MPL-2.0. | RP/server-side WebAuthn framework. | Not an authenticator or UHID transport. The upstream workspace at 0.6.2 declares Rust 1.89; crates.io currently lists 0.6.3, whose exact release manifest/MSRV must be confirmed before selection. Do not assume the newer line fits the 1.88 baseline. |
+| [webauthn-authenticator-rs 0.5.5](https://docs.rs/crate/webauthn-authenticator-rs/0.5.5/source/Cargo.toml) | Rust 1.88; MPL-2.0. | Authenticator **client**: the library describes itself as the client half, driving external FIDO/CTAP2 keys. It documents CTAP2 2.0/2.1-pre/2.1 and USB HID, NFC, Bluetooth/caBLE and platform transports. | Pre-1.0/alpha quality; maintainers state it is not FIDO certified and lacks a thorough security review. CTAP2/USB features pull in OpenSSL. It is not a software authenticator core and does not replace Guardian's RP verifier. |
+| [passkey-rs 0.6.0](https://github.com/1Password/passkey-rs/releases/tag/passkey-v0.6.0) | Workspace Rust 1.87; MIT OR Apache-2.0; edition 2024. | Includes [passkey-authenticator](https://docs.rs/passkey-authenticator/0.6.0/passkey_authenticator/) with a basic CTAP2 authenticator core and storage/user-interaction traits; separate client and transport crates. | The inspected [passkey-transports 0.2.0 Linux path](https://docs.rs/crate/passkey-transports/0.2.0) documents HIDRAW client transport for talking to external USB authenticators, not a Linux UHID virtual-device transport. Physical key and trusted user-interaction behavior still need project-specific verification. |
+| [soft-fido2 0.22.0](https://crates.io/crates/soft-fido2) | Rust 1.91; GNU AGPL-3.0. | Software FIDO2 authenticator and client core; CTAP2.0/2.1, ClientPIN, USB HID and Linux UHID virtual-device transport. | Exceeds Guardian's Rust 1.88 MSRV and introduces AGPL-3.0 obligations. It cannot be added under the current MSRV without an explicit toolchain-policy change and dependency/license approval. |
+
+This comparison is registry/repository metadata and documentation review only. It is not a source audit, compatibility test, license legal opinion, FIDO certification, or endorsement. Exact transitive dependency graph, advisories, reproducibility, platform packages, algorithm support and license-policy result must be checked for the exact release and selected feature set. No package was added, and no candidate was selected.
+
+**Decision still required before B0 can pass:** confirm whether SyntraKey must (a) operate as a client of a physical USB/NFC/BLE FIDO2 key, (b) provide a software authenticator exposed to the browser over UHID, or (c) support both as separately isolated roles. The RP verifier, authenticator core and transport must then be selected and tested independently. A generic “WebAuthn library” choice is not a complete architecture decision.
+
 - Require UV=Required at registration and every signed assertion, then independently verify signed UP=1 and UV=1 after signature verification. Do not infer hardware provenance or attestation from an `attestation: none` registration response.
 
 ## 6. Decision and next sequence
