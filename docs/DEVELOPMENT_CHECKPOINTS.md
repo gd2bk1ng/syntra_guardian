@@ -1358,3 +1358,40 @@ cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
 - Host-specific workstation names, absolute home-directory paths, and the remote desktop device identifier in earlier entries are redacted in this public copy.
 - Repository refs, commit IDs, verification outcomes, and preservation decisions are retained; the private local audit record remains the source for host-specific operational evidence.
 - This correction changes documentation only and does not alter the local checkout, evidence directories, credentials, or project runtime.
+
+
+## Incremental checkpoint — 2026-12-19: PR #45 SyntraKey B0 assessment rebased onto verified PR #44
+
+### Parent and rebase provenance
+
+- PR #44 is fully verified and remains **OPEN / DRAFT** at head `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`, based on PR #43 `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`. Exact-head Guardian CI format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, and third-party license policy all **PASS**.
+- PR #45 original remote head was `51c50936fe3684422331556879858cb6a5fe231c`, with old parent PR #44 head `7193531d9e457f547e4dfd33b656cdfd2fe0e353`. The remote branch was read before rebase; the original remote branch and earlier worktrees were preserved.
+- Replayed all 29 PR-specific commits from the exact old parent `7193531...` onto verified PR #44 head `7c6b2f3...`. The rebase completed all 29 commits. Two content conflicts were resolved without dropping history: (1) the shared Slice B plan kept PR #44's refreshed 2026-12-19 Rust/MSRV/crate evidence while merging SyntraKey authenticator-role and reference material; (2) append-only checkpoint conflicts retained both current PR #44 and historical PR #45 entries.
+- Rebased local head after the 29 original commits: `84ea0bd77bf649321bf8613fb2503787df6f2995`; exact merge base is PR #44 `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`; 29 PR-specific commits are present.
+- Unique PR #45 patch remains documentation-only across five files: `docs/B0_SECURITY_REVIEW_PACKAGE.md`, `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`, `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`, `docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md`, and this append-only checkpoint log.
+
+### SyntraKey and B0 evidence state
+
+- SyntraKey remains an optional, separate authenticator-side FIDO2/CTAP2 component. Guardian remains the WebAuthn relying party; the browser remains the WebAuthn client. SyntraKey does not own Guardian's RP challenge, document-digest binding, approval decision, or grants.
+- The foundation assessment now points to the verified PR #44 head and refreshes its relying-party package observation to 2026-12-19. The exact published `webauthn-rs` 0.6.3 crate manifest declares Rust 1.89/MPL-2.0; the exact 0.5.5 manifest declares Rust 1.88/MPL-2.0. 0.6.3 is not compatible with the current Guardian Rust 1.88 MSRV. 0.5.5 remains B0 evaluation-only. Neither is selected or approved; no dependency, lockfile, or MSRV change is made.
+- `soft-fido2` remains the closest functional UHID/CTAP2 ClientPIN reference but is AGPL-3.0 and not approved as a dependency. `passkey-rs` remains permissively licensed but its reviewed Linux implementation is HIDRAW client-side and does not supply the required UHID virtual-device/CTAP2 ClientPIN service path. No SyntraKey crate, source, service, package, key provider, or prototype is created.
+- The Required UP/UV matrix remains a proposed security acceptance contract. Registration UP/UV flags under `attestation: none` are browser-delivered and not cryptographically attested; every approval-time assertion must still carry signed UP=1 and UV=1 after successful verification. No real assertion ceremony has established enforcement.
+- **B0 remains PARTIAL / BLOCKED.** No independent third-party security review; no production parser integration; no API-level serialized Required-option regression tests; no interactive Debian 13 browser ceremony; no physical FIDO2 key control ceremony; no SyntraKey UHID/CTAP2/ClientPIN browser ceremony; no production credential lifecycle; and no BE/BS policy decision. The documented host evidence remains Linux Mint 22.3, not the first-release Debian 13 target. The headless localhost probe did not invoke registration/assertion or authenticator discovery.
+- The isolated strict duplicate-key JSON guard and its Rust 1.88 native/Miri/fuzz results remain outside the Guardian repository. They are not integrated into Guardian and are not independent security assurance. The full Miri suite remained incomplete as documented. No existing B0 limitation is represented as closed by this rebase.
+- `docs/B0_SECURITY_REVIEW_PACKAGE.md` now points to PR #44 exact base `7c6b2f3...`; its `As of: 2026-12-16` and evidence status are retained to avoid implying a new external review or a new ceremony.
+- All older PR #45 chronological checkpoints remain appended as historical evidence. This checkpoint supersedes their prior parent/base/head pointers, not their dated test or host observations.
+
+### Scope and validation
+
+- No Guardian Rust source/tests, dependencies, Cargo manifests/lockfiles, workflows, runtime configuration, credentials, authenticator, device permissions, UHID kernel state, GitHub permissions/rulesets, production integration, or repository operations were changed.
+- The PR #44 implementation plan remains documentation/design and does not authorize Slice B implementation. B0 remains read-only/assessment-only; SyntraKey prototype work and all production use require separate explicit approval.
+- Markdown/link validation — **PASS**: 58 links scanned across the four substantive B0/design documents; all relative links resolve.
+- Document structure — **PASS**: 1,138 lines and 46 level-two sections across the four substantive B0/design documents.
+- `cargo fmt --all -- --check` — **PASS** (no Rust source files changed).
+- `git diff --check` — **PASS**.
+- No Rust `cargo check`/test/Clippy rerun is needed for this docs-only rebase; all source/test gates are inherited from exact verified parent PR #44 `7c6b2f3...`, and PR #45 adds no Rust source/tests.
+
+### Remote handoff
+
+- PR #45 remains local only at this checkpoint. Before pushing, verify its remote branch still points to exact old head `51c50936fe3684422331556879858cb6a5fe231c`; update with an explicit `--force-with-lease` against that SHA and read back both remote head and PR base.
+- Keep PR #45 **OPEN / DRAFT / UNMERGED** and preserve B0's **PARTIAL / BLOCKED** status. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license-policy checks must pass before considering any later action.
