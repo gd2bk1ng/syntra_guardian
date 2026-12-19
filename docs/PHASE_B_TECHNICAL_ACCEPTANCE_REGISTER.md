@@ -1,7 +1,7 @@
 # Phase B Draft Stack — Technical Acceptance Register
 
 **Review checkpoint:** 2026-12-19
-**Repository main:** `c6b697ec07625507fbe9bc13d77848b8d3920efa`
+**Repository main:** `f42de70408ce470471cea589b2b1f18c90798f9e`
 **Status:** PRELIMINARY ASSISTANT-ASSISTED MAINTAINER REVIEW — NOT INDEPENDENT SECURITY ASSURANCE
 **Disposition:** PRs #36–#45 remain OPEN / DRAFT / UNMERGED. No production authorization, agent, or side-effect integration is accepted by this register.
 
@@ -9,26 +9,26 @@
 
 This register records a read-only review of the current GitHub PR heads, changed files, source and design documents for Phase B PRs #36–#45. The review inspected the coordinator prototype (#36–#39), durable authorization ingress plan (#40), canonical authorization document (#41), WebAuthn/approval design and amendments (#42–#43), implementation plan (#44), and SyntraKey foundation/UP-UV assessment (#45).
 
-All ten PRs have five required exact-head checks completed successfully: Guardian CI (format/check/test/Clippy), Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, and Third-party License Policy — 50/50 required contexts at the readback. This confirms those revisions passed the repository's automated checks. It does **not** establish design acceptance, independent second-person review, authenticated human approval, production security, or permission to merge.
+All ten live PR heads were re-read on 2026-12-19. Each has five required exact-head contexts passing (Guardian CI format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, and Third-party License Policy) and its aggregate CodeQL check passing: 50/50 required contexts and 10/10 aggregate CodeQL checks. This confirms automated checks only; it does **not** establish design acceptance, independent second-person review, authenticated human approval, production security, or permission to merge.
 
-This is an assistant-assisted source/design review. It is not an independent security audit, penetration test, formal verification, auditor opinion, or SOC 2 assurance evidence. No code execution or mutation of these draft branches was performed during the review.
+This is an assistant-assisted source/design review. It is not an independent security audit, penetration test, formal verification, auditor opinion, or SOC 2 assurance evidence. No PR source/test executable was run and no draft branch was mutated during this review.
 
 ## 2. Current stack and disposition
 
 | PR | Current head | Current base | Reviewed scope | Disposition |
 |---:|---|---|---|---|
-| #36 | `9836e61c12f4eca4fca6442c030349cba3fa6d64` | `main`; historical fork/base SHA `a2622865fdb56a6eda9d36a6aedcd12185c4337c` (current main at review: `c6b697ec07625507fbe9bc13d77848b8d3920efa`) | In-memory capability coordinator prototype; module is test-only | Keep draft; blockers B1–B5 |
-| #37 | `f536131dd74560f577031723491362af4b6d0a81` | #36 at its head | Coordinator sequencing, counters, concurrency and evidence ordering | Keep draft; positive hardening, parent acceptance required |
-| #38 | `b910a75a32c83611af9cf3d7c2fdd31b1296aefc` | #37 at its head | Settlement overflow preflight and conservative unknown outcome | Keep draft; retain B5 accounting-invariant hardening |
-| #39 | `78bda8c253bbadb3d5701d52df761550989fb035` | #38 at its head | One-time authorization-event consumption | Keep draft; process-local replay protection only |
-| #40 | `2dbdd11868df3d13fa91a34c0d1f02515ea4f197` | #39 at its head | Design for authenticated/durable ingress and replay-safe transaction | Keep draft; design only |
-| #41 | `0742f35df1709ad08a3be0874cf5bcc3ed40986f` | #40 at its head | Canonical authorization model, deterministic encoding and digest | Keep draft; no authenticator or coordinator integration |
-| #42 | `b05cda0c6acc195e9093594dea359bbfa8a3add5` | #41 at its head | WebAuthn approval design | Keep draft; design only |
-| #43 | `4e653522da4ec33317f1ef706c8e87c6a4fd26cc` | #42 at its head | Origin, client-data JSON and duplicate-member security requirements | Keep draft; implementation remains gated |
-| #44 | `7193531d9e457f547e4dfd33b656cdfd2fe0e353` | #43 at its head | Slice B implementation sequence and B0 preflight | Keep draft; B0 not complete |
-| #45 | `51c50936fe3684422331556879858cb6a5fe231c` | #44 at its head | SyntraKey authenticator assessment and UP/UV acceptance matrix | Keep draft; PARTIAL / BLOCKED |
+| #36 | `9836e61c12f4eca4fca6442c030349cba3fa6d64` | `main` (remote main: `f42de70408ce470471cea589b2b1f18c90798f9e`; PR metadata last reported base OID: `a2622865fdb56a6eda9d36a6aedcd12185c4337c`) | In-memory capability coordinator prototype; module is test-only | Keep draft; B1–B4 and B5 at this head; checked fix added in #38 |
+| #37 | `f536131dd74560f577031723491362af4b6d0a81` | #36 at `9836e61...` | Coordinator sequencing, counters, concurrency and evidence ordering | Keep draft; positive hardening, parent acceptance required |
+| #38 | `3d37744777a7458ae5b1b5f3bec884ed927f9dfa` | #37 at `f536131...` | Checked settlement arithmetic and conservative unknown outcome | Keep draft; B5 underflow addressed; state bounds remain open |
+| #39 | `b6c94ff726ebb3986bc495438cc6e68abe1347f4` | #38 at `3d377...` | One-time in-process authorization-event consumption | Keep draft; authentication and durable replay protection remain open |
+| #40 | `9fa16dcc6bf3835c99eda695664d7b571477b515` | #39 at `b6c94...` | Design for authenticated/durable ingress and replay-safe transaction | Keep draft; design only |
+| #41 | `cd4a7a96ff6dc176f3225a7143961306941fbb1f` | #40 at `9fa16...` | Canonical authorization model, deterministic encoding and digest | Keep draft; no authenticator or coordinator integration |
+| #42 | `343d1472ec33a8c2a08c774a6ea447dea325c026` | #41 at `cd4a...` | WebAuthn approval design | Keep draft; design only |
+| #43 | `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d` | #42 at `343d...` | Origin, client-data JSON and duplicate-member security requirements | Keep draft; implementation remains gated |
+| #44 | `7c6b2f3952645fc6412fb4c8697e5207d727f1b2` | #43 at `060bd...` | Slice B implementation sequence and B0 preflight | Keep draft; B0 not complete |
+| #45 | `9a33edec64026c8db060cf251bd3c12ff55c9e10` | #44 at `7c6b2f3...` | SyntraKey authenticator assessment and UP/UV acceptance matrix | Keep draft; PARTIAL / BLOCKED |
 
-GitHub currently reports the intended predecessor chain for all ten PRs. No merge, rebase, branch deletion, force push, or close is part of this review. The oldest PR #36 is based on an earlier `main` checkpoint. An isolated temporary Git comparison from that base to current `main` found 13 intervening paths, all under `docs/`; no source, Cargo manifest/lockfile, build, or workflow path changed in that specific interval. This suggests low code-conflict risk, but does not remove the need for an exact-base rebase and fresh checks before eventual acceptance.
+GitHub reports PRs #37–#45 based on the exact immediately preceding PR head; all ten remain OPEN / DRAFT / UNMERGED and GitHub reports them mergeable. PR #36 targets `main`; GitHub reports its head as `9836e61c12f4eca4fca6442c030349cba3fa6d64` and its recorded base OID as `a2622865fdb56a6eda9d36a6aedcd12185c4337c`, while current remote `main` is `f42de70408ce470471cea589b2b1f18c90798f9e`. From their common ancestor, current `main` is 44 commits ahead and PR #36 is 22 commits ahead. The intervening mainline delta is 14 documentation paths (930 insertions, 20 deletions), with no changes under `src/`, `Cargo.toml`, `Cargo.lock`, or `.github/`. This lowers source-conflict risk but does not accept the prototype or authorize a rebase. The current roadmap explicitly requires file-by-file review first and says not to batch-rebase or merge the chain. No Phase B branch has been rebased, retargeted, merged, force-pushed, closed, or deleted in this follow-up.
 
 ## 3. Positive implementation/design observations
 
@@ -70,7 +70,7 @@ The grants, reservations, consumed-event map, operation/idempotency sets and evi
 
 ### B3 — Bind the full immutable operation request through the evidence chain
 
-The current reservation stores grant ID, operation kind, usage counters and state—not the complete `OperationRequest`. `OperationPermit` retains a weak ledger reference, reservation ID and settled flag. `EvidenceEvent` omits the exact operation ID/idempotency key, principal, task, repository identity, base/candidate revisions, path, policy digest/version, resource request and canonical authorization-document digest. Future host code must bind the same immutable request and digest to verified approval, grant, reservation, permit, adapter receipt and evidence, with versioned mapping/equivalence tests.
+PR #39 improves grant-issuance attribution: the `grant_issued` event records the caller-supplied authorization event ID and digest. It does not complete operation-level binding. The current reservation still stores grant ID, operation kind, usage counters and state—not the complete `OperationRequest`; `OperationPermit` retains a weak ledger reference, reservation ID and settled flag. Reservation/settlement `EvidenceEvent` records leave authorization-event ID/digest empty and omit the exact operation ID/idempotency key, principal, task, repository identity, base/candidate revisions, path, policy digest/version, resource request and canonical authorization-document digest. A host implementation must bind the same immutable request and digest from verified approval through grant, reservation, permit, adapter receipt and evidence, with versioned mapping/equivalence tests.
 
 ### B4 — Do not accept caller-asserted “not started” as proof
 
@@ -78,11 +78,11 @@ The current reservation stores grant ID, operation kind, usage counters and stat
 
 ### B5 — Detect accounting invariant underflow and bound state
 
-`subtract_usage` and `decrement` still use saturating subtraction. If a reserved counter is missing or too small, the code can silently convert the inconsistency to zero instead of poisoning the ledger. Future hardening should use checked subtraction, fail closed on any underflow/missing entry, and add direct adversarial tests. Add bounded quotas/retention for grants, reservations, operation IDs, idempotency keys and evidence; memory exhaustion must not silently compromise availability or auditability.
+At PR #36 and #37, settlement used saturating subtraction. PR #38 (head `3d37744777a7458ae5b1b5f3bec884ed927f9dfa`) replaced this with `checked_sub_usage` and checked per-operation decrement; inconsistent/missing reserved counters poison the ledger and fail closed before evidence/state mutation. The PR #38 tests directly exercise each reserved dimension and missing/zero per-operation counters. **The underflow sub-requirement is addressed in the later stack.** B5 remains open for the separate state-growth issue: grants, reservations, consumed authorization IDs, operation IDs, idempotency keys and the in-memory evidence vector have no lifetime quotas/retention policy. Bounded admission, retention/compaction rules and exhaustion tests are still required before a durable service.
 
 ### B6 — Integrate the canonical document without weakening its scope
 
-The canonical v1 document includes host/principal/audience, separate base and candidate repository identities, network egress, secret visibility, max retries, max patch bytes, trust epoch and UTC expiry. The earlier coordinator `AuthorizationRecord`/`GrantScope` model does not represent all those fields and no verified adapter currently consumes the canonical digest. Before production, define one versioned mapping; refuse any field/policy the adapter cannot enforce; bind the canonical digest end-to-end; and prove equality of normalized authority through issuance, request validation and evidence. Do not maintain two independent parsers/scope validators with different grammars.
+The canonical v1 document includes host/principal/audience, separate base and candidate repository identities, network egress, secret visibility, max retries, max patch bytes, trust epoch and UTC expiry. The earlier coordinator `AuthorizationRecord`/`GrantScope` model does not represent all those fields and no verified adapter currently consumes the canonical digest. The two validators also differ in accepted repository-name characters and limits (256 vs 255 bytes; the coordinator permits colon/underscore and does not enforce the canonical component edge rules), and their branch-ref limits differ (512 vs 1,024 bytes). Before production, define one versioned mapping; refuse any field/policy the adapter cannot enforce; bind the canonical digest end-to-end; and prove equality of normalized authority through issuance, request validation and evidence. Do not maintain two independent parsers/scope validators with different grammars.
 
 ### B7 — Enforce TTL and actual usage at the host boundary
 
@@ -94,7 +94,7 @@ The canonical task-summary validator rejects control characters but does not exp
 
 ### B9 — Reconcile historical parent references
 
-The actual GitHub PR bases currently chain #36–#45 correctly. Some documents embed historical parent SHAs that differ from the current predecessor head. An isolated comparison of each historical/current parent pair found the same 22 changed paths: two workflow additions, a `src/main.rs` generic-error/help update, packaging/license files and documentation; no Cargo manifest or lockfile changed. These are historical checkpoint pins, not the current branch base. Before acceptance, label them explicitly as original/historical parent revisions and separately record each current PR base/head. Do not infer a broken live PR base from stale text, and do not rewrite/rebase the stack out of order.
+The live GitHub bases for PRs #37–#45 are the exact current predecessor heads shown in §2. Historical SHA references embedded in older checkpoint notes are not themselves live PR base refs and must be labelled as historical when reconciled. The earlier 22-path comparison concerns those historical parent references; it is distinct from the 14-path, documentation-only mainline delta from PR #36's current recorded fork point. Keep the live PR metadata and historical checkpoint references separate. Do not rewrite/rebase the stack out of order.
 
 ## 5. Slice B / SyntraKey B0 remains blocked
 
@@ -123,9 +123,25 @@ This comparison is registry/repository metadata and documentation review only. I
 ## 6. Decision and next sequence
 
 1. Keep PRs #36–#45 OPEN / DRAFT / UNMERGED. Their passing checks are necessary but not sufficient.
-2. Address B1–B8 in the prototype/design or in a reviewed follow-on before proposing a production adapter.
-3. Clarify historical parent metadata in a controlled, sequential update; any changed head must receive fresh exact-head required checks.
-4. Rebase #36 onto current `main` only after its acceptance changes are settled. Then rebase each child #37–#45 sequentially only when its immediate parent head is fixed; do not update multiple stack heads concurrently.
-5. Do not describe Phase B as a working human approval system, durable authorization service, production agent, or SOC 2 control.
+2. Address B1–B4 and B6–B8 before proposing a production adapter; treat B5 reserved-counter underflow as fixed in PR #38 but keep its unbounded-state requirement open.
+3. Complete independent security review and the real Debian 13/browser, physical FIDO2, and any approved SyntraKey ceremonies before closing B0.
+4. Reconcile historical parent metadata in a controlled, sequential update; any changed head must receive fresh exact-head required checks.
+5. Rebase #36 onto current `main` only after acceptance changes are settled, then rebase each child sequentially from its fixed immediate parent. Do not batch-rebase or merge.
+6. Do not describe Phase B as a working human approval system, durable authorization service, production agent, or SOC 2 control.
 
-**No Phase B branch, PR, source file, dependency, workflow, existing worktree, or repository setting was changed by this review.**
+**This follow-up changed only this acceptance-register document on a separate review branch. No Phase B PR branch, Guardian source, dependency, workflow, existing worktree, or repository setting was changed.**
+
+## 7. Follow-up read-only reconciliation — 2026-12-19
+
+This update refreshes the live head/base ledger in §2 and corrects two findings against the exact source at the current PR heads:
+
+- **PR #38 / B5:** checked reserved-counter subtraction and adversarial underflow handling are present in the descendant stack. The previous blanket statement that saturating subtraction remains is stale. Bounded state and retention remain unimplemented.
+- **PR #39 / B3:** grant-issuance evidence now includes the authorization event ID/digest. Operation reservation/settlement evidence still lacks those fields and the complete immutable operation request. End-to-end request binding remains open.
+- **PR #39 / B1–B2:** event-ID consumption is serialized with grant issuance and evidence append inside one in-memory ledger. The record remains caller-supplied and unauthenticated; process restart loses the replay set. This is not cryptographic approval or durable replay protection.
+- **B4:** the permit API still accepts caller-selected ReleasedNotStarted; no adapter-start proof or trusted cancellation receipt exists.
+- **B6–B8:** canonical-document integration/mapping, one consistent validation grammar, host-enforced TTL and measured usage, and safe rendering/rejection of bidi/format/default-ignorable task-summary characters remain unresolved.
+- **B0:** remains PARTIAL / BLOCKED. There is still no completed interactive Debian 13 registration/assertion ceremony, physical-key control ceremony, SyntraKey UHID/CTAP2/ClientPIN ceremony, or independent third-party security review. No dependency or authenticator is selected.
+
+The current-main comparison was made from the exact PR #36 fork base a2622865fdb56a6eda9d36a6aedcd12185c4337c to origin/main at f42de70408ce470471cea589b2b1f18c90798f9e. The delta contains 14 documentation paths and no source, Cargo manifest/lockfile, or GitHub workflow/configuration paths. This is a conflict-risk observation only, not technical acceptance. All ten live PRs remain open drafts and their five required checks plus aggregate CodeQL passed at the exact heads listed in §2.
+
+This is still an assistant-assisted, read-only source/design review. It is not independent security assurance, penetration testing, formal verification, SOC 2 evidence, or authorization to merge or implement. No production code, dependency, runtime, authenticator, credential, permission, or repository setting was changed.
