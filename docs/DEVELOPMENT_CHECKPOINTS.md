@@ -445,3 +445,38 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - PR #39 exact-head Guardian CI and Rust 1.88 MSRV are **PASS**, CodeQL Actions is **PASS**, and CodeQL Rust is still **IN PROGRESS** at this checkpoint. PR #40 and PR #41 must remain local until their immediate parent gates complete in sequence.
 - After PR #39 CodeQL Rust succeeds, push PR #40 with a lease against old remote head `727f654...`, verify its exact base/head, and wait for its fresh exact-head Guardian CI/MSRV/CodeQL Rust/Actions. Only then push PR #41 with a lease against old head `773eb333...` and verify its fresh checks.
 - Keep PR #41 **DRAFT**. Continue PRs #42–#45 in order, preserving all worktrees, exact old-base SHAs, and append-only checkpoints. No merge, implementation approval, or production authority is granted by this validation document.
+
+
+## Incremental checkpoint — 2026-12-19: PR #41 canonical authorization rebase onto verified PR #40
+
+### Parent and rebase provenance
+
+- PR #40 is fully verified and remains **OPEN / DRAFT** at head `9fa16dcc6bf3835c99eda695664d7b571477b515`, based on PR #39 `b6c94ff726ebb3986bc495438cc6e68abe1347f4`. Exact-head Guardian CI format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, and third-party license policy all **PASS**.
+- PR #41 original remote head was `0742f35df1709ad08a3be0874cf5bcc3ed40986f`, with old base PR #40 head `2dbdd11868df3d13fa91a34c0d1f02515ea4f197`. The remote ref was read before rebase; the original branch and prior worktrees were preserved.
+- Replayed all 22 PR-specific commits from exact old base `2dbdd11...` onto verified PR #40 `9fa16dc...`. Source/test and feature documentation commits replayed without source conflicts. One conflict occurred only in append-only `docs/DEVELOPMENT_CHECKPOINTS.md`; both current PR #40 and historical PR #41 checkpoint entries were retained.
+- New rebased PR #41 head before the final documentation synchronization: `1c93f9503ee410327c19dcb317e066ff3938e77c`; merge base exactly equals PR #40 `9fa16dcc6bf3835c99eda695664d7b571477b515`; 22 PR-specific commits are present.
+- Unique PR #41 patch is four files: `src/authorization_document.rs`, private module registration in `src/lib.rs`, `docs/PHASE_B_CANONICAL_AUTHORIZATION.md`, and this append-only checkpoint.
+
+### File review and outstanding display-integrity requirement
+
+- The canonical authorization data model remains private to the crate and is not wired into CLI, authentication, approval, challenge creation/consumption, grant issuance, persistence, or any operation adapter. It provides bounded validation, deterministic encoding, SHA-256 digest, and pure state-transition vocabulary only.
+- The current source retains the prior corrective hardening for DNS-only allowlists (IPv4 literals rejected; IPv6 rejected by DNS grammar), exact portable path namespace, and PR #38 checked-subtraction/PR #39 one-time event-consumption changes in the inherited capability prototype.
+- The fixed schema-v1 canonical test vector remains 763 bytes with SHA-256 `947bfb42f9c38d155287bd78866d0e65ac1bb12fd0940fe23f101406b19bba53`; no field tag, encoding, or digest algorithm changed.
+- The scoped PR #41 review comment about Unicode bidi/invisible text remains **OPEN** as a future presentation-integrity gate. The schema preserves exact UTF-8 and rejects Unicode control characters, but `validate_text()` does not reject all format/default-ignorable characters. The canonical schema document now states that a future trusted approval UI must visibly escape or reject such input, preserve the underlying bytes/digest, and test at least U+202E, U+2066–U+2069, and U+200B (including directionality isolation between untrusted text and host-verified scope). This is not implemented or claimed as resolved here.
+- Corrected a duplicated candidate-repository line in the canonical test-vector documentation and updated the schema document's parent metadata to the verified PR #40 head `9fa16dc...`.
+- The earlier December 14 PR #41 checkpoint above is retained as historical evidence for its old parent/head and test results. This December 19 checkpoint supersedes those branch/base/head/status details.
+
+### Exact local verification
+
+- The original pre-rebase snapshot was separately checked while preparing the rebase; its run result is recorded only as preliminary evidence. The authoritative local gate results for the final documentation-synchronized rebased head are recorded below after the rebase and current-base changes.
+- `cargo fmt --all -- --check` — pending final exact-head run.
+- `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` — pending final exact-head run.
+- `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` — pending final exact-head run.
+- `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` — pending final exact-head run.
+- `git diff --check` — pending final docs synchronization check.
+
+### Remote handoff
+
+- PR #41 remains local only at this checkpoint. Before pushing, verify remote PR #41 still points to exact old head `0742f35df1709ad08a3be0874cf5bcc3ed40986f`; then use `--force-with-lease` against that SHA and read back remote head and PR base.
+- PR #41 must remain **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license checks must pass on the final pushed head. Do not merge or mark ready.
+- The canonical data-model tests do not authorize Slice B, WebAuthn, credential enrollment/recovery, SQLite, IPC, SyntraKey, production authorization, or real side effects. Continue PRs #42–#45 sequentially only after each exact parent has been pushed and all hosted gates have passed.
