@@ -461,3 +461,36 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - PR #39 exact-head hosted Guardian CI, Rust 1.88 MSRV, and CodeQL Rust/Actions checks must complete successfully before pushing/advancing PR #40. At this checkpoint, fresh checks for PR #39 head `96ab330...` are still running.
 - PR #40 remote branch remains at previous head `727f6548409c03797dd762c27564d4978b642377`; after PR #39 gates pass, push with a force-with-lease against that exact SHA, verify remote read-back and base SHA, update PR metadata, and poll fresh exact-head checks.
 - Keep PR #40 **DRAFT**. Continue PRs #41–#45 sequentially only after each parent is fixed and verified. No implementation, merge, release, or production authority is authorized by this design document.
+
+
+## Incremental checkpoint — 2026-12-19: PR #40 design rebase onto fully verified PR #39
+
+### Parent and rebase provenance
+
+- PR #39 is fully verified and remains **OPEN / DRAFT** at head `b6c94ff726ebb3986bc495438cc6e68abe1347f4`, based on PR #38 `3d37744777a7458ae5b1b5f3bec884ed927f9dfa`. Its exact-head hosted checks all pass: Guardian CI format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, and third-party license policy.
+- PR #40 original remote head was `2dbdd11868df3d13fa91a34c0d1f02515ea4f197`, with old base PR #39 head `78bda8c253bbadb3d5701d52df761550989fb035`. The remote ref was read back before rebase; original branch/worktrees were preserved.
+- Replayed the eight PR-specific commits from exact old base `78bda8c...` onto verified PR #39 head `b6c94ff...`. The design document changes replayed without source conflicts. One conflict occurred only in the append-only `docs/DEVELOPMENT_CHECKPOINTS.md`; both the current PR #39 checkpoint and the superseded historical December 14 PR #40 checkpoint were retained.
+- New rebased PR #40 head before this documentation update: `90a7a8704f4600842b3046dac032fbddd8278050`; merge base exactly equals PR #39 `b6c94ff...`; eight PR-specific commits are present.
+- The unique PR #40 patch is documentation-only: `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md` (508 lines) and this append-only checkpoint log. The document's parent metadata has been synchronized to PR #39 head `b6c94ff...`.
+
+### Design review and retained boundary
+
+- The plan specifies the host-side trust architecture for authenticated maintainer approval and durable one-time authorization: separate agent/approval channels, a dedicated host service identity, immutable canonical-scope binding, host-generated request/challenge/event IDs, authenticator and credential lifecycle, transactional challenge/event/grant/evidence issuance, request-level uniqueness, crash/restart and ambiguous-response reconciliation, revocation/expiry/time, evidence integrity, backup/restore/anti-rollback, and external-side-effect idempotency/reconciliation.
+- It recommends a single-host SQLite backend only as a future design target, with local-filesystem/locking/flush constraints, WAL and full durability semantics, bounded busy handling, a consistent backup procedure, and explicit refusal to claim multi-host semantics. It does not add SQLite or any dependency.
+- Acceptance criteria require adversarial authenticator, replay/concurrency, transaction/crash, storage-fault, revocation-race, evidence-tamper, isolation, and stale-backup tests. Implementation is split into separately approved slices A–E; no slice implicitly authorizes the next.
+- The document explicitly excludes agent-mediated enrollment/approval/recovery, real filesystem/process/network/GitHub/model/deployment adapters, repository writes, commits, pushes, review publication, merges, releases, deployment, autonomous merge authority, multi-host coordination, and SOC 2 certification claims.
+- No Rust source, tests, dependencies, workflows, GitHub App permissions, rulesets, branch protections, credentials, or runtime behavior changed. This PR is architecture/design only, not implementation approval.
+- The older December 14 PR #40 checkpoint above is retained as historical evidence for its earlier parent/head and check state. This December 19 checkpoint supersedes its parent/base/head/status details.
+
+### Document validation
+
+- Relative-link validation for `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md` — **PASS** (no relative Markdown links in the design document).
+- `cargo fmt --all -- --check` — **PASS** (no Rust files changed).
+- `git diff --check` — **PASS**.
+- Rust gates are inherited from exact verified parent PR #39 head `b6c94ff...`; no source/test changes are present in PR #40.
+
+### Remote handoff
+
+- This PR #40 rebased/doc-synchronized head is local only at this checkpoint. Before pushing, verify remote PR #40 still points to exact old head `2dbdd11868df3d13fa91a34c0d1f02515ea4f197`; update with `--force-with-lease` against that exact SHA and read back both remote head and PR base.
+- PR #40 remains **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and license-policy checks must pass on the final pushed head. Do not merge or mark ready.
+- After PR #40's exact-head hosted checks pass, continue sequentially through PR #41–#45 using each recorded old parent SHA and separate worktrees. Preserve their design/assessment-only boundaries and all original branch/worktree/evidence state.
