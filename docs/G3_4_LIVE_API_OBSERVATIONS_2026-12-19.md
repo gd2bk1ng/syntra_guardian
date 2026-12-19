@@ -35,7 +35,7 @@ External public PR: [kubernetes/kubernetes#141664](https://github.com/kubernetes
 | Limitations | 3 |
 | `GDN-DIFF-001` | not_evaluated |
 
-Guardian inspected all 347 returned file entries, and the report did not include the listing-truncated/page-bound limitation. The collector source uses `per_page=100` and declares the file list complete only after receiving a page with fewer than 100 entries. The count and source semantics are consistent with a successful four-page listing (100 + 100 + 100 + 47). The report does not preserve an explicit per-request trace, so the exact page sequence is inferred from the complete count and implementation—not independently logged.
+Guardian inspected all 347 returned file entries, and the report did not include the listing-truncated/page-bound limitation. The collector source uses `per_page=100` and declares the file list complete only after receiving a page with fewer than 100 entries. A separate direct read-only GitHub API readback on 2026-12-19 requested the same PR file endpoint with `per_page=100` for pages 1–4 and returned counts of **100, 100, 100, and 47** respectively (347 total). The four page responses contained **347 unique file paths and zero duplicates**. The private, owner-only readback snapshot is retained locally (SHA-256 `69edf04f9d67a74e66b0a60f69fbabbff42e17bfd9be0974ea98c07e0f4bb63c`). This independently confirms GitHub's current page structure for the exact PR base/head above. It still does **not** provide a per-request trace of Guardian's earlier HTTP session, so do not claim it proves which page responses Guardian itself received.
 
 The report remained incomplete because one or more files had no patch (for example generated, binary, or oversized files). It correctly set `input_complete=false`, reported patch-coverage limitations, and left the diff-dependent check unevaluated. It was not a clean review.
 
@@ -47,14 +47,16 @@ Source references at the code checkpoint preceding the documentation-only PR #92
 
 This public Kubernetes PR was used only as an operational pagination test. It is not part of the private 12-case blinded accuracy sample and must not be counted as evaluation-quality evidence.
 
-## 4. Remaining live validation gaps
+## 4. Local mock coverage versus remaining live validation gaps
 
-The following remain OPEN:
+The repository's local mock-server suite already covers later-page HTTP 500 failure without partial success, malformed JSON, redirects, 401/403/404/429/500 status rejection without body echo, response-size bounds, and a slow-drip total-request deadline. Those tests exercise deterministic local responses, not GitHub's live failure behavior.
 
-- later-page fetch failure after one or more earlier pages succeed;
-- malformed or partial live GitHub response payloads;
+The following remain OPEN as live operational observations:
+
+- a later-page fetch failure from GitHub after one or more earlier pages succeed;
+- malformed or partial payloads received from the live GitHub API;
 - live transport/read failures and timeout behavior;
-- primary and secondary rate-limit responses, reset handling, and operator behavior around reset;
+- actual primary and secondary rate-limit responses, reset headers, and operator behavior around reset;
 - independently documented success after a genuine transient network or rate-limit failure has recovered.
 
 No malformed response, outage, timeout, rate limit, or secondary-rate-limit condition was artificially induced. The approved no-automatic-retry/fail-closed policy remains unchanged.
