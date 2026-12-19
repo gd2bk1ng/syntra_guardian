@@ -56,7 +56,7 @@ A finding that arises only from missing patches or incomplete file coverage must
 
 Only after labels are frozen:
 
-1. Run the same pinned Guardian engine against each frozen PR once, using the ordinary public-repository invocation without `--trust-config` or trusted-mode flags.
+1. Before each run, construct a child process environment that explicitly removes `GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_APP_TOKEN`, `GITHUB_PAT`, `GITHUB_API_TOKEN`, `SYNTRA_GITHUB_APP_CLIENT_ID`, `SYNTRA_GITHUB_APP_INSTALLATION_ID`, and `SYNTRA_GITHUB_APP_PRIVATE_KEY_PATH`. Verify only that these variable names are absent; never print, log, or record values. Do not use GitHub CLI authentication or substitute another App identity. If a credential-bearing environment cannot be reliably excluded, mark the run `AUTH_MODE_UNVERIFIED` and do not treat it as an anonymous-path result. Run the same pinned Guardian engine against each frozen PR once, using the ordinary public-repository invocation without `--trust-config` or trusted-mode flags.
 2. Record the exact Guardian commit, package version, rule-set/rule versions, invocation mode, UTC execution time, PR base/head SHAs, report schema, and all input-coverage/completeness fields.
 3. Preserve the full JSON report and stderr privately with integrity hashes. Do not commit raw PR reports, copied patches, source snapshots, or sensitive repository content.
 4. Do not silently retry failures or replace incomplete results. Record collection errors, missing patches, pagination stop reasons, response limits, and timeouts as their own outcomes.
