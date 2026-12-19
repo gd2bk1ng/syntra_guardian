@@ -398,3 +398,98 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - This PR #40 rebased/doc-synchronized head is local only at this checkpoint. Before pushing, verify remote PR #40 still points to exact old head `2dbdd11868df3d13fa91a34c0d1f02515ea4f197`; update with `--force-with-lease` against that exact SHA and read back both remote head and PR base.
 - PR #40 remains **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and license-policy checks must pass on the final pushed head. Do not merge or mark ready.
 - After PR #40's exact-head hosted checks pass, continue sequentially through PR #41–#45 using each recorded old parent SHA and separate worktrees. Preserve their design/assessment-only boundaries and all original branch/worktree/evidence state.
+
+
+## Incremental checkpoint — 2026-12-14: PR #41 canonical validation hardening
+
+### PR #41 rebase and source review
+
+- PR #41 `feat(agent): add canonical authorization document v1` was rebased from its recorded original PR #40 base `f6382ca8007e71eaf7afcd45af42e87aa8c631ca` onto the updated PR #40 head `727f6548409c03797dd762c27564d4978b642377`. All 18 PR-specific commits replayed cleanly.
+- Rebased implementation head before the corrective review commit: `4350b4abf73041a2a02d5f87c0a122cacb2ea84f`. The unique original patch was limited to `src/authorization_document.rs`, private registration in `src/lib.rs`, and `docs/PHASE_B_CANONICAL_AUTHORIZATION.md`.
+- File-by-file review identified two contract mismatches before any remote push: the DNS allowlist validator accepted IPv4 literals despite the documented DNS-name-only policy; the canonical authorization path validator was looser than the already-approved Phase B portable-path grammar used by the coordinator.
+- Corrective source/document commit: `5f4b9a648c68f770cf81dcab970b097abd6476ff` (`fix(agent): align canonical scope validation`). DNS validation now rejects IPv4 literals; IPv6 literals remain invalid under the DNS-label grammar. The path namespace now matches the coordinator: 256 paths, 128 KiB aggregate bytes, 512 bytes/path, 32 components, 128 bytes/component, ASCII-only, exact case-sensitive paths, no empty/dot/parent components, trailing dot/space, Windows-invalid characters/device-name stems, `.git` components, or case-insensitive prefix collisions. Interior spaces remain valid; trailing spaces do not.
+- Added adversarial tests for IPv4 rejection, `.git` in mixed case, Windows reserved device names (including extensions), trailing dot/space, invalid characters, case-fold prefix collisions, path/component/count bounds, and permitted interior spaces. Updated the canonical schema document to describe the enforced path limits and exact DNS policy. No canonical encoding field, tag, digest algorithm, or fixed test vector changed.
+- Exact local verification on source/test head `5f4b9a648c68f770cf81dcab970b097abd6476ff`: `cargo fmt --all -- --check` **PASS**; `cargo check --all-targets --locked` **PASS**; `cargo test --all-targets --locked` **PASS** (223 tests: 116 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary; zero failures); `cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` and `git diff --check origin/architecture/phase-b-auth-ingress-durable-consumption...HEAD` **PASS**.
+- The module remains private and disconnected from authentication, approval, challenge, grant issuance, persistence, and execution paths. This slice provides deterministic validation/encoding/digest and pure state-transition vocabulary only. It does not implement WebAuthn, SQLite, IPC, an approval UI, production authorization, or real side effects.
+- The local rebased branch is not yet pushed at this checkpoint. GitHub PR #41 remains on its original head `15ef2c52b62089918852436f47e9018f1093a9c1`; its base branch now resolves to updated PR #40 head `727f654...`. Push must use a force-with-lease against that exact old remote head and verify the read-back SHA before updating PR metadata.
+
+### Hosted status and next actions
+
+- At the previous status poll, PR #38 hosted checks were all **PASS**; PR #39 CodeQL Rust was **IN PROGRESS**; PR #40 CI/MSRV/CodeQL Rust were **IN PROGRESS**, while CodeQL Actions was **PASS**. Re-poll each exact SHA rather than carrying these states forward.
+- After pushing PR #41, verify its base is the exact PR #40 head `727f654...`, verify only the expected three feature files plus `docs/DEVELOPMENT_CHECKPOINTS.md` are in its unique diff, and wait for fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions.
+- Keep PR #41 draft pending exact hosted checks and review. Then rebase PR #42 from its recorded old parent PR #41 head `15ef2c52b62089918852436f47e9018f1093a9c1` onto the new PR #41 head. Continue PRs #43–#45 sequentially, preserving each original old-base SHA and using separate worktrees and force-with-lease pushes.
+- All Slice B authentication, credential, WebAuthn, SQLite, IPC, SyntraKey, package, and production-integration work remains blocked until its specific B0 decisions/evidence gates and explicit approval. Passing the canonical-document tests does not authorize those implementations.
+
+
+## Incremental checkpoint — 2026-12-14: PR #41 canonical authorization document rebased onto current PR #40
+
+### Parent and rebase reconciliation
+
+- PR #40's rebased local head is `bddf815b05a1b550f32ac85879dccd5559260b09`, based on PR #39 `96ab3304091d0efa58c128c4edb5e7c51d447fd5`.
+- PR #41 was rebased from its immediately previous parent PR #40 head `727f6548409c03797dd762c27564d4978b642377` onto updated PR #40 head `bddf815...`. All 20 PR-specific commits replayed; the only conflict was the append-only checkpoint tail, resolved by preserving both PR #40 and PR #41 history. No source conflict occurred and no commit was skipped.
+- Updated `docs/PHASE_B_CANONICAL_AUTHORIZATION.md` parent metadata to PR #40 exact head `bddf815...`.
+- Local PR #41 head after parent metadata correction: `d97d063270aa1f7634ba865cdca7bcdae17dc0e4`; exact merge base equals PR #40 `bddf815...`.
+- Exact Rust source/test head: `049aa8467d7732d09230a1d0453c8c2baa248407`. The two commits after it change documentation only.
+
+### Scope and verification
+
+- Unique PR #41 patch remains four files: `src/authorization_document.rs`, private registration in `src/lib.rs`, `docs/PHASE_B_CANONICAL_AUTHORIZATION.md`, and `docs/DEVELOPMENT_CHECKPOINTS.md`.
+- File-by-file corrective review retained the strict DNS-name-only allowlist (IPv4/IPv6 literals rejected) and exact portable path grammar aligned with the capability coordinator: 256 paths, 128 KiB aggregate, 512 bytes/path, 32 components, 128 bytes/component, ASCII-only, exact spelling, no empty/dot/parent components, trailing dot/space, Windows-invalid characters/device names, `.git`, or case-fold prefix collisions. Interior spaces remain allowed.
+- The module remains private and disconnected from authentication, approval, challenge, grant issuance, persistence, and execution paths. It provides deterministic validation/encoding/digest and pure state-transition vocabulary only.
+- `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (225 tests: 118 library, 84 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary; zero failures); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
+- No WebAuthn, SQLite, IPC, approval UI, production authorization, real side effects, credentials, dependencies, workflows, or permissions were introduced.
+
+### Remote handoff and sequencing
+
+- PR #41 remote branch remains at previous head `773eb333cfa29ffbee00ba79621fc078dac02a93` until a force-with-lease push is performed and read back. Its base branch must resolve to PR #40 new head `bddf815...` before push.
+- PR #39 exact-head Guardian CI and Rust 1.88 MSRV are **PASS**, CodeQL Actions is **PASS**, and CodeQL Rust is still **IN PROGRESS** at this checkpoint. PR #40 and PR #41 must remain local until their immediate parent gates complete in sequence.
+- After PR #39 CodeQL Rust succeeds, push PR #40 with a lease against old remote head `727f654...`, verify its exact base/head, and wait for its fresh exact-head Guardian CI/MSRV/CodeQL Rust/Actions. Only then push PR #41 with a lease against old head `773eb333...` and verify its fresh checks.
+- Keep PR #41 **DRAFT**. Continue PRs #42–#45 in order, preserving all worktrees, exact old-base SHAs, and append-only checkpoints. No merge, implementation approval, or production authority is granted by this validation document.
+
+
+## Incremental checkpoint — 2026-12-19: PR #41 canonical authorization rebase onto verified PR #40
+
+### Parent and rebase provenance
+
+- PR #40 is fully verified and remains **OPEN / DRAFT** at head `9fa16dcc6bf3835c99eda695664d7b571477b515`, based on PR #39 `b6c94ff726ebb3986bc495438cc6e68abe1347f4`. Exact-head Guardian CI format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, and third-party license policy all **PASS**.
+- PR #41 original remote head was `0742f35df1709ad08a3be0874cf5bcc3ed40986f`, with old base PR #40 head `2dbdd11868df3d13fa91a34c0d1f02515ea4f197`. The remote ref was read before rebase; the original branch and prior worktrees were preserved.
+- Replayed all 22 PR-specific commits from exact old base `2dbdd11...` onto verified PR #40 `9fa16dc...`. Source/test and feature documentation commits replayed without source conflicts. One conflict occurred only in append-only `docs/DEVELOPMENT_CHECKPOINTS.md`; both current PR #40 and historical PR #41 checkpoint entries were retained.
+- New rebased PR #41 head before the final documentation synchronization: `1c93f9503ee410327c19dcb317e066ff3938e77c`; merge base exactly equals PR #40 `9fa16dcc6bf3835c99eda695664d7b571477b515`; 22 PR-specific commits are present.
+- Unique PR #41 patch is four files: `src/authorization_document.rs`, private module registration in `src/lib.rs`, `docs/PHASE_B_CANONICAL_AUTHORIZATION.md`, and this append-only checkpoint.
+
+### File review and outstanding display-integrity requirement
+
+- The canonical authorization data model remains private to the crate and is not wired into CLI, authentication, approval, challenge creation/consumption, grant issuance, persistence, or any operation adapter. It provides bounded validation, deterministic encoding, SHA-256 digest, and pure state-transition vocabulary only.
+- The current source retains the prior corrective hardening for DNS-only allowlists (IPv4 literals rejected; IPv6 rejected by DNS grammar), exact portable path namespace, and PR #38 checked-subtraction/PR #39 one-time event-consumption changes in the inherited capability prototype.
+- The fixed schema-v1 canonical test vector remains 763 bytes with SHA-256 `947bfb42f9c38d155287bd78866d0e65ac1bb12fd0940fe23f101406b19bba53`; no field tag, encoding, or digest algorithm changed.
+- The scoped PR #41 review comment about Unicode bidi/invisible text remains **OPEN** as a future presentation-integrity gate. The schema preserves exact UTF-8 and rejects Unicode control characters, but `validate_text()` does not reject all format/default-ignorable characters. The canonical schema document now states that a future trusted approval UI must visibly escape or reject such input, preserve the underlying bytes/digest, and test at least U+202E, U+2066–U+2069, and U+200B (including directionality isolation between untrusted text and host-verified scope). This is not implemented or claimed as resolved here.
+- Corrected a duplicated candidate-repository line in the canonical test-vector documentation and updated the schema document's parent metadata to the verified PR #40 head `9fa16dc...`.
+- The earlier December 14 PR #41 checkpoint above is retained as historical evidence for its old parent/head and test results. This December 19 checkpoint supersedes those branch/base/head/status details.
+
+### Exact local verification
+
+- The original pre-rebase snapshot was separately checked while preparing the rebase; its run result is recorded only as preliminary evidence. The authoritative local gate results for the final documentation-synchronized rebased head are recorded below after the rebase and current-base changes.
+- `cargo fmt --all -- --check` — pending final exact-head run.
+- `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` — pending final exact-head run.
+- `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` — pending final exact-head run.
+- `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` — pending final exact-head run.
+- `git diff --check` — pending final docs synchronization check.
+
+### Remote handoff
+
+- PR #41 remains local only at this checkpoint. Before pushing, verify remote PR #41 still points to exact old head `0742f35df1709ad08a3be0874cf5bcc3ed40986f`; then use `--force-with-lease` against that SHA and read back remote head and PR base.
+- PR #41 must remain **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license checks must pass on the final pushed head. Do not merge or mark ready.
+- The canonical data-model tests do not authorize Slice B, WebAuthn, credential enrollment/recovery, SQLite, IPC, SyntraKey, production authorization, or real side effects. Continue PRs #42–#45 sequentially only after each exact parent has been pushed and all hosted gates have passed.
+
+
+## Incremental checkpoint — 2026-12-19: PR #41 exact-head local verification
+
+- Revalidated exact PR #41 source/document head `cd4a7a96ff6dc176f3225a7143961306941fbb1f` in the isolated worktree `pr41-canonical-auth-rebase-20261219`.
+- `cargo fmt --all -- --check` — **PASS**.
+- `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` — **PASS**.
+- `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` — **PASS**, 230 tests across library (120), CLI (87), baseline fixture (1), evaluation corpus (1), review engine (15), and trust boundary (6); zero failures. The benchmark example compiled and reported zero tests.
+- `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` — **PASS**.
+- `git diff --check` — **PASS**; worktree clean before this append-only checkpoint update.
+- No source, tests, dependencies, lockfiles, runtime behavior, approval UI, authenticator, credentials, or production integration changed in this verification checkpoint.
+- The scoped display-integrity review item remains an unresolved future Slice B acceptance gate: exact UTF-8 task summaries may contain bidi/format/default-ignorable characters; the schema document requires a trusted renderer to visibly escape or reject them and test U+202E, U+2066–U+2069, and U+200B. This source-only data model does not claim to solve presentation safety.
+- This entry records local verification only. The resulting documentation commit must receive fresh exact-head hosted CI, CodeQL, and license-policy checks. PR #41 remains **OPEN / DRAFT / UNMERGED**; B0 remains **PARTIAL / BLOCKED**.
