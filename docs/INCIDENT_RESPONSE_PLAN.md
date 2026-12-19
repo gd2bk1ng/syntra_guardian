@@ -1,7 +1,7 @@
 # Incident Response Plan
 
 **Status:** DRAFT — PROPOSED FOR MANAGEMENT REVIEW; NOT APPROVED OR YET OPERATIONAL
-**Last updated:** 2026-12-18  
+**Last updated:** 2026-12-18
 **System:** Syntra Guardian repository, local CLI, GitHub App integration, development/release workflow, and any future Guardian-operated service explicitly brought into scope.
 
 This document is a proposed procedure for handling suspected or confirmed security incidents. It is not evidence that an incident-response capability is staffed, that alerts are continuously monitored, that a tabletop has been performed, or that notification duties have been legally assessed. It must be approved, assigned, tested, and supported by retained evidence before the corresponding SOC 2 readiness gaps can be closed.
