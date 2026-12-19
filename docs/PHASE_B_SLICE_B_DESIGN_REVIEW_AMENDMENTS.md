@@ -1,7 +1,7 @@
 # Phase B Slice B: Design Review Amendments and Implementation-Planning Gate
 
 **Status:** Proposed design-review follow-up; documentation-only
-**Parent:** PR #42, exact head `be0ec7be7f77a96cbd7734b5a80b7084a85f6213`
+**Parent:** PR #42, exact head `343d1472ec33a8c2a08c774a6ea447dea325c026`
 **Scope:** Clarify WebAuthn client-data validation, approval assurance, initial principal model, implementation decisions, and adversarial acceptance tests
 **Non-goals:** Slice B implementation, authenticator integration, durable storage, capability issuance, production authorization, or repository side effects
 
