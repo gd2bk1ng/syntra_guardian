@@ -1,8 +1,8 @@
 # G3.4 Current-Main Branch Inventory — 2026-12-19
 
-**Repository:** `gd2bk1ng/syntra_guardian`  
-**Exact main checkpoint:** `2fae62b6bd02ed5bd4a677a89a134dc05f066186`  
-**Purpose:** point-in-time reconciliation of remote branch refs with pull-request history.  
+**Repository:** `gd2bk1ng/syntra_guardian`
+**Exact main checkpoint:** `2fae62b6bd02ed5bd4a677a89a134dc05f066186`
+**Purpose:** point-in-time reconciliation of remote branch refs with pull-request history.
 **Status:** inventory reconciled; final historical-branch disposition remains OPEN.
 
 ## 1. Repository-wide count
