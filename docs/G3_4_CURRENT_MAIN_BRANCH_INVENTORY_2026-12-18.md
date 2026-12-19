@@ -1,7 +1,7 @@
 # G3.4 follow-up — current-main verification and branch inventory
 
-**Date:** 2026-12-18  
-**Repository:** `gd2bk1ng/syntra_guardian`  
+**Date:** 2026-12-18
+**Repository:** `gd2bk1ng/syntra_guardian`
 **Main commit checked:** `e907ec2685c3751ff6e8f2eb016fd3edef240ab0`
 
 ## PR #89 post-merge verification
