@@ -213,3 +213,36 @@ The exact PR #36 diff against its recorded base `a2622865fdb56a6eda9d36a6aedcd12
 The file-by-file review of the four PR #36 changed files is **COMPLETE** as an assistant-assisted maintainer review. No production-reachable defect was identified in shipped Guardian functionality because the coordinator module is test-only and disconnected. The prototype is useful as a test harness, but it is **NOT ACCEPTED for production authority**. B1–B4 and B6–B8 remain open; B5 underflow was corrected only in descendant PR #38; bounded state and durable replay remain open. Keep PR #36 OPEN / DRAFT / UNMERGED. Do not rebase PR #36 onto current `main` until the maintainer acceptance decisions and file-by-file review are complete; then rebase and retest sequentially with exact leases.
 
 This review is not an independent security audit, penetration test, formal verification, auditor opinion, or SOC 2 evidence. No source, test, dependency, workflow, PR #36 branch, `main` ref, or runtime configuration was modified by this audit. The only change is this acceptance-register record on the separate PR #99 branch.
+
+## 10. PR #37–#39 hardening reconciliation — exact current heads
+
+### PR #37 — evidence ordering and monotonic-counter preflight
+
+- Exact head: `f536131dd74560f577031723491362af4b6d0a81`; exact base: PR #36 `9836e61c12f4eca4fca6442c030349cba3fa6d64`. Changed files: `src/agent_capability.rs`, `docs/PHASE_B_CAPABILITY_TRACEABILITY.md`, and append-only `docs/DEVELOPMENT_CHECKPOINTS.md`.
+- `issue`, `revoke`, `reserve`, and settlement now preflight the next sequence/ID before appending evidence or mutating state. `reserve` holds one ledger mutex across the authorization decision and rejection-evidence append, so evidence ordering follows the same serialized decision order.
+- Added adversarial tests for forged/unknown/stale-generation handles, mutex poisoning, release/completed/unknown accounting, concurrent rejection evidence ordering, and counter/evidence failure behavior. The traceability matrix maps transitions to code and tests.
+- The traceability matrix labels `AuthorizationRecord` as “host-created,” but that is a trust assumption, not an authentication check performed by the coordinator. PR #37 still accepts a crate-internal record after shape validation only. The source still has saturating reserved-counter subtraction/decrement; PR #38 addresses this next.
+- PR #37 improves transition ordering and fail-closed behavior, but does not resolve B1, B2, B3, B4, B5 underflow, B6–B8, or durable replay. Its `ReleasedNotStarted` settlement remains caller-selected.
+
+### PR #38 — reserved-counter and settlement atomicity
+
+- Exact head: `3d37744777a7458ae5b1b5f3bec884ed927f9dfa`; exact base: PR #37 `f536131dd74560f577031723491362af4b6d0a81`. Changed files: `src/agent_capability.rs`, `docs/PHASE_B_CAPABILITY_TRACEABILITY.md`, and append-only `docs/DEVELOPMENT_CHECKPOINTS.md`.
+- `settle_reservation` now checked-subtracts every aggregate reserved-usage dimension and the per-operation reserved count before evidence append or state mutation. Missing/zero/undersized counters poison the ledger and preserve the reservation/accounting/evidence state instead of silently saturating to zero.
+- Normal consumed settlement preflights all spent dimensions and the per-operation spent count before evidence append. If evidence append fails, unknown-outcome spent accounting is separately preflighted; it either commits a conservative consumed-unknown state and poisons, or poisons with the reservation still reserved and no partial accounting/refund.
+- Added tests for all four reserved dimensions, missing/zero per-operation reservation counters, spent counter overflow during normal settlement, and overflow on the evidence-failure fallback. The current traceability matrix identifies remaining maximum-value test coverage gaps for some aggregate spent dimensions; these should remain visible rather than assumed covered.
+- **B5 reserved-counter underflow is addressed in PR #38.** Its separate unbounded-state/retention requirement is not addressed. PR #38 does not solve B1–B4, B6–B8, durable storage, or operation-level evidence binding.
+
+### PR #39 — process-local one-time authorization-event consumption
+
+- Exact head: `b6c94ff726ebb3986bc495438cc6e68abe1347f4`; exact base: PR #38 `3d37744777a7458ae5b1b5f3bec884ed927f9dfa`. Changed files: `src/agent_capability.rs`, `docs/PHASE_B_CAPABILITY_TRACEABILITY.md`, `docs/PHASE_B_ONE_TIME_AUTHORIZATION.md`, and append-only `docs/DEVELOPMENT_CHECKPOINTS.md`.
+- `Ledger::consumed_authorizations` maps authorization event ID to digest. `HostAuthority::issue` checks the event ID under the same mutex as grant creation, preflights identifiers, appends `grant_issued` evidence with event ID/digest, and only then marks the event consumed and inserts the grant. Exact replay and changed-digest/scope replay are denied; concurrent attempts produce one grant; failed evidence append leaves the event unconsumed so retry is possible.
+- The new one-time-authorization design note correctly states the limit: the coordinator treats `AuthorizationRecord` as trusted host input. It does not authenticate a human, verify a signed approval, prove scope presentation/approval, or persist consumption across process restarts.
+- The consumed-event map is still process-local and unbounded. `event_id`/`event_digest` remain caller-provided strings validated for syntax, not cryptographic provenance. This is replay bookkeeping, not proof of human approval or an authenticated trust boundary. **B1 remains open; B2 remains open.**
+- `EvidenceEvent` now has optional authorization-event ID/digest fields, but only `grant_issued` populates them. `operation_reserved` and `operation_settled` still set both to `None`; reservations still do not retain the complete immutable `OperationRequest`. **B3 remains open.** Replay rejections return `AuthorizationAlreadyConsumed` without an append-only denial event; a future audit design should decide how to record bounded replay-denial evidence without exposing secrets.
+- PR #39 does not resolve caller-asserted `ReleasedNotStarted` (B4), canonical scope integration (B6), measured resource use/maximum TTL (B7), future UI display integrity (B8), or any durable/production authorization requirement.
+
+### Combined disposition
+
+The source changes #37–#39 improve the correctness of the in-memory test coordinator's serialization, counter handling, settlement accounting, and per-process replay rejection. They do not turn it into a production capability service. Its only registration remains test-gated in PR #36; it has no actual file/process/network/GitHub/model adapters, no authenticated human-approval ingress, no durable or rollback-safe store, and no full request/evidence binding. Keep PRs #36–#39 OPEN / DRAFT / UNMERGED pending file-by-file review and maintainer acceptance. The current ten PR exact-head hosted-check results remain recorded in §8; passing checks are necessary but not security acceptance.
+
+This section is an assistant-assisted source/diff reconciliation, not independent security assurance. No PR #36–#39 source, branch, base ref, or runtime was changed by this register update.
