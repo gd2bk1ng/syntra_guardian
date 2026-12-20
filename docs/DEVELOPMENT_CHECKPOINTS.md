@@ -845,3 +845,21 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - PR #43 remains local only at this checkpoint. Before pushing, verify remote branch still points to exact old head `4e653522da4ec33317f1ef706c8e87c6a4fd26cc`; update using `--force-with-lease` against that exact SHA and read back both remote head and PR base.
 - Keep PR #43 **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license-policy checks must all pass before advancing to PR #44.
 - PR #44 is prepared in a separate worktree from exact old head `7193531d9e457f547e4dfd33b656cdfd2fe0e353`, based on old PR #43 head `4e653522...`; do not rebase it until PR #43's new head is pushed and all required checks pass.
+
+
+## Incremental checkpoint — 2026-12-20: PR #43 localhost session-isolation acceptance
+
+### Parent and rebase provenance
+
+- PR #42 final head `39e60b101085f859a1e1e55a83a82e8261123d3b` passed all exact-head hosted workflows: Guardian CI #519, CodeQL #241, and third-party License Policy #92.
+- PR #43 local branch head before rebase was `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`; its merge base was exact old parent PR #42 head `343d1472ec33a8c2a08c774a6ea447dea325c026`. The remote PR #43 branch was read back at the same old head before mutation.
+- Replayed all six PR #43-specific commits onto verified PR #42 final head `39e60b101085f859a1e1e55a83a82e8261123d3b`. Only append-only `docs/DEVELOPMENT_CHECKPOINTS.md` conflicted; preserved the PR #42 parent advancement and cookie-session correction entries together with PR #43's historical checkpoint. No feature-document conflict occurred.
+- Rebased PR #43 feature document remains `docs/PHASE_B_SLICE_B_DESIGN_REVIEW_AMENDMENTS.md`; updated its Parent metadata to exact PR #42 final head `39e60b1...`.
+
+### Session-isolation correction carried into acceptance contract
+
+- Added the localhost cookie-port-isolation requirement: cookies are not isolated by port and must not authenticate the approval session. Cookie attributes do not create a localhost-port trust boundary.
+- Clarified that RP ID `localhost` contains no port, so the relying party must keep exact scheme/host/port checking on the WebAuthn client-data `origin` during both registration and assertion; Host and request-Origin checks are additional layers.
+- Added a provisional non-ambient session-proof candidate: short-lived token held only in trusted page memory and explicitly sent in Authorization header; no URL/referrer/persistent-storage/log exposure; CORS disabled; exact Origin/Host and separate explicit gesture + WebAuthn assertion remain required. This is not an implementation decision or approval.
+- Added tests for cookie rejection regardless of attributes, cross-origin form/navigation without Authorization header, no CORS leakage, proof expiry/rotation/revocation/session binding, and stale/missing/wrong-document proof. If a defensible mechanism is not proven, approval HTTP stays disabled/non-authorizing.
+- No source, tests, dependencies, credential data, UI, service, or runtime behavior changed. Fresh exact-head CI/CodeQL/license checks are required.

@@ -1,7 +1,7 @@
 # Phase B Slice B: Design Review Amendments and Implementation-Planning Gate
 
 **Status:** Proposed design-review follow-up; documentation-only
-**Parent:** PR #42, exact head `343d1472ec33a8c2a08c774a6ea447dea325c026`
+**Parent:** PR #42, exact head `39e60b101085f859a1e1e55a83a82e8261123d3b`
 **Scope:** Clarify WebAuthn client-data validation, approval assurance, initial principal model, implementation decisions, and adversarial acceptance tests
 **Non-goals:** Slice B implementation, authenticator integration, durable storage, capability issuance, production authorization, or repository side effects
 
@@ -35,7 +35,17 @@ The verifier MUST:
 
 If a future supported client genuinely requires embedded WebAuthn, it needs a separately reviewed origin/top-origin policy and new adversarial tests. No iframe exception is implied here.
 
-### 2.2 Standards-compatible JSON parsing
+### 2.2 Localhost session transport and cookie isolation
+
+The proposed first-party approval client uses a fixed loopback origin such as `http://localhost:<configured-port>`. This deployment MUST NOT use HTTP cookies as approval-session credentials or as another security-sensitive session boundary. Cookies are not isolated by port: RFC 6265 §8.5 warns that a service on another port of the same host can read or overwrite cookies. `Secure`, `HttpOnly`, `SameSite`, host-only scope, and cookie-name prefixes do not create port isolation. The approval service must not accept a cookie as proof of an approval session, even if the browser sends one.
+
+The WebAuthn RP ID is a host-domain identifier and has no scheme or port. With RP ID `localhost`, credential RP-ID scoping is not a per-port isolation boundary. The relying party MUST continue to compare the client-data `origin` with the exact configured origin, including scheme, hostname, and port, for both registration and assertion. HTTP `Host` and request `Origin` validation are complementary checks, not substitutes for WebAuthn client-data origin verification.
+
+A non-ambient session proof is a candidate for further review: a short-lived, high-entropy bearer token bound to one approval session, principal, request, document digest, challenge, host, and expiry; held only in the trusted approval page's memory and sent explicitly in an `Authorization` header. It must never be placed in a URL, query parameter, referrer, persistent browser storage, or logs. The service must not enable CORS, must require exact configured `Origin` and `Host` on every state-changing request, and must reject requests without the explicit session proof. A cross-origin HTML form or navigation cannot supply the Authorization header; a cross-origin script must not receive permission through CORS. The server-side WebAuthn assertion and a separate explicit confirmation gesture remain mandatory; possession of the session proof alone is not approval.
+
+This token arrangement is a design candidate, not a selected or implemented mechanism. Before any HTTP approval service is implemented, its delivery, lifetime, rotation, cancellation/revocation, browser storage behavior, and cross-origin protections require focused security review and adversarial tests. If a defensible non-ambient session mechanism cannot be demonstrated on the supported browser matrix, the HTTP approval surface remains disabled/non-authorizing; do not fall back to cookies or weaker ambient credentials.
+
+### 2.3 Standards-compatible JSON parsing
 
 WebAuthn `CollectedClientData` is extensible. The verifier MUST tolerate unknown members and arbitrary member ordering. It MUST NOT compare the received JSON to a locally reserialized JSON string or assume a fixed member order.
 
@@ -49,7 +59,7 @@ The parser MUST:
 
 The implementation must use a parser strategy that can detect duplicate keys. A parse-through-generic-map approach that silently keeps the first or last duplicate is insufficient unless duplicate detection occurs before map construction.
 
-### 2.3 Required tests
+### 2.4 Required tests
 
 For both registration and assertion, include:
 - Valid client data with required members in multiple orders.
@@ -60,6 +70,10 @@ For both registration and assertion, include:
 - Invalid UTF-8, malformed JSON, trailing data, wrong member types, oversized input, and excessive nesting rejected.
 - Signature verification uses the exact original client-data bytes, not reserialized bytes.
 - Origin near-misses rejected: scheme, hostname, port, trailing-dot, user-info, path, and case/serialization variants not equal to the configured origin.
+- A different `localhost` port cannot authenticate through a cookie: no approval-session cookie is set or accepted, regardless of cookie attributes or a cookie sent by the browser.
+- Cross-origin form/navigation requests without the explicit Authorization header are rejected; CORS does not grant another origin access to the session proof or state-changing endpoints. Exact configured `Origin` and `Host` remain mandatory.
+- The candidate session proof is never placed in URLs, referrers, persistent browser storage, or logs; expiry, session/document binding, cancellation, rotation, revocation, and absence after session replacement are tested.
+- Requests containing only an ambient Cookie, a stale token, a token for another request/document/principal, or no explicit session proof produce no verified result. A valid session proof still requires the explicit human gesture and verified WebAuthn assertion.
 
 ## 3. Approval assurance and what is actually signed
 
@@ -149,7 +163,7 @@ All tests use synthetic credentials, deterministic clocks, fake host configurati
 | Passkey semantics | Absent userHandle for mapped non-discoverable credential; zero/non-monotonic counters; backup-eligible/state combinations | Follow WebAuthn semantics; do not impose a simplistic counter rule |
 | Display binding | Changed task, repo, base/candidate commit, refs, paths, operations, budgets, egress, secret policy, policy digest, expiry, trust epoch | Invalidate challenge and require fresh display/approval |
 | UI integrity | HTML/Markdown/script injection, bidi controls, zero-width characters, invisible formatting, truncation, clipping, collapsed scope | Render inertly and visibly or block approval |
-| Browser/service boundary | Cross-origin request, CSRF, hostile Host, non-loopback connection, DNS rebinding, port collision, agent IPC completion attempt | Reject request; no approval |
+| Browser/service boundary | Cross-origin request, CSRF, hostile Host, non-loopback connection, DNS rebinding, port collision, agent IPC completion attempt, cookie sent from another localhost port, stale/missing/wrong-session proof, cross-origin form/navigation without Authorization header | Reject request; no approval; cookies never authenticate the session |
 | Bootstrap | Replayed/expired/wrong-host/wrong-principal nonce, agent access, wrong peer UID, interrupted enrollment | No credential activation; service remains non-authorizing |
 | Concurrency | Two valid assertions racing on one challenge; revocation racing with assertion; session replacement racing with completion | At most one result; deterministic serialized revocation semantics |
 | Failure/restart | Parser/crypto/store/clock failure, poisoned state, process restart, stale cache | Fail closed; restart-safe replay resistance is explicitly not claimed by Slice B |
