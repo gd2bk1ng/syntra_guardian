@@ -964,3 +964,21 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - This PR #44 head remains local until final document checks pass. Before pushing, verify remote branch still points to exact old head `7193531d9e457f547e4dfd33b656cdfd2fe0e353`; use `--force-with-lease` against that SHA and read back both branch head and PR base.
 - Keep PR #44 **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license policy must pass before rebasing PR #45.
 - PR #45 is prepared from its exact old head `51c50936fe3684422331556879858cb6a5fe231c`, based on old PR #44 `7193531...`; do not rebase until the new PR #44 head is pushed and its hosted checks pass. Preserve its current PARTIAL / BLOCKED B0 status and do not start SyntraKey prototype work.
+
+## Incremental checkpoint — 2026-12-20: PR #44 Slice B implementation plan aligned to current PR #43
+
+### Parent verification and rebase provenance
+
+- PR #43 exact head `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc` was freshly checked before this rebase. Guardian CI, CodeQL, and third-party License Policy all completed with **success** on that exact commit. PR #43 remains **OPEN / DRAFT / UNMERGED**.
+- PR #44 remote branch was verified at its exact recorded pre-rebase head `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`; its GitHub base was PR #43 exact head `1f9086e...`. The isolated local worktree was clean before mutation.
+- The PR #44 branch had exact old merge base `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`. Replayed all 10 PR-specific commits onto PR #43 exact head `1f9086e...`. The sole conflict was the append-only `docs/DEVELOPMENT_CHECKPOINTS.md`; retained both the current PR #43 December 20 localhost session-isolation checkpoint and PR #44's historical December 14 checkpoint. No feature-plan conflict occurred and no historical checkpoint was removed.
+- Local rebased PR #44 head before this checkpoint amendment: `53c27f03a54ffc00f974486779593f6faac620b7`; merge base exactly equals PR #43 `1f9086e...` and 10 PR-specific commits are present.
+- Updated the plan's `Parent design` and `Exact base commit` metadata to exact PR #43 head `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc`.
+
+### Scope and validation
+
+- Unique PR #44 content remains documentation-only: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` and this append-only checkpoint log. No Rust source/tests, Cargo files, dependencies, lockfiles, credentials, workflows, permissions, runtime behavior, authenticator integration, storage, UI, service, IPC, or production grant issuance changed.
+- The Slice B implementation plan remains proposed and gated. It does not select/approve a WebAuthn dependency, authorize credentials or authenticator ceremonies, authorize source implementation, or make a SOC 2 certification claim.
+- PR #43's localhost cookie-port-isolation and exact-origin requirements are now the direct parent acceptance baseline for this plan. The candidate non-ambient session proof remains unselected pending security review; the approval HTTP surface must remain disabled/non-authorizing if no defensible session boundary is proven.
+- Structure/content checks, relative Markdown links, `git diff --check`, no-conflict-marker scan, and outgoing privacy review must pass before push. PR #44 requires fresh exact-head hosted checks after the force-with-lease push; old-head checks do not count.
+- PR #44 remains **OPEN / DRAFT / UNMERGED**. PR #45 is not to be rebased until this new PR #44 head passes its exact-head hosted checks.
