@@ -64,7 +64,9 @@ Requirements:
 - Use one exact configured origin and one exact RP ID; reject wildcard, suffix, substring, or dynamically inferred origin matching.
 - Accept only the configured loopback host and port. Validate the HTTP Host header and reject unexpected hostnames to prevent DNS-rebinding-style confusion.
 - Require same-origin requests, validate Origin and Fetch Metadata where available, use CSRF protection, and do not enable permissive CORS.
-- Use secure session cookies with HttpOnly and SameSite protections; bind each approval session to one principal, request, document digest, and challenge.
+- **Do not use HTTP cookies for approval-session authentication or other security-sensitive session state on the shared `localhost` host.** Cookies are not isolated by port ([RFC 6265 §8.5](https://datatracker.ietf.org/doc/html/rfc6265#section-8.5)); `Secure`, `HttpOnly`, `SameSite`, host-only scope, and cookie-name prefixes do not create a port boundary. A different local service on another port may receive or overwrite cookies for the same host.
+- Use a non-ambient, origin-scoped session proof instead. A candidate is a short-lived, unguessable per-session bearer token held only in the trusted approval page's memory and sent explicitly in an `Authorization` header; it must never appear in a URL, query string, referrer, logs, or persistent browser storage. Do not enable CORS. Every state-changing request still requires exact configured `Origin` and `Host` validation, and requests without the explicit session proof are rejected. This is a design candidate, not implementation approval; the final token lifecycle and browser behavior must pass the acceptance tests before the HTTP service is implemented.
+- Bind each session proof to one principal, request, document digest, challenge, and short expiry; revoke it on cancellation, replacement, credential/principal revocation, scope change, or trust-epoch change. It must not authorize approval without the separate explicit UI gesture and valid WebAuthn assertion.
 - Serve no third-party scripts, remote assets, repository-provided HTML, or model-generated markup. Apply a restrictive Content Security Policy.
 - Render untrusted task and repository strings as inert text. Never interpret Markdown, HTML, SVG, links, or scripts in approval content.
 - Do not accept approval-completion calls from the agent IPC channel. The completion path requires a valid WebAuthn assertion and the active host approval session.
@@ -271,6 +273,8 @@ Tests must use synthetic credentials, deterministic clocks, fake host configurat
 - Include U+202E, U+2066–U+2069, and U+200B test vectors; verify that untrusted task text cannot visually reorder host-verified identity/policy fields, and that the exact underlying document bytes/digest remain bound.
 - A changed task, candidate commit, repository, path, budget, policy digest, egress rule, expiry, or trust epoch invalidates the challenge.
 - Cross-origin requests, invalid Host headers, CSRF attempts, and non-loopback access are rejected.
+- A service on a different `localhost` port cannot receive or use the approval-session proof: no Cookie-based session credential is set; the token is not sent automatically to another port; cross-origin form/navigation requests without the explicit authorization header fail; and CORS does not authorize the other origin.
+- The session proof is absent from URLs, referrers, persistent browser storage, crash/error logs, and diagnostic output; token expiry, one-session binding, and invalidation are tested.
 - Agent-originated requests cannot trigger the approval-completion path or forge a maintainer gesture.
 
 ### Lifecycle and failure
