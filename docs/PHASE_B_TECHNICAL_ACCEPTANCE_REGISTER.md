@@ -246,3 +246,79 @@ This review is not an independent security audit, penetration test, formal verif
 The source changes #37–#39 improve the correctness of the in-memory test coordinator's serialization, counter handling, settlement accounting, and per-process replay rejection. They do not turn it into a production capability service. Its only registration remains test-gated in PR #36; it has no actual file/process/network/GitHub/model adapters, no authenticated human-approval ingress, no durable or rollback-safe store, and no full request/evidence binding. Keep PRs #36–#39 OPEN / DRAFT / UNMERGED pending file-by-file review and maintainer acceptance. The current ten PR exact-head hosted-check results remain recorded in §8; passing checks are necessary but not security acceptance.
 
 This section is an assistant-assisted source/diff reconciliation, not independent security assurance. No PR #36–#39 source, branch, base ref, or runtime was changed by this register update.
+
+## 11. PR #40 authenticated-ingress architecture review — exact head `9fa16dcc6bf3835c99eda695664d7b571477b515`
+
+### Files and scope inspected
+
+| File | Review result |
+|---|---|
+| `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md` (508 lines; 18 H2 sections) | Reviewed trust boundaries, host process architecture, credential bootstrap/recovery, canonical-scope binding, challenge/event lifecycle, SQLite schema/transaction boundary, crash/restart recovery, revocation/time, evidence integrity, backup/anti-rollback, external-effect semantics, test plan, and implementation gates. Architecture only; no implementation permission. |
+| `docs/DEVELOPMENT_CHECKPOINTS.md` | Append-only parent/rebase/verification record. Historical PR #40 checkpoints are retained and must not be misread as current exact PR state. |
+
+The PR #40 unique diff is these two documentation paths. It changes no Rust source, tests, dependencies, Cargo manifests/lockfiles, workflow, permission, GitHub setting, credential, runtime behavior, or production adapter. PR #40 remains OPEN / DRAFT / UNMERGED at the exact head above, based on PR #39 `b6c94ff726ebb3986bc495438cc6e68abe1347f4`; exact-head hosted checks pass.
+
+### Positive design controls
+
+- Explicitly distinguishes the PR #39 process-local event-consumption invariant from authenticated approval and restart-safe replay protection. It does not present the prototype as production authorization.
+- Separates the untrusted agent, host task coordinator, trusted approval client, maintainer authenticator, dedicated authorization service, capability coordinator, durable store, and evidence verifier. It requires a distinct non-login service identity, restrictive state directory, authenticated IPC peer credentials, and an explicit failure/no-claim path if the host cannot isolate the service from the agent.
+- Requires a configured principal, a registered credential, a deliberate gesture, full immutable-scope presentation, and fresh challenge bound to principal/session/purpose/origin/RP/scope digest. It rejects model booleans, unsigned records, agent-managed enrollment/recovery, and silent weaker fallback.
+- Defines separate host-generated request/challenge/nonce/event/grant identifiers; agent correlation IDs remain diagnostic-only. Challenge and event consumption are one-use, and one host request ID can create at most one grant across processes/restarts.
+- Gives a coherent transactional issuance sequence: verify assertion against a snapshot, begin serialized write, re-read challenge and credential/revocation state, insert uniqueness-constrained event/grant/evidence, consume challenge, commit, then return the opaque handle only after commit. It correctly treats commit ambiguity as a recovery/reconciliation problem rather than blindly retrying.
+- Treats SQLite as a proposed single-host low-overhead target, with local-filesystem-only requirements, restrictive service-owned state, WAL/`synchronous=FULL`, bounded busy handling, SQLite-consistent backup, integrity/schema checks, and no multi-host claim. It is not a dependency selection or an active database.
+- Separates crash durability from backup anti-rollback, states that a stale valid backup can restore consumed IDs/revocations, and requires an independent anchor or blocked offline rebootstrap that invalidates previous trust state.
+- Correctly distinguishes atomic local authorization issuance from exactly-once external side effects; requires operation IDs, idempotency, prepared/dispatched/completed/unknown states, and reconciliation rather than assuming the SQLite transaction can atomically include GitHub/filesystem/process effects.
+- Keeps implementation in separate A–E slices with independent acceptance gates and an explicit no-implicit-next-slice rule. This is a strong governance boundary.
+
+### Remaining design decisions and follow-on corrections
+
+- The PR #40 initial version recommends WebAuthn but does not freeze the exact crate/version, supported browser matrix, origin/RP ID, listener port, final transport/session-proof mechanism, parser implementation, or algorithm allowlist. It describes required user verification but does not yet supply the complete testable UP/UV adapter oracle. These remain B0 decisions, not implied approvals.
+- The initial design does not fully specify extensible `CollectedClientData` parsing, duplicate-member rejection, exact raw-byte signature input preservation, or the `crossOrigin`/`topOrigin` policy. PR #43's later amendments make these explicit for both registration and assertion.
+- The initial localhost browser session transport was not yet shown to resist same-host cross-port cookie leakage. PR #43 subsequently prohibits cookie-based approval-session authentication and treats its non-ambient Authorization-header token as a candidate only; if it cannot be proven safe, the HTTP approval surface must remain disabled/non-authorizing.
+- The design's process/IPC architecture is directionally correct but still requires exact Linux peer-credential, socket ownership/mode, bootstrap helper, privilege transition, and supported service/agent identity evidence in the implementation plan. PR #44 later enumerates these unresolved values; no host ceremony has proved them.
+- Registration attestation policy and UP/UV evidence semantics require further specification. PR #45 later clarifies that attestation `none` does not authenticate registration flag claims and that each approval-time assertion must prove signed UP=1 and UV=1 after signature verification.
+- The database logical schema and transaction ordering are design contracts, not tested SQL. Migration semantics, uniqueness constraints, cross-process fault injection, storage-full/corruption behavior, commit durability, key custody, trusted-time source/tolerance, and anti-rollback/rebootstrap operations remain unverified. No SQLite crate, service, credential store, or key store has been added.
+- The canonical document has an exact digest requirement, but PR #40 itself does not implement a frozen document type or renderer. PR #41 adds canonical bytes/digest data-only; later approval design requires one immutable validated instance to be displayed and bound through challenge and assertion. That invariant must be enforced by the future host integration.
+
+### PR #40 disposition
+
+**Design review: substantially specified; implementation readiness: BLOCKED on B0 evidence and decisions.** The plan gives a defensible high-level architecture and honest recovery/external-side-effect boundaries. It does not establish an operational approval service, choose a WebAuthn crate/configuration, verify browser/physical-key ceremonies, or authorize SQLite/IPC/credential handling. Keep PR #40 OPEN / DRAFT / UNMERGED. No source/runtime or PR-stack mutation was part of this review.
+
+## 12. PR #41 canonical authorization model audit — exact head `fbc9441bb1bad2f7bd69bdff3b94c2b8853de6d1`
+
+### Files inspected
+
+| File | Review result |
+|---|---|
+| `src/authorization_document.rs` (1,087 lines) | Reviewed typed schema, all validation routines, canonical TLV encoding, SHA-256 digest, lifecycle transition predicates, fixed vector, and nine targeted test functions. |
+| `src/lib.rs` | Private module registration at lines 13–15. It is not gated by `cfg(test)`, so this private data-model code is compiled in ordinary builds; it is not `pub`, exported as a public API, or wired to CLI/authentication/approval/grant/execution paths. `agent_capability` remains separately gated by `cfg(test)`. |
+| `docs/PHASE_B_CANONICAL_AUTHORIZATION.md` (226 lines) | Reviewed field semantics, path/network/secret/budget rules, encoding table, presentation contract, state vocabulary, fixed test vector, included adversarial tests, and explicit assurance limits. |
+| `docs/DEVELOPMENT_CHECKPOINTS.md` | Append-only rebase and local-verification history. Earlier test counts/SHAs remain historical; the final December 19 exact source/test head was `cd4a7a96ff6dc176f3225a7143961306941fbb1f`. |
+
+The current PR #41 exact head is `fbc9441...`, based on PR #40 `9fa16dcc...`; its source/test implementation is inherited from the verified source head `cd4a7a96...` with documentation-only commits thereafter. The unique PR patch is those four paths. It changes no Cargo manifest/lockfile, dependency, runtime adapter, UI, authenticator, credential, persistence, workflow, permission, or repository setting.
+
+### Positive model and validation controls
+
+- The type contains host request/principal/host/audience, purpose/task/subject, separate numeric and textual base/candidate repository identities, base/candidate commits and refs, a closed operation set, exact allowed paths, integer budgets, network-egress and secret-visibility enums, trusted policy identity/digest, UTC expiry, and trust epoch.
+- Canonical encoding is explicitly domain-separated, schema-versioned TLV with ascending unique tags, fixed-width big-endian integers, u32 length/count prefixes, exact UTF-8 bytes, and sorted set/map members. The 25 authority fields are covered, including task summary and the trusted policy digest.
+- SHA-256 is computed over the canonical bytes; digest output has fixed 32-byte raw and 64-character lowercase-hex forms. Tests pin the exact 763-byte fixture and SHA-256 `947bfb42f9c38d155287bd78866d0e65ac1bb12fd0940fe23f101406b19bba53`.
+- Validation bounds identifiers and task-summary bytes; requires non-zero repository IDs, exact ASCII `owner/repository` identities, lowercase 40/64-hex object IDs, conservative `refs/heads/` refs, non-empty closed operations, exact per-operation budget coverage, overflow-safe budget sums, and patch bytes no greater than output bytes.
+- Path validation applies the coordinator's restrictive ASCII namespace: 256 paths, 128 KiB total, 512 bytes/path, 32 components, 128 bytes/component, no traversal/empty components, `.git`, Windows-invalid/device names, trailing dot/space, or case-folded prefix collisions. Empty paths mean no path authority, not unrestricted access.
+- Network egress is closed to Denied or 1–256 exact lowercase DNS names; wildcard, scheme, port, trailing dot, IP literals, and malformed labels are rejected. The schema's documentation says the intended transport is HTTPS/TCP 443, while correctly noting the data type itself does not enforce a network boundary.
+- Secret visibility is a closed enum (`None`, `MetadataOnly`); v1 cannot authorize secret values or secret-reference access. UTC expiry is kept distinct from process-monotonic time. Trust-epoch advancement rejects zero/wrap.
+- Pure state-transition predicates reject skips/replays/terminal-state revival for principal, credential, challenge, authorization-event, and grant vocabularies. These are not persisted or enforced transitions; the document says so.
+- The source has nine test functions covering deterministic bytes/digest, field mutation, set ordering, malformed values, portable paths, budget validation, policy identity, state transitions, and trust-epoch overflow. These are data-model tests, not end-to-end authorization tests.
+
+### Findings and integration gates
+
+1. **Display spoofing remains unresolved (B8).** `validate_text()` rejects whitespace-only summaries, over-4-KiB text, and Unicode control characters, but it does not reject all Unicode format/default-ignorable characters. Bidi overrides/isolates and zero-width characters may remain. The schema document correctly marks this as an open presentation-integrity gate and requires a trusted renderer to visibly escape/reject U+202E, U+2066–U+2069, and U+200B while preserving the same underlying bytes/digest. No renderer exists and the finding is not closed.
+2. **The type is not frozen at the Rust type boundary.** `AuthorizationDocument` derives `Clone` and exposes `pub` fields within the crate. Any crate module holding a mutable instance can change fields and recompute its digest. The schema says “immutable,” but the struct itself is a mutable data carrier, not a validated/frozen wrapper. Before integration, the host must freeze a validated instance (or use a private frozen wrapper/owned canonical bytes+digest) and guarantee that presentation, challenge, assertion verification, grant, and evidence all use the same instance and digest. PR #42/#43 state this requirement but do not implement it.
+3. **Expiry validation is intentionally incomplete.** `validate()` rejects zero UTC expiry but does not prove it is future, bound maximum TTL, or map UTC expiry to a monotonic running deadline. PR #40 says the host must enforce expiry/time; B7 remains open until a trusted time and max-TTL policy are implemented/tested.
+4. **No actual scope enforcement exists.** Network allowlists, secret visibility, path sets, operation types, budgets, repo IDs/refs, and policy digest are encoded and validated only. There is no adapter that applies filesystem descriptor-relative safety, network allowlist enforcement, actual resource measurement, repository/ref identity checks, secret visibility, or operation charging. These are not effective capabilities in PR #41.
+5. **Repository and reference strings are syntactic metadata.** Numeric IDs and names must later be fetched from a trusted GitHub/base snapshot and compared; a well-formed name/ID or commit hash string does not prove the repository exists, the commit is related, the branch is protected, or the policy is trusted. The host adapter must verify source provenance and bind the trusted policy object/content hash.
+6. **Cross-language and schema evolution assurance is not yet established.** The fixed vector and explicit envelope are useful, but only Rust tests are present. Any future other-language UI/service/agent must implement the same byte contract with independent test vectors and reject unknown/duplicate/ambiguous encodings. Version migration must never reinterpret v1 bytes.
+7. **Private module is compiled normally but disconnected.** `mod authorization_document` is private and not registered under `cfg(test)`; the module's methods/types remain crate-private and no production call site was found in the PR #41 diff. This is not an authorization boundary or public API, but future developers must not mistake “compiled” for “integrated.”
+
+### PR #41 disposition
+
+**Canonical data-model slice: locally/hosted verified; production authorization: NOT IMPLEMENTED.** The deterministic byte/digest model is a sound foundation with strong explicit constraints and fixed-vector tests. B8 and the frozen-instance requirement remain open, and all enforcement/integration remains absent. Keep PR #41 OPEN / DRAFT / UNMERGED pending the complete stacked review and separate B0 authorization gates. The PR #41 source and `main` were not modified by this audit; this review changed only the separate PR #99 acceptance register.
