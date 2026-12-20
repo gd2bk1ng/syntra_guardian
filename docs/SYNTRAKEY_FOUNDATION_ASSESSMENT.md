@@ -3,7 +3,7 @@
 **Assessment date:** 2026-12-08
 **Evidence refresh:** 2026-12-19
 **Status:** Read-only technical and licence assessment; documentation-only
-**Parent checkpoint:** Guardian PR #44, head `7083de33a674ec92689132df8cbf142cbf1f56cf`
+**Parent checkpoint:** Guardian PR #44, head `ccc059b1e413a867c1d9e37185878f3c56b192e9`
 **Decision:** Formalize SyntraKey as a separate reusable component; no implementation library or dependency is approved
 **Implementation authority:** Not granted
 

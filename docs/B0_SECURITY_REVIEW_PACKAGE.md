@@ -2,7 +2,7 @@
 
 **As of:** 2026-12-16
 **Status:** Evidence package preparation; independent review NOT YET PERFORMED.
-**Rebased parent:** PR #44 exact head `7083de33a674ec92689132df8cbf142cbf1f56cf` (2026-12-20).
+**Rebased parent:** PR #44 exact head `ccc059b1e413a867c1d9e37185878f3c56b192e9` (2026-12-20).
 **Evidence snapshot date:** 2026-12-16; this lineage refresh does not represent a new independent review, ceremony, or test.
 **Decision boundary:** Read-only research and isolated evaluation only. No WebAuthn dependency, parser, authenticator, or production integration is selected or approved.
 

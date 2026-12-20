@@ -1725,3 +1725,28 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Pre-rebase local document validation passed for all four substantive design/B0 documents; after parent metadata synchronization, all relative Markdown links and structural checks must be rerun.
 - `git diff --check`, no-conflict-marker scan, exact parent merge-base check, and private-machine-identity publication guard must pass before push.
 - PR #45 remains **OPEN / DRAFT / UNMERGED**. Its new exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party License Policy checks are required after push; old-head checks do not count.
+
+## Incremental checkpoint — 2026-12-20: PR #45 rebased onto cookie-safe PR #44
+
+### Parent verification and rebase provenance
+
+- PR #44 corrected head `ccc059b1e413a867c1d9e37185878f3c56b192e9` passed its exact-head hosted workflows before this rebase: Guardian CI, CodeQL (Rust and Actions), and third-party License Policy all **PASS**. PR #44 remains **OPEN / DRAFT / UNMERGED**, based on PR #43 `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc`.
+- PR #45 remote branch was re-read at exact old head `9857918ce1674d43ea66a0a862b1504710614998`; GitHub PR base was old PR #44 head `7083de33a674ec92689132df8cbf142cbf1f56cf`. The isolated local worktree was clean before rebase.
+- Replayed all 33 PR #45-specific commits from old parent `7083de33...` onto corrected PR #44 head `ccc059b...`. The exact new merge base is `ccc059b1e413a867c1d9e37185878f3c56b192e9`; 33 PR-specific commits are present.
+- The only rebase conflict was append-only `docs/DEVELOPMENT_CHECKPOINTS.md`; retained PR #44's new localhost cookie-session correction and PR #45's historical December 14 checkpoint without deleting either. The embedded `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` already inherited the no-cookie rule from corrected PR #44.
+- Updated the current parent pointers in the SyntraKey foundation assessment, B0 security review package, and embedded implementation-plan header to PR #44 exact head `ccc059b...`. The amended design parent remains PR #43 exact head `1f9086e...`. Earlier dated parent references in historical checkpoint records remain unchanged.
+- Local rebased head before this final metadata/checkpoint commit: `447c5472defc6e9778730d572d0fd4e5461b9805`.
+
+### Scope and B0 status
+
+- PR #45 remains documentation-only across five files: the B0 review package, append-only checkpoint log, embedded Slice B plan, SyntraKey foundation assessment, and required UP/UV matrix.
+- The implementation plan now carries the explicit localhost no-cookie rule: do not set or accept cookies as approval-session credentials; the non-ambient Authorization-header proof remains an unselected candidate and the HTTP approval surface stays disabled/non-authorizing if a safe mechanism cannot be demonstrated.
+- No Rust source/tests, dependencies, lockfiles, credentials, workflows, packages, UI, service, IPC, UHID configuration, device permissions, runtime behavior, production authorization, or SyntraKey prototype changed.
+- SyntraKey remains an optional separate authenticator-side concept; neither `soft-fido2` nor `passkey-rs` is selected or approved. Guardian RP candidates `webauthn-rs` 0.5.5/0.6.3 remain unselected; current Rust 1.88 policy and license concerns remain as documented.
+- B0 remains **PARTIAL / BLOCKED**: independent third-party security review, API-level Required-UP/UV regression tests, interactive Debian 13 browser ceremony, physical FIDO2 control ceremony, SyntraKey UHID/CTAP2/ClientPIN interoperability, production credential lifecycle, and BE/BS policy decision remain outstanding.
+- No implementation, dependency adoption, credential handling, production integration, merge, release, or SOC 2 certification claim is authorized by this rebase.
+
+### Validation and remote handoff
+
+- Re-run structure/relative-link validation on the four substantive documents; require `git diff --check`, no conflict markers, exact merge-base verification, clean worktree, and private-machine-identity guard before push.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. Its new exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party License Policy checks are mandatory after push; previous-head checks do not count.
