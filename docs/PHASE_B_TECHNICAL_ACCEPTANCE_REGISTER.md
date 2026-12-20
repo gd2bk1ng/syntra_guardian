@@ -1,6 +1,6 @@
 # Phase B Draft Stack — Technical Acceptance Register
 
-**Review checkpoint:** 2026-12-19
+**Review checkpoint:** 2026-12-20
 **Repository main:** `f42de70408ce470471cea589b2b1f18c90798f9e`
 **Status:** PRELIMINARY ASSISTANT-ASSISTED MAINTAINER REVIEW — NOT INDEPENDENT SECURITY ASSURANCE
 **Disposition:** PRs #36–#45 remain OPEN / DRAFT / UNMERGED. No production authorization, agent, or side-effect integration is accepted by this register.
@@ -9,9 +9,9 @@
 
 This register records a read-only review of the current GitHub PR heads, changed files, source and design documents for Phase B PRs #36–#45. The review inspected the coordinator prototype (#36–#39), durable authorization ingress plan (#40), canonical authorization document (#41), WebAuthn/approval design and amendments (#42–#43), implementation plan (#44), and SyntraKey foundation/UP-UV assessment (#45).
 
-All ten live PR heads were re-read on 2026-12-19. Each has five required exact-head contexts passing (Guardian CI format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, and Third-party License Policy) and its aggregate CodeQL check passing: 50/50 required contexts and 10/10 aggregate CodeQL checks. This confirms automated checks only; it does **not** establish design acceptance, independent second-person review, authenticated human approval, production security, or permission to merge.
+All ten live PR heads were re-read on 2026-12-20. Each exact head has both Guardian CI jobs passing (stable format/check/test/Clippy and Rust 1.88 MSRV), both CodeQL jobs passing (Rust and Actions), and the third-party license-policy job passing: 50/50 required jobs, with all 10 aggregate CodeQL workflows successful. This confirms automated checks only; it does **not** establish design acceptance, independent second-person review, authenticated human approval, production security, or permission to merge.
 
-This is an assistant-assisted source/design review. It is not an independent security audit, penetration test, formal verification, auditor opinion, or SOC 2 assurance evidence. No PR source/test executable was run and no draft branch was mutated during this review.
+This is an assistant-assisted source/design review. It is not an independent security audit, penetration test, formal verification, auditor opinion, or SOC 2 assurance evidence. No PR source/test executable was run as part of this register refresh. The later PR #44/#45 documentation-only rebase operations are recorded separately in §8; they did not alter Guardian runtime or source code.
 
 ## 2. Current stack and disposition
 
@@ -25,10 +25,10 @@ This is an assistant-assisted source/design review. It is not an independent sec
 | #41 | `cd4a7a96ff6dc176f3225a7143961306941fbb1f` | #40 at `9fa16...` | Canonical authorization model, deterministic encoding and digest | Keep draft; no authenticator or coordinator integration |
 | #42 | `343d1472ec33a8c2a08c774a6ea447dea325c026` | #41 at `cd4a...` | WebAuthn approval design | Keep draft; design only |
 | #43 | `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d` | #42 at `343d...` | Origin, client-data JSON and duplicate-member security requirements | Keep draft; implementation remains gated |
-| #44 | `7c6b2f3952645fc6412fb4c8697e5207d727f1b2` | #43 at `060bd...` | Slice B implementation sequence and B0 preflight | Keep draft; B0 not complete |
-| #45 | `9a33edec64026c8db060cf251bd3c12ff55c9e10` | #44 at `7c6b2f3...` | SyntraKey authenticator assessment and UP/UV acceptance matrix | Keep draft; PARTIAL / BLOCKED |
+| #44 | `7083de33a674ec92689132df8cbf142cbf1f56cf` | #43 at `1f9086e...` | Slice B implementation sequence and B0 preflight; parent-stack rebase | Keep draft; B0 not complete |
+| #45 | `9857918ce1674d43ea66a0a862b1504710614998` | #44 at `7083de...` | SyntraKey authenticator assessment and UP/UV acceptance matrix; parent-stack rebase | Keep draft; PARTIAL / BLOCKED |
 
-GitHub reports PRs #37–#45 based on the exact immediately preceding PR head; all ten remain OPEN / DRAFT / UNMERGED and GitHub reports them mergeable. PR #36 targets `main`; GitHub reports its head as `9836e61c12f4eca4fca6442c030349cba3fa6d64` and its recorded base OID as `a2622865fdb56a6eda9d36a6aedcd12185c4337c`, while current remote `main` is `f42de70408ce470471cea589b2b1f18c90798f9e`. From their common ancestor, current `main` is 44 commits ahead and PR #36 is 22 commits ahead. The intervening mainline delta is 14 documentation paths (930 insertions, 20 deletions), with no changes under `src/`, `Cargo.toml`, `Cargo.lock`, or `.github/`. This lowers source-conflict risk but does not accept the prototype or authorize a rebase. The current roadmap explicitly requires file-by-file review first and says not to batch-rebase or merge the chain. No Phase B branch has been rebased, retargeted, merged, force-pushed, closed, or deleted in this follow-up.
+GitHub reports PRs #37–#45 based on the exact immediately preceding PR head; all ten remain OPEN / DRAFT / UNMERGED and GitHub reports them mergeable. PR #36 targets `main`; GitHub reports its head as `9836e61c12f4eca4fca6442c030349cba3fa6d64` and its recorded base OID as `a2622865fdb56a6eda9d36a6aedcd12185c4337c`, while current remote `main` remains `f42de70408ce470471cea589b2b1f18c90798f9e`. From their common ancestor, current `main` is 44 commits ahead and PR #36 is 22 commits ahead. The intervening mainline delta remains 14 documentation paths (930 insertions, 20 deletions), with no changes under `src/`, `Cargo.toml`, `Cargo.lock`, or `.github/`. PRs #44 and #45 have since been sequentially rebased: #44 from old parent `060bd350...` onto verified #43 head `1f9086e...`, then #45 from old parent `7c6b2f3...` onto verified #44 head `7083de3...`. Both are documentation-only, directly parent-aligned, pushed with exact leases, and pass their new exact-head hosted workflows. PRs #36–#43 were not rebased or retargeted. This lowers current source-conflict risk but does not accept the prototype or authorize a merge. The roadmap requires file-by-file review before #36 is rebased onto `main`; do not batch-rebase or merge the chain.
 
 ## 3. Positive implementation/design observations
 
@@ -145,3 +145,26 @@ This update refreshes the live head/base ledger in §2 and corrects two findings
 The current-main comparison was made from the exact PR #36 fork base a2622865fdb56a6eda9d36a6aedcd12185c4337c to origin/main at f42de70408ce470471cea589b2b1f18c90798f9e. The delta contains 14 documentation paths and no source, Cargo manifest/lockfile, or GitHub workflow/configuration paths. This is a conflict-risk observation only, not technical acceptance. All ten live PRs remain open drafts and their five required checks plus aggregate CodeQL passed at the exact heads listed in §2.
 
 This is still an assistant-assisted, read-only source/design review. It is not independent security assurance, penetration testing, formal verification, SOC 2 evidence, or authorization to merge or implement. No production code, dependency, runtime, authenticator, credential, permission, or repository setting was changed.
+
+## 8. Follow-up exact-head reconciliation — 2026-12-20
+
+### Live PR identity and hosted verification
+
+- Re-read GitHub metadata for PRs #36–#45. All ten remain **OPEN / DRAFT / UNMERGED**. The exact head/base pairs in §2 match the live PR metadata. PR #36 remains based on its recorded fork-point SHA under `main`; PRs #37–#45 remain a sequential predecessor chain.
+- Re-fetched hosted workflow runs for every exact head. All ten aggregate Guardian CI workflows, all ten aggregate CodeQL workflows, and all ten Third-party License Policy workflows completed successfully.
+- Inspected job-level results: each Guardian CI run contains successful `Format, check, test, clippy` and `Rust 1.88 MSRV` jobs; each CodeQL run contains successful `CodeQL (rust)` and `CodeQL (actions)` jobs; each license-policy run contains the successful `Deny unapproved licenses and preserve attributions` job. Thus the current ten heads have 50/50 required jobs passing. These checks do not establish design acceptance or independent security assurance.
+- PR #44 exact head is `7083de33a674ec92689132df8cbf142cbf1f56cf`, based on PR #43 `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc`. Its parent-stack rebase retained the current PR #43 localhost cookie-session isolation checkpoint and historical PR #44 checkpoints; unique changes remain documentation-only.
+- PR #45 exact head is `9857918ce1674d43ea66a0a862b1504710614998`, based on PR #44 `7083de33a674ec92689132df8cbf142cbf1f56cf`. Its 32 prior PR-specific commits were rebased sequentially, followed by a parent-metadata/checkpoint commit. The current parent pointers were updated, historical checkpoints retained, and the outgoing private-machine-identity guard passed. Its CodeQL Rust and Actions jobs, Guardian CI stable and Rust 1.88 jobs, and third-party license policy all passed on this exact head.
+- PR #44 and #45 were pushed only after checking their exact previous remote heads; both pushes used exact `--force-with-lease` values and verified remote read-back. Both PRs remain **OPEN / DRAFT / UNMERGED**. No merge, release, implementation, dependency adoption, credential handling, or production integration occurred.
+
+### Next review sequence
+
+1. Preserve the existing PR stack and current branch/worktree checkpoints. Do not reset the stale root checkout or delete any historical evidence worktree.
+2. Begin a file-by-file source review of PR #36 from its exact head `9836e61c12f4eca4fca6442c030349cba3fa6d64`, distinguishing test-only prototype code from production-reachable code. Record each file, authority boundary, invariants, findings, evidence, and unresolved questions.
+3. Reconcile each finding against PRs #37–#39 and later documents without treating descendant fixes as if they were present in PR #36. In particular, B5's reserved-counter underflow fix is in PR #38; unbounded state, unauthenticated events, operation evidence binding, and caller-asserted not-started settlement remain open.
+4. Only after the file-by-file audit and acceptance decisions are complete should PR #36 be rebased onto current `main`; then reevaluate and rebase descendants sequentially, each against its immediately fixed parent, with exact leases and fresh hosted checks.
+5. Keep B0 **PARTIAL / BLOCKED** until independent security review and the real Debian 13/browser/authenticator evidence are completed. No SyntraKey or WebAuthn implementation/dependency is authorized by this register.
+
+### Scope and assurance
+
+This December 20 update is an assistant-assisted maintainer reconciliation, not independent security review, penetration testing, formal verification, auditor opinion, or SOC 2 evidence. It updates one acceptance-register document on its separate review branch. No PR #36–#45 branch, Guardian source, dependency, workflow, runtime, authenticator, credential, permission, main branch, or repository setting was changed by this register update.
