@@ -26,9 +26,9 @@ This is an assistant-assisted source/design review. It is not an independent sec
 | #42 | `343d1472ec33a8c2a08c774a6ea447dea325c026` | #41 at `cd4a...` | WebAuthn approval design | Keep draft; design only |
 | #43 | `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d` | #42 at `343d...` | Origin, client-data JSON and duplicate-member security requirements | Keep draft; implementation remains gated |
 | #44 | `ccc059b1e413a867c1d9e37185878f3c56b192e9` | #43 at `1f9086e...` | Slice B implementation sequence and B0 preflight; localhost cookie-session consistency correction | Keep draft; B0 not complete |
-| #45 | `9857918ce1674d43ea66a0a862b1504710614998` | #44 at `7083de...` | SyntraKey authenticator assessment and UP/UV acceptance matrix; parent-stack rebase | Keep draft; PARTIAL / BLOCKED |
+| #45 | `936d7c5652d1280c0d6e006ab1c1b9e5e7bcf5a5` | #44 at `ccc059b...` | SyntraKey authenticator assessment and UP/UV acceptance matrix; cookie-safe parent-stack rebase | Keep draft; PARTIAL / BLOCKED |
 
-GitHub reports PRs #37–#44 based on the exact immediately preceding PR head. PR #45 still has its previous #44 base `7083de33...` and is awaiting a sequential rebase onto corrected #44 head `ccc059b...` after the latter’s fresh CodeQL Rust check completes. All ten remain OPEN / DRAFT / UNMERGED and GitHub reports them mergeable. PR #36 targets `main`; GitHub reports its head as `9836e61c12f4eca4fca6442c030349cba3fa6d64` and its recorded base OID as `a2622865fdb56a6eda9d36a6aedcd12185c4337c`, while current remote `main` remains `f42de70408ce470471cea589b2b1f18c90798f9e`. From their common ancestor, current `main` is 44 commits ahead and PR #36 is 22 commits ahead. The intervening mainline delta remains 14 documentation paths (930 insertions, 20 deletions), with no changes under `src/`, `Cargo.toml`, `Cargo.lock`, or `.github/`. PRs #44 and #45 have since been sequentially rebased: #44 from old parent `060bd350...` onto verified #43 head `1f9086e...`, then #45 from old parent `7c6b2f3...` onto verified #44 head `7083de3...`. Both are documentation-only, directly parent-aligned, pushed with exact leases, and pass their new exact-head hosted workflows. PRs #36–#43 were not rebased or retargeted. This lowers current source-conflict risk but does not accept the prototype or authorize a merge. The roadmap requires file-by-file review before #36 is rebased onto `main`; do not batch-rebase or merge the chain.
+GitHub reports PRs #37–#45 based on the exact immediately preceding PR head; all ten remain OPEN / DRAFT / UNMERGED and GitHub reports them mergeable. PR #36 targets `main`; GitHub reports its head as `9836e61c12f4eca4fca6442c030349cba3fa6d64` and its recorded base OID as `a2622865fdb56a6eda9d36a6aedcd12185c4337c`, while current remote `main` remains `f42de70408ce470471cea589b2b1f18c90798f9e`. From their common ancestor, current `main` is 44 commits ahead and PR #36 is 22 commits ahead. The intervening mainline delta remains 14 documentation paths (930 insertions, 20 deletions), with no changes under `src/`, `Cargo.toml`, `Cargo.lock`, or `.github/`. PRs #44 and #45 have since been sequentially rebased: #44 from old parent `060bd350...` onto verified #43 head `1f9086e...`, then #45 from old parent `7083de3...` onto corrected #44 head `ccc059b...`. Both are documentation-only, directly parent-aligned, pushed with exact leases, and pass their new exact-head hosted workflows. PRs #36–#43 were not rebased or retargeted. This lowers current source-conflict risk but does not accept the prototype or authorize a merge. The roadmap requires file-by-file review before #36 is rebased onto `main`; do not batch-rebase or merge the chain.
 
 ## 3. Positive implementation/design observations
 
@@ -368,8 +368,8 @@ The amendments materially strengthen the specification but remain a design/revie
 
 - The sequential audit found a stale sentence in PR #44 §4.2 recommending secure session-cookie attributes, which could be read as allowing cookie-based approval-session authentication. That conflicted with PR #43's explicit localhost cookie-port-isolation rule.
 - PR #44 was corrected to say the service MUST NOT set or accept HTTP cookies as approval-session credentials or other security-sensitive session boundaries on shared localhost, regardless of cookie attributes. The non-ambient Authorization-header token remains a candidate only, with explicit security review/adversarial-test requirements and a disabled/non-authorizing fallback if safe operation cannot be proven.
-- The correction is documentation-only. Fresh exact-head Guardian CI and Third-party License Policy have passed; CodeQL Rust is still **IN PROGRESS** at the latest poll. PR #44 remains OPEN / DRAFT / UNMERGED.
-- PR #45 still points to the previous PR #44 head `9857918...` / base `7083de3...`; do not rebase until #44's corrected exact head passes CodeQL Rust. Then rebase #45 sequentially onto `ccc059b...`, update parent metadata, preserve all historical checkpoint entries, push with exact lease, and require fresh checks.
+- The correction is documentation-only. At the initial §15 checkpoint Guardian CI and Third-party License Policy had passed while CodeQL Rust was still running; all three workflows subsequently passed on this exact head, as recorded in §17. PR #44 remains OPEN / DRAFT / UNMERGED.
+- At the time of this §15 checkpoint PR #45 still pointed to the previous PR #44 head `7083de3...`; the corrected sequential rebase onto `ccc059b...` and fresh exact-head checks are now recorded in §17.
 
 ## 16. PR #45 SyntraKey and UP/UV B0 assessment — prior exact head `9857918ce1674d43ea66a0a862b1504710614998`
 
@@ -380,6 +380,53 @@ The amendments materially strengthen the specification but remain a design/revie
 - UP/UV policy requires `userVerification=Required` in both registration and assertion and verifies signed UP=1/UV=1 on assertions after signature verification. Attestation `none` supplies no attestation signature/trust path; registration flags are not authenticated proof of authenticator behavior or model. API-level serialized Required-option tests remain missing.
 - B0 remains **PARTIAL / BLOCKED**: no independent external security review, no production parser integration, no interactive Debian 13 browser ceremony, no physical FIDO2 control ceremony, no SyntraKey UHID/CTAP2/ClientPIN browser ceremony, no production credential lifecycle, and no final BE/BS policy decision. The strict duplicate-key parser and fuzz/Miri harness remain isolated outside Guardian; full Miri suite did not complete.
 - The reviewer handoff package is locally prepared but not shared. Its source/evidence artifacts need independent review; no private host profiles, credentials, or operational secrets are to be shared.
-- PR #45 must now be rebased from old base PR #44 head `7083de3...` onto corrected PR #44 head `ccc059b...` after CodeQL completes. Its current live remote head is still `9857918...`; this section records the previous exact head and must be followed by a new exact-head verification checkpoint after rebase/push.
+- At the time of this §16 checkpoint, PR #45 still had prior head `9857918...` on old base `7083de3...`. That historical state is superseded by the completed sequential rebase and exact-head verification in §17.
 
 This is an assistant-assisted maintainer review, not independent security assurance, FIDO certification, penetration testing, or SOC 2 evidence. No B0 implementation/dependency/credential/SyntraKey adoption is authorized.
+
+## 17. Final exact-head and parent-stack verification — 2026-12-20
+
+### Current live PR identities
+
+| PR | Exact head | Exact base | State |
+|---:|---|---|---|
+| #36 | `9836e61c12f4eca4fca6442c030349cba3fa6d64` | `main` at fork-point/base OID `a2622865fdb56a6eda9d36a6aedcd12185c4337c` | OPEN / DRAFT |
+| #37 | `f536131dd74560f577031723491362af4b6d0a81` | #36 `9836e61...` | OPEN / DRAFT |
+| #38 | `3d37744777a7458ae5b1b5f3bec884ed927f9dfa` | #37 `f536131...` | OPEN / DRAFT |
+| #39 | `b6c94ff726ebb3986bc495438cc6e68abe1347f4` | #38 `3d377...` | OPEN / DRAFT |
+| #40 | `9fa16dcc6bf3835c99eda695664d7b571477b515` | #39 `b6c94...` | OPEN / DRAFT |
+| #41 | `fbc9441bb1bad2f7bd69bdff3b94c2b8853de6d1` | #40 `9fa16...` | OPEN / DRAFT |
+| #42 | `39e60b101085f859a1e1e55a83a82e8261123d3b` | #41 `fbc9441...` | OPEN / DRAFT |
+| #43 | `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc` | #42 `39e60b1...` | OPEN / DRAFT |
+| #44 | `ccc059b1e413a867c1d9e37185878f3c56b192e9` | #43 `1f9086e...` | OPEN / DRAFT |
+| #45 | `936d7c5652d1280c0d6e006ab1c1b9e5e7bcf5a5` | #44 `ccc059b...` | OPEN / DRAFT |
+
+All ten PRs remain **UNMERGED**. PR #36 still targets `main` from its existing fork point; PR #37–#45 form the exact immediate-parent chain shown above. No PR was marked ready, merged, closed, deleted, or retargeted.
+
+### Exact-head hosted verification
+
+Every current Phase B head listed above has the five underlying required jobs passing: Guardian stable format/check/test/Clippy, Guardian Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, and Third-party License Policy — 50/50 jobs across ten exact heads. For the newest parent corrections:
+
+- PR #44 exact head `ccc059b1e413a867c1d9e37185878f3c56b192e9`: Guardian CI **PASS**, Rust 1.88 MSRV **PASS**, CodeQL Rust **PASS**, CodeQL Actions **PASS**, Third-party License Policy **PASS**.
+- PR #45 exact head `936d7c5652d1280c0d6e006ab1c1b9e5e7bcf5a5`: Guardian CI stable **PASS**, Rust 1.88 MSRV **PASS**, CodeQL Rust **PASS**, CodeQL Actions **PASS**, Third-party License Policy **PASS**.
+
+These are automated repository checks, not independent security assurance or production acceptance.
+
+### Parent rebase and preservation verification
+
+- PR #44's stale cookie-attribute wording was corrected. Its plan explicitly prohibits setting or accepting localhost cookies as approval-session credentials; the non-ambient Authorization-header token remains an unselected candidate, with a disabled/non-authorizing fallback if safe behavior cannot be proven.
+- PR #45 was rebased after PR #44's corrected exact-head checks completed. All 33 original PR #45-specific commits were replayed onto #44 `ccc059b...`; a subsequent metadata/checkpoint commit produced final PR #45 head `936d7c5...`, with 34 PR-specific commits and exact merge base `ccc059b...`.
+- The only rebase conflicts were documentation conflicts: PR #44 and PR #45 append-only checkpoint entries were both retained; PR #45's shared implementation-plan header was synchronized to the corrected #44 parent. No historical checkpoint entry was deleted.
+- PR #45's current parent pointers in the SyntraKey assessment, B0 review package, and embedded Slice B plan all point to #44 `ccc059b...`; the design parent points to #43 `1f9086e...`. Its shared Slice B plan carries the explicit no-cookie rule.
+- Both rebases used exact old remote SHA leases and exact remote read-back. The private-machine-identity publication guard passed for both outgoing pushes.
+- The review register is current to these exact heads. Its own current branch commit is `164b1b1861b8013ebb036d37c8390f0b054f53fc`; that is the pre-§17 register checkpoint and a fresh exact-head validation is required after this next update.
+
+### Remaining acceptance and next safe sequence
+
+- The file-by-file assistant-assisted audit of PR #36–#45 is complete and recorded in §§9–16. This does not constitute an independent security audit or acceptance of the test-only capability prototype.
+- PR #36's coordinator remains test-only. B1–B4 and B6–B8 remain open; PR #38 addresses only the B5 reserved-counter underflow sub-requirement; bounded state, authentication, durable replay, full operation evidence, TTL/actual usage and trusted display remain open.
+- B0 remains **PARTIAL / BLOCKED**. Independent third-party security review, production parser integration, API-level Required-option tests, interactive Debian 13 registration/assertion, physical FIDO2 control ceremony, SyntraKey UHID/CTAP2/ClientPIN ceremony, production credential lifecycle, and final BE/BS policy decision remain outstanding.
+- Do not rebase PR #36 onto current `main` yet: its acceptance blockers are not resolved. The current mainline divergence is documented in §2; the rebase/descendant update sequence must wait until maintainer acceptance changes are settled, then proceed one PR at a time with exact leases and fresh checks. Do not batch-rebase or merge.
+- No source, dependency, lockfile, credential, authenticator, production runtime, GitHub permission, ruleset, or `main` change is authorized by this review register. No SOC 2 certification claim is made.
+
+This final reconciliation remains an assistant-assisted maintainer review. It is not independent security assurance, penetration testing, formal verification, FIDO certification, auditor opinion, or SOC 2 evidence.
