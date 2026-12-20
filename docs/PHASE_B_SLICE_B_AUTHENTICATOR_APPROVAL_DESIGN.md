@@ -72,11 +72,13 @@ Requirements:
 
 A localhost origin is acceptable only when the browser/platform recognizes it as a secure context for WebAuthn and the exact configured origin is validated. If a supported platform cannot provide a secure local WebAuthn context, enrollment is unavailable on that platform; do not fall back to an unauthenticated local form.
 
+WebAuthn RP IDs are host-domain identifiers and do not include a scheme or port. For an origin such as `http://localhost:<fixed-port>`, the RP ID is `localhost`; credential RP-ID scoping is therefore not a per-port isolation boundary. The relying party MUST validate the `origin` member of client data against the exact configured origin, including scheme, host, and port, during both registration and assertion. Reject another `localhost` port or any other origin even when the RP ID hash matches. The request `Host`/`Origin` checks and the WebAuthn client-data `origin` check are complementary and must all remain enforced.
+
 The concrete port and origin string should be selected during implementation planning and then frozen in host configuration. They must not be inferred from untrusted request headers.
 
 ## 5. Maintainer identity and credential records
 
-The host configures one or more explicitly authorized principal records. Each principal has:
+The initial Slice B release configures exactly one explicitly authorized maintainer principal. That principal may have multiple independently registered credentials for availability and recovery. Multiple principals, quorum, co-signing, role hierarchy, and delegation are out of scope; expanding cardinality requires a new threat-model and authorization-policy review. The principal record has:
 
 - A stable opaque host-generated principal ID.
 - A display label used by the approval client, clearly distinguished from the cryptographic identity.

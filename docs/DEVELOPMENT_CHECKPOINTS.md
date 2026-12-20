@@ -734,3 +734,10 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - `git diff --check` — pending final confirmation.
 - Push must use a lease against exact previous remote PR #42 head `343d1472ec33a8c2a08c774a6ea447dea325c026`; then read back remote SHA and PR base SHA. PR #42 remains **OPEN / DRAFT / UNMERGED**.
 - Fresh hosted CI, CodeQL, and license-policy checks are required for the final pushed head. Only after they pass may PR #43 be rebased onto the new PR #42 head. Keep all downstream branches draft and do not begin Slice B implementation.
+
+
+## Incremental checkpoint — 2026-12-20: PR #42 principal and localhost origin precision
+
+- A targeted consistency pass found that the original Slice B design allowed "one or more" principals, while the later PR #43 amendment and PR #44 implementation plan constrain the first release to exactly one maintainer principal with multiple credentials allowed. Updated the foundational design to the same single-principal boundary; multi-principal/quorum/delegation expansion requires a new threat-model and policy review.
+- Clarified that WebAuthn RP IDs do not contain scheme or port. For `http://localhost:<port>`, the RP ID is `localhost`, so RP-ID scoping is not port isolation. The relying party must validate the exact configured `clientDataJSON.origin`, including scheme/host/port, during registration and assertion; Host/Origin request checks remain complementary. This aligns the foundational design with PR #43's port-near-miss test and PR #44's exact-origin acceptance requirements.
+- No source, tests, dependencies, credentials, UI, authenticator, or runtime behavior changed. The update is documentation-only; hosted checks must run on the new exact head.
