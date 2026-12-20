@@ -716,3 +716,21 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - PR #42 remains local only at this checkpoint. Before pushing, verify its remote branch still points to exact old head `b05cda0c6acc195e9093594dea359bbfa8a3add5`; update with `--force-with-lease` against that exact SHA and read back remote head and PR base.
 - Keep PR #42 **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license-policy checks must pass before advancing to PR #43.
 - PR #43 has been prepared in a separate worktree from its exact old head `4e653522...`, based on old PR #42 head `b05cda0...`; do not rebase it until this PR #42 head is pushed and all required checks pass.
+
+
+## Incremental checkpoint — 2026-12-20: PR #42 advanced onto verified PR #41 final head
+
+### Parent-stack correction
+
+- PR #41 final checkpoint commit `fbc9441bb1bad2f7bd69bdff3b94c2b8853de6d1` completed exact-head local verification and all fresh hosted checks (Guardian CI #516, CodeQL #238, License Policy #89: **PASS**).
+- PR #42 had remained based on the preceding PR #41 source/test head `cd4a7a96ff6dc176f3225a7143961306941fbb1f`; its remote head before this rebase was verified as `343d1472ec33a8c2a08c774a6ea447dea325c026`.
+- Replayed all seven PR #42-specific commits from the exact old base `cd4a7a9...` onto PR #41 final head `fbc9441...`. The only conflict was the append-only `docs/DEVELOPMENT_CHECKPOINTS.md`; both the PR #41 final verification checkpoint and the historical PR #42 checkpoint were retained. No feature-source conflict occurred.
+- New PR #42 head after rebase, before final metadata/checkpoint synchronization: `cfdd800ccef63e2f559401c8f3b5d7f44e64a4d7`; merge base exactly equals PR #41 `fbc9441...`.
+- Updated the Slice B design header's parent metadata to PR #41 final head `fbc9441...`. Feature scope remains documentation-only: `docs/PHASE_B_SLICE_B_AUTHENTICATOR_APPROVAL_DESIGN.md` plus this append-only checkpoint. No Rust source, tests, dependencies, credentials, UI, authenticator, workflow, permissions, or runtime behavior changed.
+
+### Validation and handoff
+
+- Relative Markdown link validation and document-structure review — pending final confirmation in this checkpoint.
+- `git diff --check` — pending final confirmation.
+- Push must use a lease against exact previous remote PR #42 head `343d1472ec33a8c2a08c774a6ea447dea325c026`; then read back remote SHA and PR base SHA. PR #42 remains **OPEN / DRAFT / UNMERGED**.
+- Fresh hosted CI, CodeQL, and license-policy checks are required for the final pushed head. Only after they pass may PR #43 be rebased onto the new PR #42 head. Keep all downstream branches draft and do not begin Slice B implementation.

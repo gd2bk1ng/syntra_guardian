@@ -1,7 +1,7 @@
 # Phase B Slice B: Authenticator Registration and Approval Ingress
 
 **Status:** Proposed design; documentation-only checkpoint
-**Parent:** PR #41, `cd4a7a96ff6dc176f3225a7143961306941fbb1f`
+**Parent:** PR #41, `fbc9441bb1bad2f7bd69bdff3b94c2b8853de6d1`
 **Base design:** PR #40, `9fa16dcc6bf3835c99eda695664d7b571477b515`
 **Scope:** Host-controlled maintainer enrollment, WebAuthn verification, approval presentation, and in-memory challenge lifecycle
 **Explicit boundary:** No durable grant issuance, SQLite, production capability adapters, or repository side effects
