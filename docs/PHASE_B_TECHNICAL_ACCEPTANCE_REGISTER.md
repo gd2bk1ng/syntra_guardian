@@ -25,10 +25,10 @@ This is an assistant-assisted source/design review. It is not an independent sec
 | #41 | `cd4a7a96ff6dc176f3225a7143961306941fbb1f` | #40 at `9fa16...` | Canonical authorization model, deterministic encoding and digest | Keep draft; no authenticator or coordinator integration |
 | #42 | `343d1472ec33a8c2a08c774a6ea447dea325c026` | #41 at `cd4a...` | WebAuthn approval design | Keep draft; design only |
 | #43 | `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d` | #42 at `343d...` | Origin, client-data JSON and duplicate-member security requirements | Keep draft; implementation remains gated |
-| #44 | `7083de33a674ec92689132df8cbf142cbf1f56cf` | #43 at `1f9086e...` | Slice B implementation sequence and B0 preflight; parent-stack rebase | Keep draft; B0 not complete |
+| #44 | `ccc059b1e413a867c1d9e37185878f3c56b192e9` | #43 at `1f9086e...` | Slice B implementation sequence and B0 preflight; localhost cookie-session consistency correction | Keep draft; B0 not complete |
 | #45 | `9857918ce1674d43ea66a0a862b1504710614998` | #44 at `7083de...` | SyntraKey authenticator assessment and UP/UV acceptance matrix; parent-stack rebase | Keep draft; PARTIAL / BLOCKED |
 
-GitHub reports PRs #37–#45 based on the exact immediately preceding PR head; all ten remain OPEN / DRAFT / UNMERGED and GitHub reports them mergeable. PR #36 targets `main`; GitHub reports its head as `9836e61c12f4eca4fca6442c030349cba3fa6d64` and its recorded base OID as `a2622865fdb56a6eda9d36a6aedcd12185c4337c`, while current remote `main` remains `f42de70408ce470471cea589b2b1f18c90798f9e`. From their common ancestor, current `main` is 44 commits ahead and PR #36 is 22 commits ahead. The intervening mainline delta remains 14 documentation paths (930 insertions, 20 deletions), with no changes under `src/`, `Cargo.toml`, `Cargo.lock`, or `.github/`. PRs #44 and #45 have since been sequentially rebased: #44 from old parent `060bd350...` onto verified #43 head `1f9086e...`, then #45 from old parent `7c6b2f3...` onto verified #44 head `7083de3...`. Both are documentation-only, directly parent-aligned, pushed with exact leases, and pass their new exact-head hosted workflows. PRs #36–#43 were not rebased or retargeted. This lowers current source-conflict risk but does not accept the prototype or authorize a merge. The roadmap requires file-by-file review before #36 is rebased onto `main`; do not batch-rebase or merge the chain.
+GitHub reports PRs #37–#44 based on the exact immediately preceding PR head. PR #45 still has its previous #44 base `7083de33...` and is awaiting a sequential rebase onto corrected #44 head `ccc059b...` after the latter’s fresh CodeQL Rust check completes. All ten remain OPEN / DRAFT / UNMERGED and GitHub reports them mergeable. PR #36 targets `main`; GitHub reports its head as `9836e61c12f4eca4fca6442c030349cba3fa6d64` and its recorded base OID as `a2622865fdb56a6eda9d36a6aedcd12185c4337c`, while current remote `main` remains `f42de70408ce470471cea589b2b1f18c90798f9e`. From their common ancestor, current `main` is 44 commits ahead and PR #36 is 22 commits ahead. The intervening mainline delta remains 14 documentation paths (930 insertions, 20 deletions), with no changes under `src/`, `Cargo.toml`, `Cargo.lock`, or `.github/`. PRs #44 and #45 have since been sequentially rebased: #44 from old parent `060bd350...` onto verified #43 head `1f9086e...`, then #45 from old parent `7c6b2f3...` onto verified #44 head `7083de3...`. Both are documentation-only, directly parent-aligned, pushed with exact leases, and pass their new exact-head hosted workflows. PRs #36–#43 were not rebased or retargeted. This lowers current source-conflict risk but does not accept the prototype or authorize a merge. The roadmap requires file-by-file review before #36 is rebased onto `main`; do not batch-rebase or merge the chain.
 
 ## 3. Positive implementation/design observations
 
@@ -322,3 +322,64 @@ The current PR #41 exact head is `fbc9441...`, based on PR #40 `9fa16dcc...`; it
 ### PR #41 disposition
 
 **Canonical data-model slice: locally/hosted verified; production authorization: NOT IMPLEMENTED.** The deterministic byte/digest model is a sound foundation with strong explicit constraints and fixed-vector tests. B8 and the frozen-instance requirement remain open, and all enforcement/integration remains absent. Keep PR #41 OPEN / DRAFT / UNMERGED pending the complete stacked review and separate B0 authorization gates. The PR #41 source and `main` were not modified by this audit; this review changed only the separate PR #99 acceptance register.
+
+## 13. PR #42 authenticator/approval design audit — exact head `39e60b101085f859a1e1e55a83a82e8261123d3b`
+
+### Files and scope
+
+- Reviewed `docs/PHASE_B_SLICE_B_AUTHENTICATOR_APPROVAL_DESIGN.md` (319 lines, 16 H2 sections) and the PR #42 append-only checkpoint file. The PR's unique change is documentation-only; it adds no source, tests, dependencies, credentials, workflows, service, IPC, UI package, runtime behavior, or permissions.
+- The design binds one configured maintainer principal (with multiple credentials allowed) to a trusted host-installed approval client, WebAuthn registration/assertion, a host-generated one-use challenge, and the exact Slice A document digest. It requires an explicit human gesture and distinguishes credential proof, host document binding, and human approval.
+- It explicitly makes the Slice B result crate-private host-verified evidence, not a grant or capability; challenges and credential lifecycle are process-local for tests only. SQLite, durable consumption, grant issuance, operation adapters, and repository effects are later gates.
+
+### Positive controls and constraints
+
+- Separates agent, host task coordinator, document builder, approval client, WebAuthn adapter, authorization ingress, and later durable store. Requires a dedicated service identity separate from the agent, host-controlled IPC/bootstrap, and no agent control over enrollment, recovery, challenge, credential, principal, or approval completion.
+- Requires top-level non-embedded local origin, exact configured origin/RP checks, Host and Origin validation, loopback-only listener, restrictive CSP, inert rendering, no remote/repository-provided UI assets, and no agent IPC approval completion.
+- Specifies WebAuthn registration/assertion validation, exact challenge, credential/principal mapping, UP/UV, userHandle semantics, attestation-none limitations, allowed algorithms, backup flags, and counter semantics. It does not claim physical-device identity from WebAuthn alone.
+- Explicitly prohibits cookie-based session authentication on localhost; the short-lived non-ambient Authorization-header proof is an unselected candidate. If its browser-memory/session lifecycle and cross-origin protections cannot be demonstrated, the HTTP approval surface remains disabled/non-authorizing.
+- Requires a complete untruncated display of authority-bearing fields, explicit confirmation, inert task/repository content, and bidi/invisible-character presentation tests for U+202E, U+2066–U+2069, and U+200B. It correctly states that a digest does not prove what the person saw.
+- Defines local-console bootstrap, credential addition/replacement, lost-credential recovery, revocation races, bounded attempts/resources, sanitized failures, a fake store, and acceptance matrices. It does not authorize a source implementation.
+
+### Remaining gates
+
+- Exact browser and Debian 13 compatibility, origin/RP/port, service audience, WebAuthn crate/version, COSE algorithm allowlist, bootstrap IPC primitive, UI package/update integrity, and fake/durable store contracts remain unresolved.
+- No actual interactive registration/assertion, physical FIDO2-key ceremony, UP/UV integration, supported browser matrix, or real service identity/IPC boundary has been demonstrated. The design is not implementation-ready without the separate B0 evidence and approval gate.
+- The type-level “immutable document” requirement cannot be presumed satisfied by Slice A's mutable crate-private data carrier; the future integration must freeze one validated instance/digest as recorded in §12.
+
+**Disposition:** design review useful and substantially specified, but implementation remains **BLOCKED**. PR #42 remains OPEN / DRAFT / UNMERGED; no code or configuration was changed.
+
+## 14. PR #43 WebAuthn security amendments audit — exact head `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc`
+
+### Reviewed requirements
+
+- Reviewed `docs/PHASE_B_SLICE_B_DESIGN_REVIEW_AMENDMENTS.md` (200 lines, 10 H2 sections) and its append-only checkpoint. The PR is documentation-only.
+- Applies identical `CollectedClientData` requirements to `webauthn.create` and `webauthn.get`: standards-compatible parsing; unknown members and arbitrary order accepted; duplicate member names rejected (recommended at every nesting depth); bounded bytes/depth; malformed UTF-8/JSON, wrong types, trailing data, bad challenge encoding, or wrong ceremony rejected; exact original signed JSON bytes preserved and passed to signature verification without reserialization.
+- Requires exact configured client-data origin including scheme/host/port, `crossOrigin` absent or boolean false only, and rejection of any `topOrigin` member in the initial non-embedded client. The same-origin HTTP `Host`/`Origin` checks complement but do not replace WebAuthn client-data origin validation.
+- Explicitly documents cookie-port leakage on shared localhost; the service must neither set nor accept cookies as approval-session credentials. A short-lived non-ambient Authorization-header proof is only a candidate, must remain in trusted-page memory, bind principal/request/document/challenge/host/expiry, avoid URL/referrer/persistent-storage/log exposure, disable CORS, require exact Origin/Host, and be revoked/rotated safely. Failure to prove this keeps the HTTP surface disabled/non-authorizing.
+- States the assurance boundary accurately: WebAuthn proves control of a registered credential for a challenge; the host binds that challenge to the canonical digest; a separate explicit gesture and trusted display represent the human-approval step. WebAuthn does not sign the full document or prove comprehension.
+- Locks the initial model to one accountable principal with multiple credentials; quorum/delegation/second-person approval require a new threat model.
+- Enumerates eight B0 planning decisions and a broad adversarial matrix. None of the design text selects the WebAuthn crate, final origin/port, session token, algorithm list, IPC implementation, UI packaging, or storage contract.
+
+### Disposition and limits
+
+The amendments materially strengthen the specification but remain a design/review gate. No duplicate-key parser, authenticator, approval service, session-proof mechanism, UI, credential store, or test implementation is present in the PR. Those remain B0/implementation evidence requirements. Keep PR #43 OPEN / DRAFT / UNMERGED and do not infer production security from passing documentation CI.
+
+## 15. PR #44 localhost cookie-session consistency correction — exact head `ccc059b1e413a867c1d9e37185878f3c56b192e9`
+
+- The sequential audit found a stale sentence in PR #44 §4.2 recommending secure session-cookie attributes, which could be read as allowing cookie-based approval-session authentication. That conflicted with PR #43's explicit localhost cookie-port-isolation rule.
+- PR #44 was corrected to say the service MUST NOT set or accept HTTP cookies as approval-session credentials or other security-sensitive session boundaries on shared localhost, regardless of cookie attributes. The non-ambient Authorization-header token remains a candidate only, with explicit security review/adversarial-test requirements and a disabled/non-authorizing fallback if safe operation cannot be proven.
+- The correction is documentation-only. Fresh exact-head Guardian CI and Third-party License Policy have passed; CodeQL Rust is still **IN PROGRESS** at the latest poll. PR #44 remains OPEN / DRAFT / UNMERGED.
+- PR #45 still points to the previous PR #44 head `9857918...` / base `7083de3...`; do not rebase until #44's corrected exact head passes CodeQL Rust. Then rebase #45 sequentially onto `ccc059b...`, update parent metadata, preserve all historical checkpoint entries, push with exact lease, and require fresh checks.
+
+## 16. PR #45 SyntraKey and UP/UV B0 assessment — prior exact head `9857918ce1674d43ea66a0a862b1504710614998`
+
+- PR #45 comprises the B0 security-review handoff, Slice B implementation-plan amendment, SyntraKey foundation assessment, UP/UV acceptance matrix, and append-only checkpoints. It is documentation/evidence only; no SyntraKey source, package, service, key provider, UHID configuration, or prototype is added.
+- Guardian remains the WebAuthn relying party; the browser is the WebAuthn client; SyntraKey would be a separate FIDO2/CTAP2 authenticator. The proposed Linux UHID virtual device is not proven to work and must be classified as external/roaming, not a platform authenticator.
+- `soft-fido2` is the closest functional UHID/CTAP2 ClientPIN reference, but its AGPL-3.0 licensing and testing-first/assurance constraints make it unapproved. `passkey-rs` is permissively licensed but the reviewed Linux transport is HIDRAW client-side, not UHID virtual-device service, and lacks the needed CTAP2 ClientPIN service path.
+- Guardian's RP candidate is separate: `webauthn-rs` 0.6.3 declares Rust 1.89/MPL-2.0 and is incompatible with Guardian's Rust 1.88 MSRV; 0.5.5 declares Rust 1.88/MPL-2.0 and remains evaluation-only. Neither crate is selected or approved.
+- UP/UV policy requires `userVerification=Required` in both registration and assertion and verifies signed UP=1/UV=1 on assertions after signature verification. Attestation `none` supplies no attestation signature/trust path; registration flags are not authenticated proof of authenticator behavior or model. API-level serialized Required-option tests remain missing.
+- B0 remains **PARTIAL / BLOCKED**: no independent external security review, no production parser integration, no interactive Debian 13 browser ceremony, no physical FIDO2 control ceremony, no SyntraKey UHID/CTAP2/ClientPIN browser ceremony, no production credential lifecycle, and no final BE/BS policy decision. The strict duplicate-key parser and fuzz/Miri harness remain isolated outside Guardian; full Miri suite did not complete.
+- The reviewer handoff package is locally prepared but not shared. Its source/evidence artifacts need independent review; no private host profiles, credentials, or operational secrets are to be shared.
+- PR #45 must now be rebased from old base PR #44 head `7083de3...` onto corrected PR #44 head `ccc059b...` after CodeQL completes. Its current live remote head is still `9857918...`; this section records the previous exact head and must be followed by a new exact-head verification checkpoint after rebase/push.
+
+This is an assistant-assisted maintainer review, not independent security assurance, FIDO certification, penetration testing, or SOC 2 evidence. No B0 implementation/dependency/credential/SyntraKey adoption is authorized.
