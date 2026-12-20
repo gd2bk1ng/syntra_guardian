@@ -982,3 +982,11 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - PR #43's localhost cookie-port-isolation and exact-origin requirements are now the direct parent acceptance baseline for this plan. The candidate non-ambient session proof remains unselected pending security review; the approval HTTP surface must remain disabled/non-authorizing if no defensible session boundary is proven.
 - Structure/content checks, relative Markdown links, `git diff --check`, no-conflict-marker scan, and outgoing privacy review must pass before push. PR #44 requires fresh exact-head hosted checks after the force-with-lease push; old-head checks do not count.
 - PR #44 remains **OPEN / DRAFT / UNMERGED**. PR #45 is not to be rebased until this new PR #44 head passes its exact-head hosted checks.
+
+## Incremental checkpoint — 2026-12-20: PR #44 localhost cookie-session wording reconciled
+
+- During the ordered design audit, found one stale sentence in §4.2 of the PR #44 implementation plan recommending “secure session-cookie attributes”. That wording conflicted with PR #43's explicit requirement that cookies MUST NOT authenticate an approval session on the shared `localhost` host because cookies are not port-isolated.
+- Replaced the ambiguous sentence with explicit no-cookie requirements: the service must neither set nor accept HTTP cookies as approval-session credentials or other security-sensitive session boundaries, regardless of cookie attributes.
+- Clarified that the PR #43 non-ambient Authorization-header session proof is still only a candidate; delivery/lifetime/rotation/revocation/browser-memory/cross-origin behavior require focused review and adversarial tests. If it cannot be demonstrated safe, the HTTP approval surface remains disabled/non-authorizing; there is no cookie fallback.
+- PR #44 before this correction: exact head `7083de33a674ec92689132df8cbf142cbf1f56cf`, based on PR #43 `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc`; remote head was re-read and matched exactly before mutation. The current change is documentation-only, with no Rust/tests/dependencies/runtime/credential/permission changes.
+- This correction is a consistency repair, not implementation approval. PR #44 remains OPEN / DRAFT / UNMERGED; PR #45 must be rebased onto the resulting new PR #44 head only after exact-head hosted checks pass.
