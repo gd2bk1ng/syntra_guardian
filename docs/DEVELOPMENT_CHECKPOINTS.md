@@ -1701,3 +1701,27 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - SyntraKey remains an optional separate authenticator-side component. `soft-fido2` remains an AGPL-3.0 reference, not an approved dependency; `passkey-rs` retains the documented Linux HIDRAW-client/UHID-server and ClientPIN feature gap. No SyntraKey source, repository, service, package, or prototype was created.
 - This final checkpoint supersedes only the prior December 19 remote-handoff instruction that said PR #45 was local-only. Earlier dated B0 observations remain historical evidence and are not rewritten as current test results.
 - PR #45 remains **OPEN / DRAFT / UNMERGED**. No dependency adoption, implementation, production integration, release, or merge is authorized by this checkpoint.
+
+## Incremental checkpoint — 2026-12-20: PR #45 SyntraKey assessment aligned to verified PR #44
+
+### Parent verification and rebase provenance
+
+- PR #44 exact head `7083de33a674ec92689132df8cbf142cbf1f56cf` was revalidated before this rebase. Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party License Policy all completed successfully on that exact head. PR #44 remains **OPEN / DRAFT / UNMERGED**.
+- PR #45 remote branch was verified at exact pre-rebase head `865c24a60946d86641b87664cc3490d1df81ace9`; its GitHub base was PR #44 exact head `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`. The isolated local worktree was clean before mutation.
+- PR #45 had exact old merge base `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`. Replayed all 32 PR-specific commits onto PR #44 exact head `7083de33...`; final local rebased head before this checkpoint is `aac3a2d68e29a7d20d807caaba11bb52f691b4be`, with exact merge base `7083de33...`.
+- Resolved two documentation conflicts without deleting history: (1) preserved both PR #44's December 20 parent-stack checkpoint and PR #45's historical December 14 checkpoint in the append-only log; (2) reconciled the shared implementation-plan header to identify PR #44 `7083de3...` as the immediate parent and PR #43 `1f9086e...` as the amended design parent. The replayed PR #45 feature material was retained.
+- Updated the current parent pointers in `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`, `docs/B0_SECURITY_REVIEW_PACKAGE.md`, and `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` to PR #44 exact head `7083de33...`; the design parent pointer remains PR #43 exact head `1f9086e...`. Earlier dated checkpoint entries are historical and remain unchanged.
+
+### Scope and B0 status
+
+- PR #45 remains documentation-only across five files: `docs/B0_SECURITY_REVIEW_PACKAGE.md`, `docs/DEVELOPMENT_CHECKPOINTS.md`, `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`, `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`, and `docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md`.
+- No Rust source/tests, dependencies, lockfiles, credentials, workflows, packages, UI, service, IPC, runtime behavior, UHID configuration, device permissions, production authorization, or SyntraKey prototype changed.
+- SyntraKey remains a separate optional authenticator-side design, not an approved implementation or dependency. `soft-fido2` and `passkey-rs` remain references with the documented licensing/feature constraints; neither is selected or approved.
+- B0 remains **PARTIAL / BLOCKED**. Independent third-party security review, API-level Required-UP/UV regression tests, real Debian 13 browser/key ceremonies, SyntraKey UHID/CTAP2/ClientPIN interoperability, production credential lifecycle, and final BE/BS policy decision remain outstanding. Linux Mint 22.3 host observations are not represented as Debian 13 evidence.
+- No implementation, dependency adoption, credential handling, production integration, grant issuance, merge, release, or SOC 2 certification claim is authorized by this documentation rebase.
+
+### Validation and remote handoff
+
+- Pre-rebase local document validation passed for all four substantive design/B0 documents; after parent metadata synchronization, all relative Markdown links and structural checks must be rerun.
+- `git diff --check`, no-conflict-marker scan, exact parent merge-base check, and private-machine-identity publication guard must pass before push.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. Its new exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party License Policy checks are required after push; old-head checks do not count.
