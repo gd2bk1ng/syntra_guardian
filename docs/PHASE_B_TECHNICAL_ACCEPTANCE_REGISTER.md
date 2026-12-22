@@ -451,3 +451,30 @@ This operational checkpoint records repository-maintenance changes separately fr
 - Passing repository automation remains distinct from independent security assurance, production authorization, SOC 2 compliance, or acceptance of Phase B.
 
 **Checkpoint disposition:** PR #100 merge is VERIFIED. PR #101 synchronization, PR #102 post-merge verification, and PR #104 preventive Dependabot grouping are IN PROGRESS. PR #103 remains BLOCKED by the mismatched CodeQL action versions until the synchronized update is verified.
+
+## 19. Verified dependency automation closeout — 2026-12-21 (local) / 2026-12-22 (UTC)
+
+This section supersedes the pending/in-progress dependency dispositions recorded in §18. Section 18 is retained as the historical checkpoint captured before hosted verification and merge completion. This follow-up does not change Phase B acceptance.
+
+### Completed mainline changes
+
+- Guardian PR #102 (actions/upload-artifact 6.0.0 → 7.0.2) merged via rebase at 10fc2f35e4492a623ca1cf2bca48a7fc7b25c443. Exact-head Guardian CI, CodeQL Rust/Actions, and third-party license-policy checks passed before merge.
+- Guardian PR #101 synchronized github/codeql-action/init and github/codeql-action/analyze to the same v4.39.7 commit 536ab0cf61cdc964bbc218ac93b5274e7c297b2c. Exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license-policy checks passed. PR #101 merged via rebase at eaa1d63255d33582b4279590af26a1298fcc9985.
+- Guardian PR #103 was closed as SUPERSEDED, not merged independently. PR #101 supplied the synchronized two-action update that made #103 redundant.
+- Guardian PR #104 added a Dependabot group for github/codeql-action/*, keeping future init and analyze version updates together. After rebasing onto the latest mainline, exact-head Guardian CI, CodeQL Rust/Actions, and third-party license-policy checks passed. PR #104 merged via rebase at ca92a3250136018ae7e633e80a4bf4547e414ac8.
+
+### Mainline read-back and post-merge verification
+
+- Read-back from Guardian main confirms .github/dependabot.yml includes the github/codeql-action/* group.
+- Read-back from Guardian main confirms both github/codeql-action/init and github/codeql-action/analyze use the identical full commit pin 536ab0cf61cdc964bbc218ac93b5274e7c297b2c.
+- The post-merge Guardian main push at ca92a3250136018ae7e633e80a4bf4547e414ac8 completed Guardian CI, CodeQL Rust/Actions, and third-party license-policy checks successfully.
+- The original CodeQL mismatch described in §18 is therefore RESOLVED ON MAIN. The synchronized update and grouped Dependabot configuration are both merged and verified.
+
+### Phase B acceptance remains unchanged
+
+- Guardian PRs #36–#45 remain OPEN / DRAFT / UNMERGED. PR #99 is the draft acceptance-register documentation PR. B0 remains PARTIAL / BLOCKED.
+- Independent security review, production parser integration, API-level Required-option tests, Debian 13/browser and physical FIDO2 ceremonies, SyntraKey UHID/CTAP2/ClientPIN evidence, credential lifecycle, and the final BE/BS decision remain outstanding.
+- No Guardian runtime source, Phase B implementation, authenticator dependency, credential, production approval service, side-effect adapter, repository setting, or mainline security rule was changed by PRs #101, #102, or #104.
+- Successful CI, CodeQL, MSRV, and dependency-policy checks remain repository automation evidence; they do not constitute independent security assurance, production authorization, SOC 2 compliance, or Phase B acceptance.
+
+Checkpoint disposition: PRs #100, #101, #102, and #104 are MERGED / VERIFIED. PR #103 is CLOSED / SUPERSEDED. CodeQL synchronization and Dependabot grouping are VERIFIED ON MAIN. Phase B remains BLOCKED at B0.
