@@ -478,3 +478,36 @@ This section supersedes the pending/in-progress dependency dispositions recorded
 - Successful CI, CodeQL, MSRV, and dependency-policy checks remain repository automation evidence; they do not constitute independent security assurance, production authorization, SOC 2 compliance, or Phase B acceptance.
 
 Checkpoint disposition: PRs #100, #101, #102, and #104 are MERGED / VERIFIED. PR #103 is CLOSED / SUPERSEDED. CodeQL synchronization and Dependabot grouping are VERIFIED ON MAIN. Phase B remains BLOCKED at B0.
+
+## 20. Local browser / UHID / authenticator preflight — 2026-12-21 (local)
+
+This is an environment-specific preflight only. It is not a Debian 13 acceptance run, an authenticator ceremony, a SyntraKey validation, or evidence that any external device is permanently absent.
+
+### Observed development environment
+
+- The connected development rig reports Linux Mint 22.3 with kernel 7.0.0-44-generic. The Phase B release target remains Debian 13 Trixie; this host is not the target OS.
+- Installed browser builds observed locally: Firefox 162.0.1 and Google Chrome 159.0.8154.112. These local builds do not establish support for Debian 13 packaged browsers.
+- The FIDO2 command-line tools fido2-token, fido2-assert, fido2-cred, and ykman were not present on PATH during this preflight.
+- /dev/uhid exists, but its observed mode and ownership are 0600 root:root. The ordinary development user is not root and does not have direct access. No permissions or udev rules were modified; no privileged helper or authenticator service was installed.
+- A limited lsusb product-name filter did not identify a recognizable security-key/FIDO product. Because USB product strings vary, this is not conclusive proof that no compatible authenticator is physically attached; physical authenticator presence remains UNVERIFIED.
+
+### Localhost browser API smoke
+
+A temporary loopback-only HTTP server was started for one headless Chrome check and removed immediately afterwards. Chrome reported:
+
+- window.isSecureContext === true at the localhost origin.
+- PublicKeyCredential is present.
+- navigator.credentials is present and exposes both create and get.
+- PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() returned false in this headless run.
+
+This establishes only that the tested Chrome build exposes the basic WebAuthn API on localhost. The platform-authenticator query does not enumerate or rule out roaming USB authenticators. No WebAuthn registration, assertion, CTAP2 exchange, ClientPIN verification, UP/UV signed-flag acceptance, UHID device hand-off, or physical authenticator ceremony was performed.
+
+### B0 disposition and next required evidence
+
+- Basic Chrome localhost WebAuthn API exposure: VERIFIED for this specific local build and temporary loopback smoke.
+- Debian 13 browser/package compatibility: UNVERIFIED.
+- Physical FIDO2 authenticator presence and ceremony: UNVERIFIED / BLOCKED pending a selected, connected device and a controlled test procedure.
+- SyntraKey UHID integration and CTAP2 ClientPIN: UNVERIFIED / BLOCKED. The root-only /dev/uhid observation confirms that an unprivileged desktop process cannot simply open the device; any future design must use an explicitly reviewed privileged service boundary.
+- No credentials, enrollment records, authorization documents, or production approval state were created or changed by this preflight.
+
+**Checkpoint disposition:** This preflight adds limited browser API evidence but does not close B0. Debian 13, external-authenticator, physical UP/UV, CTAP2 ClientPIN, UHID hand-off, credential lifecycle, independent security review, and BE/BS decision gates remain open.
