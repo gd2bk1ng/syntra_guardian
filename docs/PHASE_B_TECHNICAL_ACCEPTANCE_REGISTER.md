@@ -511,3 +511,24 @@ This establishes only that the tested Chrome build exposes the basic WebAuthn AP
 - No credentials, enrollment records, authorization documents, or production approval state were created or changed by this preflight.
 
 **Checkpoint disposition:** This preflight adds limited browser API evidence but does not close B0. Debian 13, external-authenticator, physical UP/UV, CTAP2 ClientPIN, UHID hand-off, credential lifecycle, independent security review, and BE/BS decision gates remain open.
+
+## 21. Phase B prototype source-boundary audit — 2026-12-21/22
+
+This is a static source audit of the current open Phase B proposal stack, not an independent security assessment or production-acceptance result. Reviewed exact draft heads include PR #36 capability coordinator 9836e61c12f4eca4fca6442c030349cba3fa6d64, PR #39 one-time authorization consumption b6c94ff726ebb3986bc495438cc6e68abe1347f4, and PR #41 canonical authorization document fbc9441bb1bad2f7bd69bdff3b94c2b8853de6d1.
+
+### Verified safety boundary
+
+- In PR #39's src/lib.rs, agent_capability remains declared beneath cfg(test). The capability coordinator prototype is therefore not compiled into production library or CLI builds at this checkpoint.
+- PR #41's authorization_document module is private. Its module contract states that it defines data and deterministic encoding only; it does not authenticate a principal, collect approval, issue a challenge, create a grant, persist state, or authorize an operation.
+- The one-time consumed-authorization map in PR #39 adds process-local replay rejection for an authorization event ID, including when a replay changes the digest. This is useful prototype coverage but does not establish restart-safe, cross-process, durable replay protection.
+- The implementation remains disconnected from production CLI, GitHub, filesystem, shell/process, network, model-provider, and repository-operation adapters. No real side effect or production grant issuance is enabled by these PRs.
+
+### Open requirements before any production integration
+
+1. **Authorization authenticity:** HostAuthority::issue receives a host-created AuthorizationRecord and validates shape, scope, limits, and expiry. That validation is not itself proof of maintainer identity, an authenticated human gesture, WebAuthn verification, or trusted authorization-document acceptance. The production path must require a verifier-owned, unforgeable result bound to the exact canonical document and principal; a caller-supplied event ID/digest must not be treated as that proof.
+2. **Durable replay and credential state:** the consumed-authorization map is in-memory. It cannot provide restart-safe or cross-process one-time consumption. The later persistent-state slice must define atomic transactions, uniqueness constraints, crash recovery, anti-rollback, backup/restore, and failure semantics before any production authorization is accepted.
+3. **Bounded retention:** the prototype's evidence log is a Vec; grant and reservation registries are HashMaps; operation IDs, idempotency keys, and consumed event identities are retained in ordered maps/sets. No bounded lifetime, rotation, archival, or durable retention contract is established by this prototype. Any future long-lived service must impose explicit resource ceilings and safe archival/rotation semantics; it must not copy these unbounded in-memory collections into a production daemon.
+4. **Permit start/settlement contract:** OperationPermit::settle accepts a caller-supplied Settlement, including ReleasedNotStarted; the permit does not independently track a transition into a started state. This is harmless only within the current test-only simulation boundary. Before any side-effect adapter is connected, the trusted host must make "not started" a verifiable state transition that cannot be asserted after an effect begins; unknown outcomes must consume budget and fail closed.
+5. **Evidence durability and integrity:** the prototype's evidence events are process-local and in-memory. They do not survive restart and are not a durable or tamper-evident audit record. Production acceptance requires a separate storage/transaction design and independent review.
+
+**Checkpoint disposition:** the existing test-only isolation is VERIFIED by source. The listed gaps remain BLOCKING / UNVERIFIED for production integration. This audit does not authorize removing the test-only gate, adding side-effect adapters, treating canonical document validation as identity verification, or claiming security/compliance acceptance.
