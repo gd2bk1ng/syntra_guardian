@@ -1001,3 +1001,12 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - The 17-section plan still excludes production implementation, credentials, dependencies, SQLite, WebAuthn ceremonies, production grants, and repository side effects. It preserves unresolved browser/origin/port/library/algorithm/IPC/package decisions until B0 evidence exists.
 - Documentation structure, exact metadata, Debian target statement, 0.6.3/0.5.5 version/MSRV/license gates, local links, and `git diff --check` **PASS**.
 - New PR #44 head and fresh hosted Guardian CI, MSRV, CodeQL Rust/Actions, and license checks remain **PENDING / UNVERIFIED** until push/read-back.
+
+## PR #44 second-pass B8 presentation-integrity amendment — 2026-12-22
+
+- Independent review found that the implementation plan's UI-integrity test row described bidi/invisible formatting generically but did not explicitly carry forward PR #43's B8 adversarial vectors and canonical-byte preservation invariant.
+- Tightened §9 and the adversarial matrix to require U+202E, U+2066–U+2069, and U+200B cases; inert text rendering; bidi isolation from trusted labels; visible escaping or rejection; proof that trusted labels/scope cannot be visually reordered or concealed; and byte-for-byte plus digest equality before/after presentation. The renderer must use a separate presentation representation and cannot normalize, strip, rewrite, or serialize a replacement AuthorizationDocument.
+- If the supported browser/rendering engine cannot meet the B8 invariant, the approval service remains non-authorizing. This is a testable acceptance gate, not a claim that the plan has already passed those tests.
+- Documentation-only. No Rust source/tests, dependencies, Cargo files, runtime, credentials, permissions, authenticator, or approval service changed. No physical FIDO2 test or enrollment is implied.
+- Local validation for the exact PR #44 head: git diff --check PASS; Markdown link check PASS; required B8 vector/invariant assertions PASS; exact parent remains PR #43 880de633d03a51fc725e7d0364d918313ecb81c9. No Rust tests rerun because Rust source and tests are unchanged.
+- Hosted checks must run on the new exact head. PR #44 remains OPEN / DRAFT / UNMERGED, and no Slice B implementation is authorized by this documentation update.
