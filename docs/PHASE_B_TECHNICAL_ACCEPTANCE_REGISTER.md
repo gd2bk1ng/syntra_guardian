@@ -472,7 +472,7 @@ This section supersedes the pending/in-progress dependency dispositions recorded
 
 ### Phase B acceptance remains unchanged
 
-- Guardian PRs #36–#45 remain OPEN / DRAFT / UNMERGED. PR #99 is the draft acceptance-register documentation PR. B0 remains PARTIAL / BLOCKED.
+- Guardian PRs #36–#45 remain OPEN / DRAFT / UNMERGED. PR #99, which carries this acceptance-register update, was subsequently merged; its post-merge status is recorded in §22. B0 remains PARTIAL / BLOCKED.
 - Independent security review, production parser integration, API-level Required-option tests, Debian 13/browser and physical FIDO2 ceremonies, SyntraKey UHID/CTAP2/ClientPIN evidence, credential lifecycle, and the final BE/BS decision remain outstanding.
 - No Guardian runtime source, Phase B implementation, authenticator dependency, credential, production approval service, side-effect adapter, repository setting, or mainline security rule was changed by PRs #101, #102, or #104.
 - Successful CI, CodeQL, MSRV, and dependency-policy checks remain repository automation evidence; they do not constitute independent security assurance, production authorization, SOC 2 compliance, or Phase B acceptance.
@@ -532,3 +532,38 @@ This is a static source audit of the current open Phase B proposal stack, not an
 5. **Evidence durability and integrity:** the prototype's evidence events are process-local and in-memory. They do not survive restart and are not a durable or tamper-evident audit record. Production acceptance requires a separate storage/transaction design and independent review.
 
 **Checkpoint disposition:** the existing test-only isolation is VERIFIED by source. The listed gaps remain BLOCKING / UNVERIFIED for production integration. This audit does not authorize removing the test-only gate, adding side-effect adapters, treating canonical document validation as identity verification, or claiming security/compliance acceptance.
+
+## 22. Acceptance-register publication and Phase B stack read-back — 2026-12-22
+
+### Register publication closeout
+
+- PR #99 (the documentation-only acceptance-register update containing §§19–21) was merged into Guardian main at 4259ba0ef044813e6293f5d5d2e18186d7ada3b9.
+- The exact post-merge main workflows for that commit completed successfully: Guardian CI, CodeQL, and third-party license policy.
+- Sections 20 and 21 are therefore present in current main. They remain limited to observed local preflight evidence and static source-boundary findings; they do not close B0 or authorize Phase B production integration.
+
+### Current Phase B draft stack — exact-head automation read-back
+
+The following open PRs are still intentionally DRAFT. Each exact current head has completed Guardian CI, CodeQL, and third-party license-policy checks successfully:
+
+| PR | Head | Base |
+|---|---|---|
+| #36 capability coordinator | 9836e61c12f4eca4fca6442c030349cba3fa6d64 | main (base checkpoint a2622865fdb56a6eda9d36a6aedcd12185c4337c; GitHub reports the PR as behind current main) |
+| #37 capability invariants | f536131dd74560f577031723491362af4b6d0a81 | PR #36 head |
+| #38 counter-exhaustion tests | 3d37744777a7458ae5b1b5f3bec884ed927f9dfa | PR #37 head |
+| #39 one-time authorization consumption | b6c94ff726ebb3986bc495438cc6e68abe1347f4 | PR #38 head |
+| #40 authenticated/durable authorization design | 9fa16dcc6bf3835c99eda695664d7b571477b515 | PR #39 head |
+| #41 canonical authorization document | fbc9441bb1bad2f7bd69bdff3b94c2b8853de6d1 | PR #40 head |
+| #42 Slice B approval-ingress design | 39e60b101085f859a1e1e55a83a82e8261123d3b | PR #41 head |
+| #43 Slice B design amendments | 1f9086e5227e9e3c35ccb339001f66c5cf19d3cc | PR #42 head |
+| #44 Slice B implementation plan | ccc059b1e413a867c1d9e37185878f3c56b192e9 | PR #43 head |
+| #45 SyntraKey foundation / B0 assessment | 936d7c5652d1280c0d6e006ab1c1b9e5e7bcf5a5 | PR #44 head |
+
+Passing CI, CodeQL, and dependency policy proves only that the proposed snapshots pass repository automation. It is not independent security approval, hardware evidence, production authorization, nor permission to merge this stacked sequence. In particular, PR #36 must not be merged against its stale base; the stack must be reviewed and rebased sequentially only after explicit maintainer acceptance decisions.
+
+### B0 disposition
+
+- B0 remains PARTIAL / BLOCKED. The connected rig used for the §20 preflight is Linux Mint 22.3, not Debian 13; a basic headless localhost WebAuthn API smoke is not a FIDO2 ceremony.
+- No physical authenticator ceremony, CTAP2 ClientPIN verification, signed UP/UV flag check, UHID hand-off, restart-safe credential/replay persistence, independent security review, or final BE/BS decision has been evidenced.
+- The test-only isolation and source-boundary restrictions in §21 remain in force. No production side-effect adapter, privileged helper, credential, authorization state, or security boundary was added or changed in this checkpoint.
+
+Checkpoint disposition: PR #99 is MERGED / VERIFIED ON MAIN. Guardian main at 4259ba0 has green CI, CodeQL, and third-party license-policy checks. PRs #36–#45 remain OPEN / DRAFT / STACKED. B0 remains PARTIAL / BLOCKED; no production acceptance is implied.
