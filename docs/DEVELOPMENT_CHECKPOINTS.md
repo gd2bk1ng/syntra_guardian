@@ -1831,3 +1831,14 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - `cargo audit --file phase-b-store/Cargo.lock` PASS; `cargo deny --manifest-path phase-b-store/Cargo.toml --config deny.toml check licenses` PASS. Dedicated two-toolchain CI and store-specific audit/license workflow steps have been added locally; hosted results are not yet available.
 - Explicitly not implemented: WebAuthn, credentials APIs, approval UI/IPC, trusted time, anti-rollback anchor, backup/restore, grant coordinator APIs, persisted handles, dispatch permits, real adapters or side effects. Evidence hash chain is unkeyed and its head is stored in the same database; it is not tamper-proof against privileged DB rewrite. Service identity/state-directory provisioning and process crash/storage fault/restore acceptance remain open.
 - No SQLite package was added to Guardian's main binary, no root lockfile/MSRV change was made, and no DB was installed or initialized on the live host. Slice C is IN PROGRESS / PARTIAL.
+
+
+## Guardian Slice C process-level crash/recovery checkpoint — 2026-12-23
+
+- Created a new child worktree and branch from exact PR #107 head `6876819919e1d91cdbe88803509b0109b2e1a8f0`; the PR #107 worktree, commit, and branch remain untouched.
+- Added a test-harness worker that is inert in the normal test run and is invoked in a child test process using explicit mode/environment inputs. Child process termination uses `std::process::exit` to bypass Rust destructors.
+- Case 1: the child exits after inserting a row inside an open IMMEDIATE transaction and before commit. Parent reopens the store and verifies the uncommitted row is absent, evidence sequence remains zero, and store integrity passes.
+- Case 2: the child commits an evidence event and exits before acknowledgement. Parent reopens the WAL-backed store and verifies the event, sequence, head, and evidence chain are consistent.
+- Exact local verification on Rust 1.89.0: `cargo fmt` applied; `cargo test --locked` **PASS (22 tests)**; strict all-target Clippy `-D warnings` **PASS**; `git diff --check` **PASS**.
+- These tests establish only the two exercised process-exit/reopen boundaries. They do not establish power-loss durability, storage-I/O fault handling, exhaustive transaction-boundary recovery, backup/restore safety, anti-rollback, or production readiness. Slice C remains **PARTIAL / NOT INTEGRATED**.
+- PR #107 parent head `6876819` has all nine hosted checks green. The follow-up branch requires fresh hosted checks on its own exact commit. No merge, root manifest/lockfile change, live DB, credentials, service identity, permissions, or side-effect integration.
