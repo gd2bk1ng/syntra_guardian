@@ -1,8 +1,8 @@
 # Phase B Slice B: Authenticator Registration and Approval Ingress
 
 **Status:** Proposed design; documentation-only checkpoint
-**Parent:** PR #41, `fbc9441bb1bad2f7bd69bdff3b94c2b8853de6d1`
-**Base design:** PR #40, `9fa16dcc6bf3835c99eda695664d7b571477b515`
+**Parent:** PR #41, `a6b6ed4de87934194dd962e809a33fc333175c74`
+**Base design:** PR #40, `47bcf362323951ec94508130db6ec0f1a88c402a`
 **Scope:** Host-controlled maintainer enrollment, WebAuthn verification, approval presentation, and in-memory challenge lifecycle
 **Explicit boundary:** No durable grant issuance, SQLite, production capability adapters, or repository side effects
 
@@ -182,6 +182,8 @@ Display requirements for untrusted Unicode text:
 
 The canonical digest does not itself prove what a person saw. Assurance depends on the trusted display path, the explicit gesture, and the assertion challenge being bound to the exact same immutable document. A compromised approval client or host remains outside this threat model.
 
+**B8 handoff from Slice A:** This section carries forward the open display-integrity requirement recorded in `PHASE_B_CANONICAL_AUTHORIZATION.md` and B8 in the technical acceptance register. The `AuthorizationDocument` preserves exact UTF-8 bytes and does not sanitize bidi/format/default-ignorable characters. No approval UI may consume it until this trusted presentation boundary is implemented and the adversarial vectors above pass. The presence of this design requirement is not implementation evidence and does not close B8.
+
 ## 10. Bootstrap, credential change, and recovery
 
 ### Initial bootstrap
@@ -285,7 +287,7 @@ Tests must use synthetic credentials, deterministic clocks, fake host configurat
 - Parser failures, adapter errors, clock failures, internal poison/inconsistency, and resource limits fail closed.
 - No test or API suggests that in-memory challenge consumption survives restart.
 
-**Slice B design acceptance gate:** the exact approval presentation, WebAuthn ceremony, principal/credential mapping, challenge binding, bootstrap/recovery boundaries, revocation ordering, and process-local assurance limits are specified and covered by adversarial tests. No production grant can be issued by this slice.
+**Slice B design acceptance gate:** the exact approval presentation, WebAuthn ceremony, principal/credential mapping, challenge binding, bootstrap/recovery boundaries, revocation ordering, and process-local assurance limits are specified, together with mandatory adversarial tests. Those tests must be implemented and pass before B8 or the presentation boundary can be accepted. This document is a design proposal, not test evidence. No production grant can be issued by this slice.
 
 ## 14. Dependencies and sequence
 
