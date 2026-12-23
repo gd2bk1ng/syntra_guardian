@@ -1,10 +1,10 @@
 # B0 Security Review Package
 
-**As of:** 2026-12-16
+**As of:** 2026-12-22
 **Status:** Evidence package preparation; independent review NOT YET PERFORMED.
-**Rebased parent:** PR #44 exact head `ccc059b1e413a867c1d9e37185878f3c56b192e9` (2026-12-20).
-**Evidence snapshot date:** 2026-12-16; this lineage refresh does not represent a new independent review, ceremony, or test.
-**Decision boundary:** Read-only research and isolated evaluation only. No WebAuthn dependency, parser, authenticator, or production integration is selected or approved.
+**Rebased parent:** PR #44 exact head `a52fac284fcb922d8cfa06414987caabefeddeef` (2026-12-22).
+**Evidence snapshot date:** cumulative evidence through 2026-12-16 plus read-only host/tooling refresh on 2026-12-22; this update does not represent an independent security review or a completed authenticator ceremony.
+**Decision boundary:** Read-only research and isolated evaluation only. The physical control-key model is selected for planned compatibility testing, but no authenticator implementation/library, dependency, parser integration, credential enrollment, or production integration is selected or approved.
 
 ## 1. Purpose
 
@@ -170,3 +170,17 @@ Next safe sequence:
 6. Reassess B0 closure only after all applicable evidence and independent review are complete.
 
 This package is documentation and review preparation only. It does not authorize dependencies, source integration, credential handling, device permissions, production runtime changes, release, or merge.
+
+
+## 8. Read-only physical-authenticator and tooling refresh — 2026-12-22
+
+- Host remains Linux Mint 22.3 Zena, kernel `7.0.0-44-generic`; Debian 13 Trixie remains the intended target and is not validated on this host.
+- Firefox `162.0.1` and Google Chrome `159.0.8154.112` are installed.
+- `fido2-token`, `fido2-assert`, and `fido2-cred` are now installed at `/usr/bin/`; `ykman` remains unavailable. `fido2-token -L` enumerated no authenticators.
+- USB enumeration found no recognizable FIDO2 security key. `/dev/hidraw0` and `/dev/hidraw1` are root-owned mode `0600` but are not established as FIDO authenticators. `/dev/uhid` remains `root:root` mode `0600`.
+- No device permissions, groups, udev rules, kernel modules/settings, credential records, or authenticator state were changed. No registration/assertion, CTAP2 ClientPIN, actual UP/UV, UHID virtual authenticator, or Debian 13 browser test was performed.
+- The FIDO2 CLI tools are available now and can support further read-only/controlled diagnostics, but their presence is not evidence that a physical key is attached or that a ceremony succeeds.
+- The maintainer selected the Yubico Security Key C NFC as the intended external FIDO2 control key. Yubico's official model specification lists USB-C, NFC, FIDO HID, FIDO2 Level 2, CTAP 2.1, FIDO U2F, and 100 FIDO2 passkey slots; it is FIDO-only and does not provide PIV, OpenPGP, OATH, Yubico OTP, or challenge-response. These are manufacturer-declared properties only; the key has not yet been connected or inspected. See the [official Yubico specification](https://www.yubico.com/ca/product/security-key-c-nfc-by-yubico-black/).
+- On receipt, perform read-only enumeration (fido2-token -L) and device information inspection (fido2-token -I DEVICE) first. Do not use -S, -C, or -R, or create/delete credentials during discovery. A PIN change/setup or disposable test credential operation requires separate explicit approval, a dedicated test RP, and local PIN entry by the maintainer. USB-C is the first desktop path; NFC requires a compatible reader/client and is a separate test.
+- Validation order recommendation: first obtain/validate a dedicated physical FIDO2 security key with CTAP2 and the required authenticator-controlled UV behavior as the control authenticator; do not use an ordinary USB storage drive or copy private credential material onto one. A SyntraKey Virtual software authenticator over Linux UHID is a separate later development/test track and is not equivalent to the physical control key. No purchase or SyntraKey implementation is approved by this evidence package.
+- **B0 remains PARTIAL / BLOCKED.** Independent review, Debian 13/browser matrix, physical-key registration/assertion, signed UP/UV verification, SyntraKey UHID/CTAP2/ClientPIN, and all other release gates remain open.
