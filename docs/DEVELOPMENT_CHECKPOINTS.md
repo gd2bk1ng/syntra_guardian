@@ -1782,3 +1782,15 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Any PIN setup/change or disposable credential creation requires separate explicit approval, a dedicated test RP, and local PIN entry by the maintainer. Never transmit or log a PIN. The required-UV acceptance oracle remains a signature-verified assertion with authenticator-data UP=1 and UV=1.
 - USB-C is the first desktop transport test. NFC requires a compatible reader/client and is a separate acceptance result. Linux Mint results do not satisfy Debian 13 Trixie acceptance.
 - No authenticator was enrolled, reset, provisioned, or modified. No device permission, udev rule, kernel setting, repository dependency, or runtime behavior changed. Hardware capability, ClientPIN/UV, browser registration/assertion, and Debian 13 support remain UNVERIFIED / BLOCKED.
+
+
+## PR #45 rebased onto green PR #44 head — 2026-12-22
+
+- PR #44 exact head fcf54f3e9622137e280e4777635f00d183482ab0 passed all required exact-head checks: Guardian CI (format/check/test/Clippy), Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, aggregate CodeQL, and Third-party License Policy.
+- Rebased the 36-commit PR #45 feature chain from old base a52fac284fcb922d8cfa06414987caabefeddeef onto exact PR #44 head fcf54f3e9622137e280e4777635f00d183482ab0. The final rebased feature tree before this checkpoint append was d33b537069019e03a667934a5339ca9bfab0e382.
+- The rebase conflict in docs/DEVELOPMENT_CHECKPOINTS.md was resolved append-only: retained PR #44's B8 display-integrity checkpoint and PR #45's historical SyntraKey checkpoint. No dated evidence was discarded.
+- The exact PR #45 feature diff against the new base is five documentation files: docs/B0_SECURITY_REVIEW_PACKAGE.md, docs/DEVELOPMENT_CHECKPOINTS.md, docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md, docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md, and docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md. No Rust source, tests, Cargo files, dependencies, workflows, permissions, credentials, or runtime behavior changed.
+- Current parent metadata in the B0 package, implementation plan, and foundation assessment now points to fcf54f3e9622137e280e4777635f00d183482ab0. Older dated checkpoint entries retain their historical parent SHAs.
+- The physical control model remains the Yubico Security Key C NFC, selected by the maintainer but not yet connected or tested. Read-only fido2-token -L / -I DEVICE discovery is the first hardware step. PIN setup/change, reset, and credential write operations require separate explicit approval. B0 remains PARTIAL / BLOCKED.
+- Local documentation validation after rebase: git diff --check PASS; all five changed files are Markdown-only; relative Markdown link check PASS; conflict-marker scan PASS; exact merge-base PASS. No Rust tests rerun because no Rust/Cargo files changed.
+- The original remote PR #45 branch head was a07c475fa062f1f9082bd737a98ffa7c1dfe4f46 and the post-rebase checkpoint push was performed with a lease. Fresh hosted CI/MSRV/CodeQL/license checks on the final amended head remain mandatory; earlier PR #45 checks do not carry forward.
