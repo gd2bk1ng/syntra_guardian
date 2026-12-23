@@ -596,3 +596,10 @@ The serialization order between revocation and the Prepared-to-DispatchStarted t
 - The current in-memory prototype remains simulation-only. This documentation does not authorize a production adapter, durable store implementation, SQLite dependency, or real side effect.
 
 **Disposition:** design clarification added; implementation and all associated race/fault tests remain **NOT IMPLEMENTED / UNVERIFIED**. No code, dependencies, database, credential, permission, workflow, or runtime behavior changed.
+
+
+### Second-pass dispatch-permit ownership review — 2026-12-23
+
+The durable dispatch design already called the permit "one-use" and crate-private, but did not explicitly define the Rust ownership properties that make accidental duplication/reuse difficult to express in safe code. Before any production adapter is implemented, the permit must be opaque and non-`Clone`, non-`Copy`, non-`Serialize`, and non-`Deserialize`. The sole host-owned adapter boundary must consume it by value and return only a receipt/outcome, never the permit. Add compile-time/API tests that prove these constraints and prevent reuse after the move.
+
+This is a design/acceptance clarification only. The current coordinator remains a test-only simulation; no production permit type or side-effect adapter is implemented or authorized.

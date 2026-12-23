@@ -1811,3 +1811,11 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Defined the race: revoke/expiry/cancel wins first -> no dispatch permit and no adapter call; dispatch-start commits first -> that one attempt is in-flight, and later revocation blocks future work but cannot retract it. Crash after start with no definitive result becomes OutcomeUnknown; no blind retry/refund. ProvenNotStarted requires trusted adapter proof, never an agent/caller-selected enum or generic exception.
 - Added required durable schema, crash/recovery, race, duplicate-start, stale-generation, mismatch, and idempotent-reconciliation test gates, plus an acceptance-register finding. The existing capability coordinator remains test-only simulation; this does not authorize production side effects.
 - Local change scope is documentation-only. No source/tests, dependency, Cargo file, SQLite store, credentials, permissions, workflow, or runtime behavior changed. All new implementation/test gates remain NOT IMPLEMENTED / UNVERIFIED.
+
+
+## Dispatch permit ownership contract review — 2026-12-23
+
+- A second-pass API review found that the durable dispatch plan described a crate-private "one-use" permit but did not spell out the Rust type/ownership constraints that future implementation must enforce.
+- Tightened the required contract: the permit is opaque and must not implement `Clone`, `Copy`, `Serialize`, or `Deserialize`; the sole host-owned adapter entry point consumes it by value and returns only a receipt/outcome, never the permit.
+- Added an API-level compile-fail/trait-bound acceptance gate to prove non-duplication and non-reuse after move. This is a future implementation requirement, not evidence that the mechanism already exists.
+- Documentation-only change. No source, tests, dependencies, credentials, permissions, database, workflow, adapter, or runtime behavior changed. Guardian PR #106 remains a draft; all implementation gates remain NOT IMPLEMENTED / UNVERIFIED.
