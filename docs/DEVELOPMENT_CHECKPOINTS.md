@@ -530,3 +530,10 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Design header now identifies PR #39's actual merge commit, not its old stacked branch head. No code, dependencies, credentials, permissions, workflows or runtime behavior changed.
 - Document-only validation: `git diff --check` **PASS**; relative Markdown link check **PASS** (no relative links to resolve); section/security-contract review **PASS**.
 - PR #40 is to be retargeted to `main` at this merge commit. Its old stacked-parent CI is not treated as post-merge-parent acceptance; a new exact-head hosted checkset is required after synchronization.
+
+
+## PR #40 main-target synchronization after PR #39 merge — 2026-12-22
+
+- GitHub PR #40 is now retargeted from PR #39's merged branch to `main`; the exact base read-back is `81abcb8c250c5fc2fbe65f1678e94eb19e845135`.
+- This documentation-only commit follows the base update so the hosted required workflows evaluate the current head against `main`, not the retired stacked parent.
+- No implementation or runtime surface is added. Authenticated ingress, trusted presentation, durable transactional consumption, restart-safe replay, recovery, and production grant adapters remain design requirements only.
