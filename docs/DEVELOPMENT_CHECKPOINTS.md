@@ -383,3 +383,10 @@
 - Local verification on the rebased source/test tree: `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (221 tests, zero failures: 111 library, 87 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
 - The `AuthorizationRecord` is trusted host input, not proof of authenticated human approval or exact scope presentation. Consumed-event state and evidence are process-local/in-memory and do not survive restart. Durable transactional replay protection, authenticated ingress, complete adapter-side operation authorization and production side-effect adapters remain unimplemented and blocked.
 - This checkpoint is local only. The new pushed PR #39 head and fresh exact-head hosted checks remain **PENDING / UNVERIFIED**.
+
+
+## PR #39 parent synchronization after PR #38 mainline alignment — 2026-12-22
+
+- PR #38's final pushed head is now `7049aba0c441bf60af17d7c6b71356ffb5c0e684`, based on main after PR #37 merge `8e460eddd072afc86a57dc3407d244b920a4c0ce`.
+- PR #39 was replayed onto that exact current parent. Its source/test tree is unchanged from the previously validated tree `6c5889307035598f024639bb68465fdd58806ff8`: Rust source, Cargo.toml, Cargo.lock, and executable/test inputs have identical blob IDs. Only this append-only checkpoint log differs; `git diff --check` **PASS**.
+- The prior local verification therefore remains applicable: format, locked all-target check, 221 all-target tests, strict all-feature Clippy, and diff check all passed on the identical source/build tree. Fresh hosted checks are required for the new pushed head.
