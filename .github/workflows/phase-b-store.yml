@@ -1,0 +1,58 @@
+name: Phase B Durable Store
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - phase-b-store/**
+      - .github/workflows/phase-b-store.yml
+      - .github/workflows/security-audit.yml
+      - .github/workflows/license-policy.yml
+  pull_request:
+    paths:
+      - phase-b-store/**
+      - .github/workflows/phase-b-store.yml
+      - .github/workflows/security-audit.yml
+      - .github/workflows/license-policy.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: guardian-phase-b-store-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  store:
+    name: Store tests / format / clippy (Rust ${{ matrix.toolchain }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ["1.89.0", stable]
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "${{ matrix.toolchain }}" --profile minimal --component rustfmt --component clippy
+          rustc +"${{ matrix.toolchain }}" --version
+          cargo +"${{ matrix.toolchain }}" --version
+
+      - name: Format
+        run: cargo +"${{ matrix.toolchain }}" fmt --manifest-path phase-b-store/Cargo.toml -- --check
+
+      - name: Test isolated durable store
+        run: cargo +"${{ matrix.toolchain }}" test --manifest-path phase-b-store/Cargo.toml --locked
+
+      - name: Strict Clippy
+        run: cargo +"${{ matrix.toolchain }}" clippy --manifest-path phase-b-store/Cargo.toml --all-targets --locked -- -D warnings

@@ -1,0 +1,1497 @@
+//! Isolated durable storage primitives for Guardian Phase B Slice C.
+//!
+//! This crate is a host-service component, not a dependency of Guardian's
+//! existing read-only reviewer. It contains no WebAuthn, grant issuance,
+//! adapter, GitHub, filesystem, process, or model-provider side effects.
+
+#![forbid(unsafe_code)]
+
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use nix::unistd::Uid;
+use ring::digest::{SHA256, digest};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
+
+const APPLICATION_ID: i64 = 0x5347_4153; // "SGAS"
+const SCHEMA_VERSION: i64 = 1;
+const DATABASE_FILE: &str = "guardian-auth.sqlite3";
+const MAX_IDENTIFIER_BYTES: usize = 256;
+const MAX_EVIDENCE_EVENTS: u64 = 100_000;
+const MAX_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
+const DEFAULT_BUSY_TIMEOUT: Duration = Duration::from_millis(500);
+const EVIDENCE_DOMAIN: &[u8] = b"syntra-guardian/phase-b/evidence/v1\0";
+
+#[derive(Debug)]
+pub enum StoreError {
+    Sqlite(rusqlite::Error),
+    Io(io::Error),
+    UnsafeStateDirectory,
+    UnsafeDatabaseFile,
+    UnsupportedSchemaVersion(i64),
+    WrongApplicationId(i64),
+    UnsupportedSqliteVersion(String),
+    EvidenceCapacityExhausted,
+    UnexpectedExistingSchema,
+    IntegrityCheckFailed,
+    EvidenceChainInvalid,
+    EvidenceSequenceExhausted,
+    InvalidEvidenceInput,
+    InvalidStoreConfig,
+    ClockOutOfRange,
+    LockPoisoned,
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sqlite(error) => write!(formatter, "SQLite operation failed: {error}"),
+            Self::Io(error) => write!(formatter, "state storage I/O failed: {error}"),
+            Self::UnsafeStateDirectory => write!(
+                formatter,
+                "state directory is not a canonical, service-owned private directory"
+            ),
+            Self::UnsafeDatabaseFile => write!(
+                formatter,
+                "database or SQLite sidecar is not a service-owned private regular file"
+            ),
+            Self::UnsupportedSchemaVersion(version) => {
+                write!(formatter, "unsupported database schema version {version}")
+            }
+            Self::WrongApplicationId(value) => {
+                write!(formatter, "database application ID mismatch: {value:#x}")
+            }
+            Self::UnsupportedSqliteVersion(version) => {
+                write!(
+                    formatter,
+                    "bundled SQLite version {version} is older than the required 3.54.0 security floor"
+                )
+            }
+            Self::EvidenceCapacityExhausted => {
+                write!(
+                    formatter,
+                    "evidence history reached the configured finite capacity"
+                )
+            }
+            Self::UnexpectedExistingSchema => write!(
+                formatter,
+                "unversioned database contains pre-existing application tables"
+            ),
+            Self::IntegrityCheckFailed => {
+                write!(formatter, "database integrity or foreign-key check failed")
+            }
+            Self::EvidenceChainInvalid => {
+                write!(formatter, "evidence sequence or hash chain is invalid")
+            }
+            Self::EvidenceSequenceExhausted => write!(formatter, "evidence sequence exhausted"),
+            Self::InvalidEvidenceInput => {
+                write!(formatter, "evidence input is malformed or exceeds a bound")
+            }
+            Self::InvalidStoreConfig => {
+                write!(formatter, "store configuration is outside the safe bounds")
+            }
+            Self::ClockOutOfRange => {
+                write!(formatter, "system time is outside the supported range")
+            }
+            Self::LockPoisoned => write!(formatter, "store connection lock was poisoned"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Sqlite(error) => Some(error),
+            Self::Io(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(value: rusqlite::Error) -> Self {
+        Self::Sqlite(value)
+    }
+}
+
+impl From<io::Error> for StoreError {
+    fn from(value: io::Error) -> Self {
+        Self::Io(value)
+    }
+}
+
+impl<T> From<PoisonError<T>> for StoreError {
+    fn from(_: PoisonError<T>) -> Self {
+        Self::LockPoisoned
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoreConfig {
+    pub busy_timeout: Duration,
+}
+
+impl Default for StoreConfig {
+    fn default() -> Self {
+        Self {
+            busy_timeout: DEFAULT_BUSY_TIMEOUT,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EvidenceKind {
+    StoreIntegrityChecked,
+    ChallengeIssued,
+    ChallengeConsumed,
+    AuthorizationAccepted,
+    GrantIssued,
+    GrantRevoked,
+    ReservationPrepared,
+    DispatchStarted,
+    DispatchCompleted,
+    DispatchProvenNotStarted,
+    DispatchOutcomeUnknown,
+}
+
+impl EvidenceKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::StoreIntegrityChecked => "store_integrity_checked",
+            Self::ChallengeIssued => "challenge_issued",
+            Self::ChallengeConsumed => "challenge_consumed",
+            Self::AuthorizationAccepted => "authorization_accepted",
+            Self::GrantIssued => "grant_issued",
+            Self::GrantRevoked => "grant_revoked",
+            Self::ReservationPrepared => "reservation_prepared",
+            Self::DispatchStarted => "dispatch_started",
+            Self::DispatchCompleted => "dispatch_completed",
+            Self::DispatchProvenNotStarted => "dispatch_proven_not_started",
+            Self::DispatchOutcomeUnknown => "dispatch_outcome_unknown",
+        }
+    }
+
+    fn from_str(value: &str) -> Option<Self> {
+        Some(match value {
+            "store_integrity_checked" => Self::StoreIntegrityChecked,
+            "challenge_issued" => Self::ChallengeIssued,
+            "challenge_consumed" => Self::ChallengeConsumed,
+            "authorization_accepted" => Self::AuthorizationAccepted,
+            "grant_issued" => Self::GrantIssued,
+            "grant_revoked" => Self::GrantRevoked,
+            "reservation_prepared" => Self::ReservationPrepared,
+            "dispatch_started" => Self::DispatchStarted,
+            "dispatch_completed" => Self::DispatchCompleted,
+            "dispatch_proven_not_started" => Self::DispatchProvenNotStarted,
+            "dispatch_outcome_unknown" => Self::DispatchOutcomeUnknown,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EvidenceInput<'a> {
+    pub kind: EvidenceKind,
+    pub principal_id: Option<&'a str>,
+    pub authorization_event_id: Option<&'a str>,
+    pub grant_id: Option<&'a str>,
+    pub reservation_id: Option<&'a str>,
+    /// Digest of the referenced canonical subject; raw assertions, tokens,
+    /// credentials, and secret material must never be supplied here.
+    pub subject_digest: Option<[u8; 32]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EvidenceRecord {
+    pub sequence: u64,
+    pub kind: EvidenceKind,
+    pub principal_id: Option<String>,
+    pub authorization_event_id: Option<String>,
+    pub grant_id: Option<String>,
+    pub reservation_id: Option<String>,
+    pub subject_digest: Option<[u8; 32]>,
+    pub previous_digest: Option<[u8; 32]>,
+    pub event_digest: [u8; 32],
+    pub created_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreMetadata {
+    pub schema_version: u32,
+    pub trust_epoch: u64,
+    pub last_trusted_time_ms: Option<u64>,
+    pub last_evidence_sequence: u64,
+    pub evidence_head_digest: Option<[u8; 32]>,
+}
+
+pub struct Store {
+    state_dir: PathBuf,
+    database_path: PathBuf,
+    connection: Mutex<Connection>,
+}
+
+impl Store {
+    /// Open an existing service-owned state directory. Directory provisioning
+    /// is deliberately left to the service manager/package, not the agent.
+    pub fn open(state_dir: &Path) -> Result<Self, StoreError> {
+        Self::open_with_config(state_dir, StoreConfig::default())
+    }
+
+    pub fn open_with_config(state_dir: &Path, config: StoreConfig) -> Result<Self, StoreError> {
+        if config.busy_timeout.is_zero() || config.busy_timeout > MAX_BUSY_TIMEOUT {
+            return Err(StoreError::InvalidStoreConfig);
+        }
+        let canonical_dir = validate_state_directory(state_dir)?;
+        let database_path = canonical_dir.join(DATABASE_FILE);
+        prepare_database_file(&database_path)?;
+        validate_existing_sidecars(&database_path)?;
+
+        let mut connection = Connection::open_with_flags(
+            &database_path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        connection.busy_timeout(config.busy_timeout)?;
+        connection.execute_batch("PRAGMA trusted_schema = OFF; PRAGMA foreign_keys = ON; PRAGMA recursive_triggers = ON;")?;
+        let sqlite_version: String =
+            connection.query_row("SELECT sqlite_version()", [], |row| row.get(0))?;
+        if !sqlite_version_at_least(&sqlite_version, (3, 54, 0)) {
+            return Err(StoreError::UnsupportedSqliteVersion(sqlite_version));
+        }
+
+        let journal_mode: String =
+            connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        if !journal_mode.eq_ignore_ascii_case("wal") {
+            return Err(StoreError::IntegrityCheckFailed);
+        }
+        connection.execute_batch("PRAGMA synchronous = FULL;")?;
+        let synchronous: i64 = connection.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
+        let foreign_keys: i64 =
+            connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+        let recursive_triggers: i64 =
+            connection.query_row("PRAGMA recursive_triggers", [], |row| row.get(0))?;
+        if synchronous != 2 || foreign_keys != 1 || recursive_triggers != 1 {
+            return Err(StoreError::IntegrityCheckFailed);
+        }
+
+        migrate(&mut connection)?;
+        let store = Self {
+            state_dir: canonical_dir,
+            database_path,
+            connection: Mutex::new(connection),
+        };
+        store.verify_integrity()?;
+        store.verify_private_files()?;
+        Ok(store)
+    }
+
+    pub fn metadata(&self) -> Result<StoreMetadata, StoreError> {
+        let connection = self.connection.lock()?;
+        let (schema_version, trust_epoch, trusted_time, sequence, head):
+            (i64, i64, Option<i64>, i64, Option<Vec<u8>>) = connection.query_row(
+                "SELECT schema_version, trust_epoch, last_trusted_time_ms, last_evidence_sequence, evidence_head_digest FROM store_metadata WHERE singleton = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )?;
+        Ok(StoreMetadata {
+            schema_version: u32::try_from(schema_version)
+                .map_err(|_| StoreError::IntegrityCheckFailed)?,
+            trust_epoch: u64::try_from(trust_epoch)
+                .map_err(|_| StoreError::IntegrityCheckFailed)?,
+            last_trusted_time_ms: trusted_time
+                .map(u64::try_from)
+                .transpose()
+                .map_err(|_| StoreError::IntegrityCheckFailed)?,
+            last_evidence_sequence: u64::try_from(sequence)
+                .map_err(|_| StoreError::IntegrityCheckFailed)?,
+            evidence_head_digest: decode_digest(head)?,
+        })
+    }
+
+    /// Append one bounded, digest-linked metadata event. The event and head
+    /// update commit atomically in one IMMEDIATE write transaction.
+    pub fn append_evidence(&self, input: EvidenceInput<'_>) -> Result<EvidenceRecord, StoreError> {
+        validate_evidence_input(&input)?;
+        let created_at_ms = now_ms()?;
+        let result = self.with_immediate_transaction(|transaction| {
+            let (sequence, previous): (i64, Option<Vec<u8>>) = transaction.query_row(
+                "SELECT last_evidence_sequence, evidence_head_digest FROM store_metadata WHERE singleton = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let next_sequence = sequence.checked_add(1).ok_or(StoreError::EvidenceSequenceExhausted)?;
+            let previous_digest = decode_digest(previous)?;
+            let event_digest = evidence_digest(
+                next_sequence as u64,
+                input.kind,
+                EvidenceReferences {
+                    principal_id: input.principal_id,
+                    authorization_event_id: input.authorization_event_id,
+                    grant_id: input.grant_id,
+                    reservation_id: input.reservation_id,
+                    subject_digest: input.subject_digest,
+                    previous_digest,
+                    created_at_ms,
+                },
+            );
+            transaction.execute(
+                "INSERT INTO evidence_events (sequence, event_type, principal_id, authorization_event_id, grant_id, reservation_id, subject_digest, previous_digest, event_digest, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    next_sequence,
+                    input.kind.as_str(),
+                    input.principal_id,
+                    input.authorization_event_id,
+                    input.grant_id,
+                    input.reservation_id,
+                    input.subject_digest.as_ref().map(|value| value.as_slice()),
+                    previous_digest.as_ref().map(|value| value.as_slice()),
+                    event_digest.as_slice(),
+                    i64::try_from(created_at_ms).map_err(|_| StoreError::ClockOutOfRange)?,
+                ],
+            )?;
+            let changed = transaction.execute(
+                "UPDATE store_metadata SET last_evidence_sequence = ?1, evidence_head_digest = ?2 WHERE singleton = 1 AND last_evidence_sequence = ?3",
+                params![next_sequence, event_digest.as_slice(), sequence],
+            )?;
+            if changed != 1 {
+                return Err(StoreError::IntegrityCheckFailed);
+            }
+            Ok(EvidenceRecord {
+                sequence: next_sequence as u64,
+                kind: input.kind,
+                principal_id: input.principal_id.map(str::to_owned),
+                authorization_event_id: input.authorization_event_id.map(str::to_owned),
+                grant_id: input.grant_id.map(str::to_owned),
+                reservation_id: input.reservation_id.map(str::to_owned),
+                subject_digest: input.subject_digest,
+                previous_digest,
+                event_digest,
+                created_at_ms,
+            })
+        })?;
+        Ok(result)
+    }
+
+    pub fn evidence_events(&self) -> Result<Vec<EvidenceRecord>, StoreError> {
+        let connection = self.connection.lock()?;
+        read_evidence_events(&connection)
+    }
+
+    /// Run SQLite page/foreign-key checks and validate the append-only chain.
+    pub fn verify_integrity(&self) -> Result<(), StoreError> {
+        let mut connection = self.connection.lock()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let quick_check: String =
+            transaction.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+        if quick_check != "ok" {
+            return Err(StoreError::IntegrityCheckFailed);
+        }
+        let foreign_key_violation: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
+            [],
+            |row| row.get(0),
+        )?;
+        if foreign_key_violation {
+            return Err(StoreError::IntegrityCheckFailed);
+        }
+        verify_evidence_chain(&transaction)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn database_path(&self) -> &Path {
+        &self.database_path
+    }
+
+    pub fn state_directory(&self) -> &Path {
+        &self.state_dir
+    }
+
+    fn with_immediate_transaction<T>(
+        &self,
+        operation: impl FnOnce(&Transaction<'_>) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let mut connection = self.connection.lock()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let result = operation(&transaction)?;
+        // Validate any WAL/SHM sidecars while rollback is still possible.
+        // A post-commit filesystem error must never be reported as though
+        // the database mutation itself had failed.
+        self.verify_private_files()?;
+        transaction.commit()?;
+        Ok(result)
+    }
+
+    fn verify_private_files(&self) -> Result<(), StoreError> {
+        verify_private_regular_file(&self.database_path)?;
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut path = self.database_path.as_os_str().to_owned();
+            path.push(suffix);
+            let path = PathBuf::from(path);
+            match fs::symlink_metadata(&path) {
+                Ok(_) => enforce_private_sidecar(&path)?,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(StoreError::Io(error)),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn validate_state_directory(path: &Path) -> Result<PathBuf, StoreError> {
+    if !path.is_absolute() {
+        return Err(StoreError::UnsafeStateDirectory);
+    }
+    let metadata = fs::symlink_metadata(path).map_err(|_| StoreError::UnsafeStateDirectory)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(StoreError::UnsafeStateDirectory);
+    }
+    let canonical = fs::canonicalize(path).map_err(|_| StoreError::UnsafeStateDirectory)?;
+    if canonical != path {
+        return Err(StoreError::UnsafeStateDirectory);
+    }
+    let uid = Uid::effective().as_raw();
+    if metadata.uid() != uid || metadata.permissions().mode() & 0o077 != 0 {
+        return Err(StoreError::UnsafeStateDirectory);
+    }
+    Ok(canonical)
+}
+
+fn prepare_database_file(path: &Path) -> Result<(), StoreError> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => verify_private_regular_file(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true).mode(0o600);
+            let created = options.open(path)?;
+            created.sync_all()?;
+            if let Some(parent) = path.parent() {
+                File::open(parent)?.sync_all()?;
+            }
+            verify_private_regular_file(path)
+        }
+        Err(error) => Err(StoreError::Io(error)),
+    }
+}
+
+fn verify_private_regular_file(path: &Path) -> Result<(), StoreError> {
+    let metadata = fs::symlink_metadata(path).map_err(|_| StoreError::UnsafeDatabaseFile)?;
+    if metadata.file_type().is_symlink()
+        || !metadata.is_file()
+        || metadata.uid() != Uid::effective().as_raw()
+        || metadata.permissions().mode() & 0o077 != 0
+    {
+        return Err(StoreError::UnsafeDatabaseFile);
+    }
+    Ok(())
+}
+
+fn validate_existing_sidecars(database_path: &Path) -> Result<(), StoreError> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut name = database_path.as_os_str().to_owned();
+        name.push(suffix);
+        let path = PathBuf::from(name);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) => {
+                if metadata.file_type().is_symlink()
+                    || !metadata.is_file()
+                    || metadata.uid() != Uid::effective().as_raw()
+                    || metadata.permissions().mode() & 0o077 != 0
+                {
+                    return Err(StoreError::UnsafeDatabaseFile);
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(StoreError::Io(error)),
+        }
+    }
+    Ok(())
+}
+
+fn sqlite_version_at_least(version: &str, minimum: (u32, u32, u32)) -> bool {
+    let mut components = version.split('.').map(str::parse::<u32>);
+    let parsed = (|| {
+        Some((
+            components.next()?.ok()?,
+            components.next()?.ok()?,
+            components.next()?.ok()?,
+        ))
+    })();
+    parsed.is_some_and(|value| value >= minimum)
+}
+
+fn enforce_private_sidecar(path: &Path) -> Result<(), StoreError> {
+    let metadata = fs::symlink_metadata(path).map_err(|_| StoreError::UnsafeDatabaseFile)?;
+    if metadata.file_type().is_symlink()
+        || !metadata.is_file()
+        || metadata.uid() != Uid::effective().as_raw()
+    {
+        return Err(StoreError::UnsafeDatabaseFile);
+    }
+    // SQLite creates WAL/SHM siblings using the process umask. The parent
+    // directory is already service-only; tighten any newly-created sidecar
+    // before returning control to a caller.
+    if metadata.permissions().mode() & 0o077 != 0 {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    verify_private_regular_file(path)
+}
+
+fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
+    let application_id: i64 =
+        connection.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+    if application_id != 0 && application_id != APPLICATION_ID {
+        return Err(StoreError::WrongApplicationId(application_id));
+    }
+    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    match version {
+        0 => {
+            let table_count: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                [],
+                |row| row.get(0),
+            )?;
+            if table_count != 0 {
+                return Err(StoreError::UnexpectedExistingSchema);
+            }
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            transaction.execute_batch(include_str!("../migrations/0001_initial.sql"))?;
+            transaction.execute(
+                "INSERT INTO store_metadata (singleton, schema_version, trust_epoch, last_trusted_time_ms, last_evidence_sequence, evidence_head_digest, created_at_ms) VALUES (1, ?1, 0, NULL, 0, NULL, ?2)",
+                params![SCHEMA_VERSION, i64::try_from(now_ms()?).map_err(|_| StoreError::ClockOutOfRange)?],
+            )?;
+            transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
+            transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            transaction.commit()?;
+        }
+        SCHEMA_VERSION => {}
+        other => return Err(StoreError::UnsupportedSchemaVersion(other)),
+    }
+    let stored_version: i64 = connection.query_row(
+        "SELECT schema_version FROM store_metadata WHERE singleton = 1",
+        [],
+        |row| row.get(0),
+    )?;
+    if stored_version != SCHEMA_VERSION {
+        return Err(StoreError::UnsupportedSchemaVersion(stored_version));
+    }
+    Ok(())
+}
+
+fn validate_evidence_input(input: &EvidenceInput<'_>) -> Result<(), StoreError> {
+    for value in [
+        input.principal_id,
+        input.authorization_event_id,
+        input.grant_id,
+        input.reservation_id,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if value.is_empty()
+            || value.len() > MAX_IDENTIFIER_BYTES
+            || !value.bytes().all(|byte| byte.is_ascii_graphic())
+        {
+            return Err(StoreError::InvalidEvidenceInput);
+        }
+    }
+    Ok(())
+}
+
+struct EvidenceReferences<'a> {
+    principal_id: Option<&'a str>,
+    authorization_event_id: Option<&'a str>,
+    grant_id: Option<&'a str>,
+    reservation_id: Option<&'a str>,
+    subject_digest: Option<[u8; 32]>,
+    previous_digest: Option<[u8; 32]>,
+    created_at_ms: u64,
+}
+
+fn evidence_digest(
+    sequence: u64,
+    kind: EvidenceKind,
+    references: EvidenceReferences<'_>,
+) -> [u8; 32] {
+    let mut canonical = Vec::with_capacity(1024);
+    canonical.extend_from_slice(EVIDENCE_DOMAIN);
+    canonical.extend_from_slice(&sequence.to_be_bytes());
+    append_field(&mut canonical, Some(kind.as_str().as_bytes()));
+    append_field(&mut canonical, references.principal_id.map(str::as_bytes));
+    append_field(
+        &mut canonical,
+        references.authorization_event_id.map(str::as_bytes),
+    );
+    append_field(&mut canonical, references.grant_id.map(str::as_bytes));
+    append_field(&mut canonical, references.reservation_id.map(str::as_bytes));
+    append_field(
+        &mut canonical,
+        references
+            .subject_digest
+            .as_ref()
+            .map(|value| value.as_slice()),
+    );
+    append_field(
+        &mut canonical,
+        references
+            .previous_digest
+            .as_ref()
+            .map(|value| value.as_slice()),
+    );
+    append_field(
+        &mut canonical,
+        Some(&references.created_at_ms.to_be_bytes()),
+    );
+    let hash = digest(&SHA256, &canonical);
+    let mut output = [0_u8; 32];
+    output.copy_from_slice(hash.as_ref());
+    output
+}
+
+fn append_field(target: &mut Vec<u8>, value: Option<&[u8]>) {
+    match value {
+        Some(bytes) => {
+            target.push(1);
+            target.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+            target.extend_from_slice(bytes);
+        }
+        None => target.push(0),
+    }
+}
+
+fn decode_digest(value: Option<Vec<u8>>) -> Result<Option<[u8; 32]>, StoreError> {
+    value
+        .map(|bytes| {
+            let array: [u8; 32] = bytes
+                .try_into()
+                .map_err(|_| StoreError::EvidenceChainInvalid)?;
+            Ok(array)
+        })
+        .transpose()
+}
+
+fn now_ms() -> Result<u64, StoreError> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| StoreError::ClockOutOfRange)?
+        .as_millis()
+        .try_into()
+        .map_err(|_| StoreError::ClockOutOfRange)
+}
+
+fn read_evidence_events(connection: &Connection) -> Result<Vec<EvidenceRecord>, StoreError> {
+    let event_count: i64 =
+        connection.query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))?;
+    if u64::try_from(event_count).map_err(|_| StoreError::EvidenceChainInvalid)?
+        > MAX_EVIDENCE_EVENTS
+    {
+        return Err(StoreError::EvidenceChainInvalid);
+    }
+    let mut statement = connection.prepare(
+        "SELECT sequence, event_type, principal_id, authorization_event_id, grant_id, reservation_id, subject_digest, previous_digest, event_digest, created_at_ms FROM evidence_events ORDER BY sequence",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<String>>(3)?,
+            row.get::<_, Option<String>>(4)?,
+            row.get::<_, Option<String>>(5)?,
+            row.get::<_, Option<Vec<u8>>>(6)?,
+            row.get::<_, Option<Vec<u8>>>(7)?,
+            row.get::<_, Vec<u8>>(8)?,
+            row.get::<_, i64>(9)?,
+        ))
+    })?;
+    let mut events = Vec::new();
+    for row in rows {
+        let (
+            sequence,
+            kind,
+            principal_id,
+            authorization_event_id,
+            grant_id,
+            reservation_id,
+            subject,
+            previous,
+            digest,
+            created_at,
+        ) = row?;
+        let kind = EvidenceKind::from_str(&kind).ok_or(StoreError::EvidenceChainInvalid)?;
+        let event_digest: [u8; 32] = digest
+            .try_into()
+            .map_err(|_| StoreError::EvidenceChainInvalid)?;
+        events.push(EvidenceRecord {
+            sequence: u64::try_from(sequence).map_err(|_| StoreError::EvidenceChainInvalid)?,
+            kind,
+            principal_id,
+            authorization_event_id,
+            grant_id,
+            reservation_id,
+            subject_digest: decode_digest(subject)?,
+            previous_digest: decode_digest(previous)?,
+            event_digest,
+            created_at_ms: u64::try_from(created_at)
+                .map_err(|_| StoreError::EvidenceChainInvalid)?,
+        });
+    }
+    Ok(events)
+}
+
+fn verify_evidence_chain(connection: &Connection) -> Result<(), StoreError> {
+    let events = read_evidence_events(connection)?;
+    let mut previous: Option<[u8; 32]> = None;
+    for (index, event) in events.iter().enumerate() {
+        let expected_sequence =
+            u64::try_from(index + 1).map_err(|_| StoreError::EvidenceChainInvalid)?;
+        if event.sequence != expected_sequence || event.previous_digest != previous {
+            return Err(StoreError::EvidenceChainInvalid);
+        }
+        let expected = evidence_digest(
+            event.sequence,
+            event.kind,
+            EvidenceReferences {
+                principal_id: event.principal_id.as_deref(),
+                authorization_event_id: event.authorization_event_id.as_deref(),
+                grant_id: event.grant_id.as_deref(),
+                reservation_id: event.reservation_id.as_deref(),
+                subject_digest: event.subject_digest,
+                previous_digest: event.previous_digest,
+                created_at_ms: event.created_at_ms,
+            },
+        );
+        if expected != event.event_digest {
+            return Err(StoreError::EvidenceChainInvalid);
+        }
+        previous = Some(expected);
+    }
+    let (sequence, head): (i64, Option<Vec<u8>>) = connection.query_row(
+        "SELECT last_evidence_sequence, evidence_head_digest FROM store_metadata WHERE singleton = 1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if u64::try_from(sequence).ok() != Some(events.len() as u64) || decode_digest(head)? != previous
+    {
+        return Err(StoreError::EvidenceChainInvalid);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_DIR: AtomicU64 = AtomicU64::new(1);
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "syntra-guardian-store-{}-{}",
+                std::process::id(),
+                NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&path).expect("create test state directory");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+                .expect("chmod test directory");
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn input(kind: EvidenceKind, id: Option<&str>) -> EvidenceInput<'_> {
+        EvidenceInput {
+            kind,
+            principal_id: id,
+            authorization_event_id: None,
+            grant_id: None,
+            reservation_id: None,
+            subject_digest: Some([7; 32]),
+        }
+    }
+
+    #[test]
+    fn creates_private_wal_store_and_applies_schema_once() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).expect("secure store opens");
+        assert_eq!(store.metadata().unwrap().schema_version, 1);
+        assert_eq!(store.metadata().unwrap().last_evidence_sequence, 0);
+        assert_eq!(
+            store
+                .connection
+                .lock()
+                .unwrap()
+                .query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0))
+                .unwrap()
+                .to_lowercase(),
+            "wal"
+        );
+        assert_eq!(
+            store
+                .connection
+                .lock()
+                .unwrap()
+                .query_row("PRAGMA synchronous", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            store
+                .connection
+                .lock()
+                .unwrap()
+                .query_row("PRAGMA foreign_keys", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store
+                .connection
+                .lock()
+                .unwrap()
+                .query_row("PRAGMA recursive_triggers", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        let file_mode = fs::metadata(store.database_path())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(file_mode, 0o600);
+        drop(store);
+        let reopened = Store::open(&directory.0).expect("schema v1 reopens idempotently");
+        assert_eq!(reopened.metadata().unwrap().schema_version, 1);
+    }
+
+    #[test]
+    fn rejects_unbounded_busy_timeout_configuration() {
+        let directory = TestDir::new();
+        let config = StoreConfig {
+            busy_timeout: Duration::from_secs(3),
+        };
+        assert!(matches!(
+            Store::open_with_config(&directory.0, config),
+            Err(StoreError::InvalidStoreConfig)
+        ));
+    }
+
+    #[test]
+    fn rejects_non_private_and_symlinked_state_directories() {
+        let directory = TestDir::new();
+        fs::set_permissions(&directory.0, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(
+            Store::open(&directory.0),
+            Err(StoreError::UnsafeStateDirectory)
+        ));
+
+        let target = TestDir::new();
+        let link =
+            std::env::temp_dir().join(format!("syntra-guardian-store-link-{}", std::process::id()));
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink(&target.0, &link).unwrap();
+        assert!(matches!(
+            Store::open(&link),
+            Err(StoreError::UnsafeStateDirectory)
+        ));
+        fs::remove_file(link).unwrap();
+    }
+
+    #[test]
+    fn rejects_symlinked_wal_sidecar_before_sqlite_open() {
+        let directory = TestDir::new();
+        let database = directory.0.join(DATABASE_FILE);
+        fs::write(&database, []).unwrap();
+        fs::set_permissions(&database, fs::Permissions::from_mode(0o600)).unwrap();
+        let outside = directory.0.join("outside-wal");
+        fs::write(&outside, b"untrusted sidecar").unwrap();
+        let mut sidecar = database.as_os_str().to_owned();
+        sidecar.push("-wal");
+        std::os::unix::fs::symlink(outside, PathBuf::from(sidecar)).unwrap();
+        assert!(matches!(
+            Store::open(&directory.0),
+            Err(StoreError::UnsafeDatabaseFile)
+        ));
+    }
+
+    #[test]
+    fn sqlite_security_floor_rejects_versions_before_3_54() {
+        for version in ["3.13.0", "3.46.1", "3.53.2"] {
+            assert!(!sqlite_version_at_least(version, (3, 54, 0)));
+        }
+        for version in ["3.54.0", "3.54.1", "3.55.0"] {
+            assert!(sqlite_version_at_least(version, (3, 54, 0)));
+        }
+        assert!(!sqlite_version_at_least("not-a-version", (3, 54, 0)));
+    }
+
+    #[test]
+    fn rejects_symlinked_or_world_accessible_database_files() {
+        let directory = TestDir::new();
+        let db = directory.0.join(DATABASE_FILE);
+        fs::write(&db, b"not a database").unwrap();
+        fs::set_permissions(&db, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(matches!(
+            Store::open(&directory.0),
+            Err(StoreError::UnsafeDatabaseFile)
+        ));
+
+        fs::remove_file(&db).unwrap();
+        let outside = directory.0.join("outside");
+        fs::write(&outside, b"not a database").unwrap();
+        std::os::unix::fs::symlink(&outside, &db).unwrap();
+        assert!(matches!(
+            Store::open(&directory.0),
+            Err(StoreError::UnsafeDatabaseFile)
+        ));
+    }
+
+    #[test]
+    fn evidence_append_is_monotonic_persistent_and_verifiable_after_restart() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        let first = store
+            .append_evidence(input(EvidenceKind::StoreIntegrityChecked, None))
+            .unwrap();
+        let second = store
+            .append_evidence(input(EvidenceKind::ChallengeIssued, None))
+            .unwrap();
+        assert_eq!(first.sequence, 1);
+        assert_eq!(second.sequence, 2);
+        assert_eq!(second.previous_digest, Some(first.event_digest));
+        assert_eq!(
+            store.metadata().unwrap().evidence_head_digest,
+            Some(second.event_digest)
+        );
+        store.verify_integrity().unwrap();
+        drop(store);
+
+        let reopened = Store::open(&directory.0).unwrap();
+        assert_eq!(reopened.evidence_events().unwrap(), vec![first, second]);
+        reopened.verify_integrity().unwrap();
+    }
+
+    #[test]
+    fn rejects_malformed_evidence_input_before_database_mutation() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        let invalid = EvidenceInput {
+            principal_id: Some("contains space"),
+            ..input(EvidenceKind::GrantIssued, None)
+        };
+        assert!(matches!(
+            store.append_evidence(invalid),
+            Err(StoreError::InvalidEvidenceInput)
+        ));
+        assert_eq!(store.metadata().unwrap().last_evidence_sequence, 0);
+    }
+
+    #[test]
+    fn evidence_references_must_resolve_to_existing_records() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        let missing_principal =
+            store.append_evidence(input(EvidenceKind::GrantIssued, Some("missing-principal")));
+        assert!(matches!(missing_principal, Err(StoreError::Sqlite(_))));
+        assert_eq!(store.metadata().unwrap().last_evidence_sequence, 0);
+    }
+
+    #[test]
+    fn transaction_error_rolls_back_every_change() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        let result: Result<(), StoreError> = store.with_immediate_transaction(|transaction| {
+            transaction.execute(
+                "INSERT INTO principals (principal_id, status, revocation_version, created_at_ms) VALUES ('temporary', 'active', 0, 1)",
+                [],
+            )?;
+            // A real database constraint failure after the first write must
+            // roll back the entire transaction, including that first insert.
+            transaction.execute(
+                "INSERT INTO principals (principal_id, status, revocation_version, created_at_ms) VALUES ('temporary', 'active', 0, 2)",
+                [],
+            )?;
+            Ok(())
+        });
+        assert!(matches!(result, Err(StoreError::Sqlite(_))));
+        let connection = store.connection.lock().unwrap();
+        let count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM principals WHERE principal_id = 'temporary'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn sql_constraints_enforce_single_use_and_request_uniqueness() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute("INSERT INTO principals VALUES ('principal-1', 'active', 0, 1)", [])?;
+            transaction.execute("INSERT INTO authenticator_credentials VALUES (?1, 'principal-1', X'01', -7, 'active', 0, 1)", params![b"credential-1".as_slice()])?;
+            transaction.execute("INSERT INTO approval_challenges VALUES ('challenge-1', ?1, 'request-1', 'principal-1', ?2, 'approval', 'session-1', 'https://localhost', 'localhost', 100, 0, 'pending', NULL)", params![[1_u8; 32].as_slice(), [2_u8; 32].as_slice()])?;
+            transaction.execute("INSERT INTO authorization_events (event_id, challenge_id, request_id, principal_id, scope_digest, credential_id, credential_revocation_version, assertion_digest, policy_digest, accepted_at_ms, trust_epoch) VALUES ('event-1', 'challenge-1', 'request-1', 'principal-1', ?1, ?2, 0, ?3, ?4, 50, 0)", params![[2_u8; 32].as_slice(), b"credential-1".as_slice(), [3_u8; 32].as_slice(), [4_u8; 32].as_slice()])?;
+            transaction.execute("UPDATE approval_challenges SET status = 'consumed', consumed_at_ms = 50 WHERE challenge_id = 'challenge-1'", [])?;
+            transaction.execute("INSERT INTO grants (grant_id, request_id, authorization_event_id, principal_id, canonical_scope, scope_digest, policy_digest, state, generation, expires_at_ms, total_operations, spent_operations, reserved_operations) VALUES ('grant-1', 'request-1', 'event-1', 'principal-1', X'01', ?1, ?2, 'active', 1, 100, 10, 0, 0)", params![[2_u8; 32].as_slice(), [4_u8; 32].as_slice()])?;
+            Ok(())
+        }).unwrap();
+
+        let mismatched_request = store.with_immediate_transaction(|transaction| {
+            transaction.execute(
+                "INSERT INTO grants (grant_id, request_id, authorization_event_id, principal_id, canonical_scope, scope_digest, policy_digest, state, generation, expires_at_ms, total_operations, spent_operations, reserved_operations) VALUES ('grant-mismatch', 'other-request', 'event-1', 'principal-1', X'01', ?1, ?2, 'active', 1, 100, 10, 0, 0)",
+                params![[2_u8; 32].as_slice(), [4_u8; 32].as_slice()],
+            )?;
+            Ok(())
+        });
+        assert!(matches!(mismatched_request, Err(StoreError::Sqlite(_))));
+
+        let duplicate = store.with_immediate_transaction(|transaction| {
+            transaction.execute("INSERT INTO grants (grant_id, request_id, authorization_event_id, principal_id, canonical_scope, scope_digest, policy_digest, state, generation, expires_at_ms, total_operations, spent_operations, reserved_operations) VALUES ('grant-2', 'request-1', 'event-1', 'principal-1', X'01', ?1, ?2, 'active', 1, 100, 10, 0, 0)", params![[2_u8; 32].as_slice(), [4_u8; 32].as_slice()])?;
+            Ok(())
+        });
+        assert!(matches!(duplicate, Err(StoreError::Sqlite(_))));
+        let connection = store.connection.lock().unwrap();
+        let grants: i64 = connection
+            .query_row("SELECT COUNT(*) FROM grants", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(grants, 1);
+    }
+
+    #[test]
+    fn reservation_state_machine_and_budget_accounting_are_atomic() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute("INSERT INTO principals VALUES ('principal-1', 'active', 0, 1)", [])?;
+            transaction.execute("INSERT INTO authenticator_credentials VALUES (?1, 'principal-1', X'01', -7, 'active', 0, 1)", params![b"credential-1".as_slice()])?;
+            transaction.execute("INSERT INTO approval_challenges VALUES ('challenge-1', ?1, 'request-1', 'principal-1', ?2, 'approval', 'session-1', 'https://localhost', 'localhost', 1000, 0, 'pending', NULL)", params![[1_u8; 32].as_slice(), [2_u8; 32].as_slice()])?;
+            transaction.execute("INSERT INTO authorization_events (event_id, challenge_id, request_id, principal_id, scope_digest, credential_id, credential_revocation_version, assertion_digest, policy_digest, accepted_at_ms, trust_epoch) VALUES ('event-1', 'challenge-1', 'request-1', 'principal-1', ?1, ?2, 0, ?3, ?4, 50, 0)", params![[2_u8; 32].as_slice(), b"credential-1".as_slice(), [3_u8; 32].as_slice(), [4_u8; 32].as_slice()])?;
+            transaction.execute("UPDATE approval_challenges SET status = 'consumed', consumed_at_ms = 50 WHERE challenge_id = 'challenge-1'", [])?;
+            transaction.execute("INSERT INTO grants (grant_id, request_id, authorization_event_id, principal_id, canonical_scope, scope_digest, policy_digest, state, generation, expires_at_ms, total_operations, spent_operations, reserved_operations) VALUES ('grant-1', 'request-1', 'event-1', 'principal-1', X'01', ?1, ?2, 'active', 1, 1000, 3, 0, 0)", params![[2_u8; 32].as_slice(), [4_u8; 32].as_slice()])?;
+            Ok(())
+        }).unwrap();
+
+        // A reservation cannot be inserted directly in a dispatched state.
+        let direct_dispatch = store.with_immediate_transaction(|transaction| {
+            transaction.execute(
+                "INSERT INTO reservations (reservation_id, grant_id, operation_id, idempotency_key, request_digest, state, dispatch_attempt_id, dispatch_started_at_ms, created_at_ms, settled_at_ms) VALUES ('r-invalid', 'grant-1', 'op-invalid', 'idem-invalid', ?1, 'DispatchStarted', 'attempt-invalid', 60, 60, NULL)",
+                params![[5_u8; 32].as_slice()],
+            )?;
+            Ok(())
+        });
+        assert!(matches!(direct_dispatch, Err(StoreError::Sqlite(_))));
+
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute(
+                "INSERT INTO reservations (reservation_id, grant_id, operation_id, idempotency_key, request_digest, state, dispatch_attempt_id, dispatch_started_at_ms, created_at_ms, settled_at_ms) VALUES ('r-cancel', 'grant-1', 'op-cancel', 'idem-cancel', ?1, 'Prepared', NULL, NULL, 60, NULL)",
+                params![[6_u8; 32].as_slice()],
+            )?;
+            Ok(())
+        }).unwrap();
+        let reserved: i64 = store
+            .connection
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT reserved_operations FROM grants WHERE grant_id = 'grant-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(reserved, 1);
+
+        let bad_transition = store.with_immediate_transaction(|transaction| {
+            transaction.execute("UPDATE reservations SET state = 'Completed', settled_at_ms = 70 WHERE reservation_id = 'r-cancel'", [])?;
+            Ok(())
+        });
+        assert!(matches!(bad_transition, Err(StoreError::Sqlite(_))));
+
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute("UPDATE reservations SET state = 'Cancelled', settled_at_ms = 70 WHERE reservation_id = 'r-cancel'", [])?;
+            Ok(())
+        }).unwrap();
+        let (reserved, spent): (i64, i64) = store.connection.lock().unwrap().query_row(
+            "SELECT reserved_operations, spent_operations FROM grants WHERE grant_id = 'grant-1'", [], |row| Ok((row.get(0)?, row.get(1)?))
+        ).unwrap();
+        assert_eq!((reserved, spent), (0, 0));
+
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute(
+                "INSERT INTO reservations (reservation_id, grant_id, operation_id, idempotency_key, request_digest, state, dispatch_attempt_id, dispatch_started_at_ms, created_at_ms, settled_at_ms) VALUES ('r-unknown', 'grant-1', 'op-unknown', 'idem-unknown', ?1, 'Prepared', NULL, NULL, 80, NULL)",
+                params![[7_u8; 32].as_slice()],
+            )?;
+            transaction.execute("UPDATE reservations SET state = 'DispatchStarted', dispatch_attempt_id = 'attempt-unknown', dispatch_started_at_ms = 81 WHERE reservation_id = 'r-unknown'", [])?;
+            transaction.execute("UPDATE reservations SET state = 'OutcomeUnknown', settled_at_ms = 82 WHERE reservation_id = 'r-unknown'", [])?;
+            Ok(())
+        }).unwrap();
+        let (reserved, spent): (i64, i64) = store.connection.lock().unwrap().query_row(
+            "SELECT reserved_operations, spent_operations FROM grants WHERE grant_id = 'grant-1'", [], |row| Ok((row.get(0)?, row.get(1)?))
+        ).unwrap();
+        assert_eq!((reserved, spent), (0, 1));
+
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute(
+                "INSERT INTO reservations (reservation_id, grant_id, operation_id, idempotency_key, request_digest, state, dispatch_attempt_id, dispatch_started_at_ms, created_at_ms, settled_at_ms) VALUES ('r-prepared', 'grant-1', 'op-prepared', 'idem-prepared', ?1, 'Prepared', NULL, NULL, 90, NULL)",
+                params![[8_u8; 32].as_slice()],
+            )?;
+            transaction.execute(
+                "INSERT INTO reservations (reservation_id, grant_id, operation_id, idempotency_key, request_digest, state, dispatch_attempt_id, dispatch_started_at_ms, created_at_ms, settled_at_ms) VALUES ('r-inflight', 'grant-1', 'op-inflight', 'idem-inflight', ?1, 'Prepared', NULL, NULL, 91, NULL)",
+                params![[9_u8; 32].as_slice()],
+            )?;
+            transaction.execute("UPDATE reservations SET state = 'DispatchStarted', dispatch_attempt_id = 'attempt-inflight', dispatch_started_at_ms = 92 WHERE reservation_id = 'r-inflight'", [])?;
+            Ok(())
+        }).unwrap();
+
+        store
+            .with_immediate_transaction(|transaction| {
+                transaction.execute(
+                    "UPDATE grants SET state = 'revoked' WHERE grant_id = 'grant-1'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let (prepared_state, inflight_state, reserved): (String, String, i64) = {
+            let connection = store.connection.lock().unwrap();
+            let prepared = connection
+                .query_row(
+                    "SELECT state FROM reservations WHERE reservation_id = 'r-prepared'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let inflight = connection
+                .query_row(
+                    "SELECT state FROM reservations WHERE reservation_id = 'r-inflight'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let held = connection
+                .query_row(
+                    "SELECT reserved_operations FROM grants WHERE grant_id = 'grant-1'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            (prepared, inflight, held)
+        };
+        assert_eq!(prepared_state, "Cancelled");
+        assert_eq!(inflight_state, "DispatchStarted");
+        assert_eq!(reserved, 1);
+
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute("UPDATE reservations SET state = 'OutcomeUnknown', settled_at_ms = 93 WHERE reservation_id = 'r-inflight'", [])?;
+            Ok(())
+        }).unwrap();
+        let (reserved, spent): (i64, i64) = store.connection.lock().unwrap().query_row(
+            "SELECT reserved_operations, spent_operations FROM grants WHERE grant_id = 'grant-1'", [], |row| Ok((row.get(0)?, row.get(1)?))
+        ).unwrap();
+        assert_eq!((reserved, spent), (0, 2));
+    }
+
+    #[test]
+    fn credential_and_principal_revocation_cascade_to_grants_and_prepared_work() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute("INSERT INTO principals VALUES ('principal-1', 'active', 0, 1)", [])?;
+            transaction.execute("INSERT INTO authenticator_credentials VALUES (?1, 'principal-1', X'01', -7, 'active', 0, 1)", params![b"credential-1".as_slice()])?;
+            transaction.execute("INSERT INTO authenticator_credentials VALUES (?1, 'principal-1', X'02', -7, 'active', 0, 1)", params![b"credential-2".as_slice()])?;
+            transaction.execute("INSERT INTO approval_challenges VALUES ('challenge-1', ?1, 'request-1', 'principal-1', ?2, 'approval', 'session-1', 'https://localhost', 'localhost', 1000, 0, 'pending', NULL)", params![[1_u8; 32].as_slice(), [2_u8; 32].as_slice()])?;
+            transaction.execute("INSERT INTO approval_challenges VALUES ('challenge-2', ?1, 'request-2', 'principal-1', ?2, 'approval', 'session-2', 'https://localhost', 'localhost', 1000, 0, 'pending', NULL)", params![[3_u8; 32].as_slice(), [4_u8; 32].as_slice()])?;
+            transaction.execute("INSERT INTO authorization_events (event_id, challenge_id, request_id, principal_id, scope_digest, credential_id, credential_revocation_version, assertion_digest, policy_digest, accepted_at_ms, trust_epoch) VALUES ('event-1', 'challenge-1', 'request-1', 'principal-1', ?1, ?2, 0, ?3, ?4, 50, 0)", params![[2_u8; 32].as_slice(), b"credential-1".as_slice(), [5_u8; 32].as_slice(), [6_u8; 32].as_slice()])?;
+            transaction.execute("UPDATE approval_challenges SET status = 'consumed', consumed_at_ms = 50 WHERE challenge_id = 'challenge-1'", [])?;
+            transaction.execute("INSERT INTO authorization_events (event_id, challenge_id, request_id, principal_id, scope_digest, credential_id, credential_revocation_version, assertion_digest, policy_digest, accepted_at_ms, trust_epoch) VALUES ('event-2', 'challenge-2', 'request-2', 'principal-1', ?1, ?2, 0, ?3, ?4, 51, 0)", params![[4_u8; 32].as_slice(), b"credential-2".as_slice(), [7_u8; 32].as_slice(), [8_u8; 32].as_slice()])?;
+            transaction.execute("UPDATE approval_challenges SET status = 'consumed', consumed_at_ms = 51 WHERE challenge_id = 'challenge-2'", [])?;
+            transaction.execute("INSERT INTO grants (grant_id, request_id, authorization_event_id, principal_id, canonical_scope, scope_digest, policy_digest, state, generation, expires_at_ms, total_operations, spent_operations, reserved_operations) VALUES ('grant-1', 'request-1', 'event-1', 'principal-1', X'01', ?1, ?2, 'active', 1, 1000, 2, 0, 0)", params![[2_u8; 32].as_slice(), [6_u8; 32].as_slice()])?;
+            transaction.execute("INSERT INTO grants (grant_id, request_id, authorization_event_id, principal_id, canonical_scope, scope_digest, policy_digest, state, generation, expires_at_ms, total_operations, spent_operations, reserved_operations) VALUES ('grant-2', 'request-2', 'event-2', 'principal-1', X'02', ?1, ?2, 'active', 1, 1000, 1, 0, 0)", params![[4_u8; 32].as_slice(), [8_u8; 32].as_slice()])?;
+            transaction.execute("INSERT INTO reservations (reservation_id, grant_id, operation_id, idempotency_key, request_digest, state, created_at_ms) VALUES ('r-prepared', 'grant-1', 'op-1', 'idem-1', ?1, 'Prepared', 60)", params![[9_u8; 32].as_slice()])?;
+            transaction.execute("INSERT INTO reservations (reservation_id, grant_id, operation_id, idempotency_key, request_digest, state, created_at_ms) VALUES ('r-inflight', 'grant-1', 'op-2', 'idem-2', ?1, 'Prepared', 61)", params![[10_u8; 32].as_slice()])?;
+            transaction.execute("UPDATE reservations SET state = 'DispatchStarted', dispatch_attempt_id = 'attempt-2', dispatch_started_at_ms = 62 WHERE reservation_id = 'r-inflight'", [])?;
+            Ok(())
+        }).unwrap();
+
+        // Revoking the credential used to issue grant-1 revokes only that
+        // grant, cancels Prepared work, and preserves DispatchStarted work.
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute("UPDATE authenticator_credentials SET status = 'revoked', revocation_version = 1 WHERE credential_id = ?1", params![b"credential-1".as_slice()])?;
+            Ok(())
+        }).unwrap();
+        let (grant_one, prepared, inflight, reserved): (String, String, String, i64) = {
+            let connection = store.connection.lock().unwrap();
+            let grant = connection
+                .query_row(
+                    "SELECT state FROM grants WHERE grant_id = 'grant-1'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let prepared = connection
+                .query_row(
+                    "SELECT state FROM reservations WHERE reservation_id = 'r-prepared'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let inflight = connection
+                .query_row(
+                    "SELECT state FROM reservations WHERE reservation_id = 'r-inflight'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let reserved = connection
+                .query_row(
+                    "SELECT reserved_operations FROM grants WHERE grant_id = 'grant-1'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            (grant, prepared, inflight, reserved)
+        };
+        assert_eq!(grant_one, "revoked");
+        assert_eq!(prepared, "Cancelled");
+        assert_eq!(inflight, "DispatchStarted");
+        assert_eq!(reserved, 1);
+
+        // Principal revocation then invalidates the second credential and grant.
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute("UPDATE principals SET status = 'revoked', revocation_version = 1 WHERE principal_id = 'principal-1'", [])?;
+            Ok(())
+        }).unwrap();
+        let (credential_two, grant_two): (String, String) = {
+            let connection = store.connection.lock().unwrap();
+            let credential = connection
+                .query_row(
+                    "SELECT status FROM authenticator_credentials WHERE credential_id = ?1",
+                    params![b"credential-2".as_slice()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let grant = connection
+                .query_row(
+                    "SELECT state FROM grants WHERE grant_id = 'grant-2'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            (credential, grant)
+        };
+        assert_eq!(credential_two, "revoked");
+        assert_eq!(grant_two, "revoked");
+    }
+
+    #[test]
+    fn trust_epoch_change_revokes_stale_grants_and_pending_challenges() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute("INSERT INTO principals VALUES ('principal-1', 'active', 0, 1)", [])?;
+            transaction.execute("INSERT INTO authenticator_credentials VALUES (?1, 'principal-1', X'01', -7, 'active', 0, 1)", params![b"credential-1".as_slice()])?;
+            transaction.execute("INSERT INTO approval_challenges VALUES ('challenge-1', ?1, 'request-1', 'principal-1', ?2, 'approval', 'session-1', 'https://localhost', 'localhost', 1000, 0, 'pending', NULL)", params![[1_u8; 32].as_slice(), [2_u8; 32].as_slice()])?;
+            transaction.execute("INSERT INTO approval_challenges VALUES ('challenge-2', ?1, 'request-2', 'principal-1', ?2, 'approval', 'session-2', 'https://localhost', 'localhost', 1000, 0, 'pending', NULL)", params![[3_u8; 32].as_slice(), [4_u8; 32].as_slice()])?;
+            transaction.execute("INSERT INTO authorization_events (event_id, challenge_id, request_id, principal_id, scope_digest, credential_id, credential_revocation_version, assertion_digest, policy_digest, accepted_at_ms, trust_epoch) VALUES ('event-1', 'challenge-1', 'request-1', 'principal-1', ?1, ?2, 0, ?3, ?4, 50, 0)", params![[2_u8; 32].as_slice(), b"credential-1".as_slice(), [5_u8; 32].as_slice(), [6_u8; 32].as_slice()])?;
+            transaction.execute("UPDATE approval_challenges SET status = 'consumed', consumed_at_ms = 50 WHERE challenge_id = 'challenge-1'", [])?;
+            transaction.execute("INSERT INTO grants (grant_id, request_id, authorization_event_id, principal_id, canonical_scope, scope_digest, policy_digest, state, generation, expires_at_ms, total_operations, spent_operations, reserved_operations) VALUES ('grant-1', 'request-1', 'event-1', 'principal-1', X'01', ?1, ?2, 'active', 1, 1000, 1, 0, 0)", params![[2_u8; 32].as_slice(), [6_u8; 32].as_slice()])?;
+            transaction.execute("INSERT INTO reservations (reservation_id, grant_id, operation_id, idempotency_key, request_digest, state, created_at_ms) VALUES ('r-prepared', 'grant-1', 'op-1', 'idem-1', ?1, 'Prepared', 60)", params![[7_u8; 32].as_slice()])?;
+            Ok(())
+        }).unwrap();
+
+        store
+            .with_immediate_transaction(|transaction| {
+                transaction.execute(
+                    "UPDATE store_metadata SET trust_epoch = trust_epoch + 1 WHERE singleton = 1",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let connection = store.connection.lock().unwrap();
+        let grant_state: String = connection
+            .query_row(
+                "SELECT state FROM grants WHERE grant_id = 'grant-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let pending_challenge: String = connection
+            .query_row(
+                "SELECT status FROM approval_challenges WHERE challenge_id = 'challenge-2'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let reservation_state: String = connection
+            .query_row(
+                "SELECT state FROM reservations WHERE reservation_id = 'r-prepared'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let reserved: i64 = connection
+            .query_row(
+                "SELECT reserved_operations FROM grants WHERE grant_id = 'grant-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(grant_state, "revoked");
+        assert_eq!(pending_challenge, "revoked");
+        assert_eq!(reservation_state, "Cancelled");
+        assert_eq!(reserved, 0);
+    }
+
+    #[test]
+    fn challenge_cannot_be_consumed_without_a_matching_authorization_event() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute("INSERT INTO principals VALUES ('principal-1', 'active', 0, 1)", [])?;
+            transaction.execute("INSERT INTO approval_challenges VALUES ('challenge-1', ?1, 'request-1', 'principal-1', ?2, 'approval', 'session-1', 'https://localhost', 'localhost', 100, 0, 'pending', NULL)", params![[1_u8; 32].as_slice(), [2_u8; 32].as_slice()])?;
+            Ok(())
+        }).unwrap();
+
+        let rejected = store.with_immediate_transaction(|transaction| {
+            transaction.execute("UPDATE approval_challenges SET status = 'consumed', consumed_at_ms = 50 WHERE challenge_id = 'challenge-1'", [])?;
+            Ok(())
+        });
+        assert!(matches!(rejected, Err(StoreError::Sqlite(_))));
+        let status: String = store
+            .connection
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT status FROM approval_challenges WHERE challenge_id = 'challenge-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "pending");
+    }
+
+    #[test]
+    fn authorization_event_must_match_pending_challenge_scope_and_request() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        store.with_immediate_transaction(|transaction| {
+            transaction.execute("INSERT INTO principals VALUES ('principal-1', 'active', 0, 1)", [])?;
+            transaction.execute("INSERT INTO principals VALUES ('principal-2', 'active', 0, 1)", [])?;
+            transaction.execute("INSERT INTO authenticator_credentials VALUES (?1, 'principal-1', X'01', -7, 'active', 0, 1)", params![b"credential-1".as_slice()])?;
+            transaction.execute("INSERT INTO authenticator_credentials VALUES (?1, 'principal-2', X'02', -7, 'active', 0, 1)", params![b"credential-2".as_slice()])?;
+            transaction.execute("INSERT INTO approval_challenges VALUES ('challenge-1', ?1, 'request-1', 'principal-1', ?2, 'approval', 'session-1', 'https://localhost', 'localhost', 100, 0, 'pending', NULL)", params![[1_u8; 32].as_slice(), [2_u8; 32].as_slice()])?;
+            Ok(())
+        }).unwrap();
+
+        let rejected = store.with_immediate_transaction(|transaction| {
+            transaction.execute(
+                "INSERT INTO authorization_events (event_id, challenge_id, request_id, principal_id, scope_digest, credential_id, credential_revocation_version, assertion_digest, policy_digest, accepted_at_ms, trust_epoch) VALUES ('event-1', 'challenge-1', 'other-request', 'principal-1', ?1, ?2, 0, ?3, ?4, 50, 0)",
+                params![[2_u8; 32].as_slice(), b"credential-1".as_slice(), [3_u8; 32].as_slice(), [4_u8; 32].as_slice()],
+            )?;
+            Ok(())
+        });
+        assert!(matches!(rejected, Err(StoreError::Sqlite(_))));
+        let connection = store.connection.lock().unwrap();
+        let count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM authorization_events", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 0);
+        drop(connection);
+
+        let wrong_credential = store.with_immediate_transaction(|transaction| {
+            transaction.execute(
+                "INSERT INTO authorization_events (event_id, challenge_id, request_id, principal_id, scope_digest, credential_id, credential_revocation_version, assertion_digest, policy_digest, accepted_at_ms, trust_epoch) VALUES ('event-2', 'challenge-1', 'request-1', 'principal-1', ?1, ?2, 0, ?3, ?4, 50, 0)",
+                params![[2_u8; 32].as_slice(), b"credential-2".as_slice(), [3_u8; 32].as_slice(), [4_u8; 32].as_slice()],
+            )?;
+            Ok(())
+        });
+        assert!(matches!(wrong_credential, Err(StoreError::Sqlite(_))));
+    }
+
+    #[test]
+    fn database_corruption_or_evidence_head_tampering_fails_closed() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        store
+            .append_evidence(input(EvidenceKind::StoreIntegrityChecked, None))
+            .unwrap();
+        {
+            let connection = store.connection.lock().unwrap();
+            connection.execute("UPDATE store_metadata SET evidence_head_digest = zeroblob(32) WHERE singleton = 1", []).unwrap();
+        }
+        assert!(matches!(
+            store.verify_integrity(),
+            Err(StoreError::EvidenceChainInvalid)
+        ));
+    }
+
+    #[test]
+    fn evidence_event_timestamp_is_bound_into_its_digest() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        store
+            .append_evidence(input(EvidenceKind::StoreIntegrityChecked, None))
+            .unwrap();
+        {
+            let connection = store.connection.lock().unwrap();
+            connection
+                .execute("DROP TRIGGER evidence_events_no_update", [])
+                .unwrap();
+            connection.execute("UPDATE evidence_events SET created_at_ms = created_at_ms + 1 WHERE sequence = 1", []).unwrap();
+        }
+        assert!(matches!(
+            store.verify_integrity(),
+            Err(StoreError::EvidenceChainInvalid)
+        ));
+    }
+
+    #[test]
+    fn independently_opened_connections_serialize_evidence_sequences() {
+        let directory = TestDir::new();
+        let initial = Store::open(&directory.0).unwrap();
+        drop(initial);
+        let mut workers = Vec::new();
+        for worker in 0..4_u8 {
+            let path = directory.0.clone();
+            workers.push(std::thread::spawn(move || {
+                let store = Store::open(&path).unwrap();
+                for index in 0..8_u8 {
+                    let mut event = input(EvidenceKind::ChallengeIssued, None);
+                    let mut digest = [0_u8; 32];
+                    digest[0] = worker;
+                    digest[1] = index;
+                    event.subject_digest = Some(digest);
+                    store.append_evidence(event).unwrap();
+                }
+            }));
+        }
+        for worker in workers {
+            worker.join().expect("store worker succeeds");
+        }
+        let reopened = Store::open(&directory.0).unwrap();
+        assert_eq!(reopened.metadata().unwrap().last_evidence_sequence, 32);
+        assert_eq!(reopened.evidence_events().unwrap().len(), 32);
+        reopened.verify_integrity().unwrap();
+    }
+}

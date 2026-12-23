@@ -6,10 +6,16 @@ on:
     paths:
       - Cargo.toml
       - Cargo.lock
+      - phase-b-store/Cargo.toml
+      - phase-b-store/Cargo.lock
+      - phase-b-store/migrations/**
   pull_request:
     paths:
       - Cargo.toml
       - Cargo.lock
+      - phase-b-store/Cargo.toml
+      - phase-b-store/Cargo.lock
+      - phase-b-store/migrations/**
       - .github/workflows/security-audit.yml
       - .cargo/audit.toml
   schedule:
@@ -39,9 +45,16 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: cargo install cargo-audit --version 0.22.2 --locked
 
-      - name: Audit committed lockfile
+      - name: Audit Guardian reviewer lockfile
         env:
           LOCKFILE: ${{ github.workspace }}/Cargo.lock
+        run: |
+          cd "$RUNNER_TEMP"
+          cargo audit --file "$LOCKFILE"
+
+      - name: Audit Phase B durable-store lockfile
+        env:
+          LOCKFILE: ${{ github.workspace }}/phase-b-store/Cargo.lock
         run: |
           cd "$RUNNER_TEMP"
           cargo audit --file "$LOCKFILE"
