@@ -1750,3 +1750,13 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 
 - Re-run structure/relative-link validation on the four substantive documents; require `git diff --check`, no conflict markers, exact merge-base verification, clean worktree, and private-machine-identity guard before push.
 - PR #45 remains **OPEN / DRAFT / UNMERGED**. Its new exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party License Policy checks are mandatory after push; previous-head checks do not count.
+
+## Incremental checkpoint — 2026-12-22: local FIDO2 tooling availability — VERIFIED (host tooling only)
+
+- The connected development host reports Linux Mint 22.3 (Zena); this is not the Debian 13 first-release target and must not be counted as Debian 13 acceptance evidence.
+- Package verification confirms `fido2-tools`, `libfido2-1`, `libfido2-dev`, and `libfido2-doc` are installed at `1.14.0-1build3`; `pkg-config --modversion libfido2` reports `1.14.0`.
+- The command-line tools `fido2-token`, `fido2-cred`, and `fido2-assert` resolve in PATH. The system includes `/usr/lib/udev/rules.d/60-fido-id.rules`, and the user belongs to `plugdev`.
+- Read-only enumeration using `fido2-token -L` exited successfully but returned no authenticator. The current USB inventory contains no identifiable FIDO security key. Two HIDRAW nodes exist, but this observation does not identify them as authenticators.
+- No authenticator was enrolled, reset, provisioned, or modified; no PIN was requested or entered. No udev rule, device permission, credential, repository dependency, runtime, or source code was changed.
+- This verifies local FIDO2 tooling availability only. It does not establish physical authenticator support, WebAuthn registration/assertion, UP/UV behavior, ClientPIN behavior, browser interoperability, SyntraKey UHID/CTAP2 operation, or the Debian 13 acceptance matrix. B0 remains **PARTIAL / BLOCKED**.
+- Next evidence gate: connect an actual FIDO2-capable authenticator and perform an explicitly approved, read-only discovery/metadata inspection first. Any credential creation, PIN operation, reset, or enrollment requires a separate explicit approval and a defined disposable/test RP.
