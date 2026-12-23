@@ -266,3 +266,10 @@
 - Local verification on the rebased source/test tree: `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (218 tests, zero failures: 108 library, 87 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
 - B5's reserved-counter underflow requirement is addressed at this checkpoint. The separate unbounded-state, retention, quotas and durable-service requirement remains open. This remains a test-only prototype with no authenticated human approval, durable replay protection or production side-effect authority.
 - This is a local checkpoint only. The pushed PR #38 head and exact-head hosted Guardian CI, CodeQL and third-party license-policy checks remain **PENDING / UNVERIFIED**.
+
+
+## PR #38 parent-head synchronization after PR #37 update — 2026-12-22
+
+- PR #37 received a documentation-only main-target synchronization commit and its current pushed head is now `588f3181a6bb3c9c73b9683b06638b91d128b25e`, still based on main `e6f40b414249e893421ae33b21cb534affdf41e6`.
+- PR #38 was replayed onto that exact PR #37 head. Its current unique patch remains limited to the same three intended paths. The parent update changed only the append-only checkpoint log: Git blob IDs for `src/agent_capability.rs`, `src/lib.rs`, `src/main.rs`, `Cargo.toml`, and `Cargo.lock` are identical before and after this final parent alignment.
+- Therefore the immediately preceding 218-test local verification remains applicable to the unchanged source/build inputs; `git diff --check` was rerun after the parent-only documentation replay and **PASS**. Fresh hosted validation is still required for the exact newly pushed PR #38 head.
