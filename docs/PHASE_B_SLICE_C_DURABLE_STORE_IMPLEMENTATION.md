@@ -34,3 +34,8 @@ The schema and crate are not integrated with the agent or reviewer. No productio
 ### Process-level crash/recovery follow-up — 2026-12-23
 
 Two child-process tests now exercise explicit abrupt-exit boundaries. One child exits from inside an open IMMEDIATE transaction after an insert but before commit; reopening confirms the row did not survive and the store remains integrity-valid. A second child exits after `append_evidence` returns (the durable transaction has committed) but before the caller can acknowledge the result; reopening recovers the committed evidence event and matching metadata head. These tests simulate process termination with `std::process::exit`, not power loss, kernel failure, media failure, every possible transaction boundary, or backup/restore.
+
+
+### Multi-process evidence-writer serialization follow-up — 2026-12-23
+
+A bounded test launches four independent OS processes simultaneously against one pre-initialized database. Each process opens the store with a bounded two-second busy timeout and appends one evidence event. The parent waits for every child, reopens the database, and verifies four unique sequential event numbers, each previous-digest link, the metadata sequence/head, and full evidence-chain integrity. This supplements the existing independently opened connection/thread test and proves only this four-process workload; it is not sustained stress, a multi-host test, or a power-loss/storage-fault guarantee.

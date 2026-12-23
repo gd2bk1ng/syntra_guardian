@@ -1496,7 +1496,7 @@ mod tests {
     }
 
     // This worker is inert during the normal test run. The parent tests invoke
-    // this exact test in a child test process with one of the two modes below.
+    // this exact test in a child test process with one of the explicit modes below.
     // process::exit deliberately bypasses Rust destructors to exercise SQLite
     // recovery after abrupt process termination (not power-loss durability).
     #[test]
@@ -1506,9 +1506,20 @@ mod tests {
         };
         let directory = std::env::var_os("SYNTRA_GUARDIAN_STORE_CRASH_DIR")
             .expect("crash worker directory is provided by the parent test");
-        let store = Store::open(Path::new(&directory)).expect("child opens isolated test store");
+        let store = Store::open_with_config(
+            Path::new(&directory),
+            StoreConfig {
+                busy_timeout: Duration::from_secs(2),
+            },
+        )
+        .expect("child opens isolated test store");
 
         match mode.as_str() {
+            "concurrent_append" => {
+                store
+                    .append_evidence(input(EvidenceKind::StoreIntegrityChecked, None))
+                    .expect("child evidence append serializes with other writer processes");
+            }
             "before_commit" => {
                 let _: Result<(), StoreError> = store.with_immediate_transaction(|transaction| {
                     transaction.execute(
@@ -1568,6 +1579,56 @@ mod tests {
         );
         drop(connection);
         assert_eq!(reopened.metadata().unwrap().last_evidence_sequence, 0);
+        reopened.verify_integrity().unwrap();
+    }
+
+    #[test]
+    fn concurrent_process_writers_serialize_evidence_sequences_and_hash_chain() {
+        const WORKERS: usize = 4;
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).expect("parent initializes isolated store");
+        drop(store);
+
+        let executable = std::env::current_exe().expect("test executable path");
+        let mut children = Vec::with_capacity(WORKERS);
+        for _ in 0..WORKERS {
+            let child = std::process::Command::new(&executable)
+                .arg("--exact")
+                .arg("tests::crash_worker_exits_at_selected_durable_boundary")
+                .arg("--nocapture")
+                .env("SYNTRA_GUARDIAN_STORE_CRASH_MODE", "concurrent_append")
+                .env("SYNTRA_GUARDIAN_STORE_CRASH_DIR", &directory.0)
+                .spawn()
+                .expect("launch concurrent store writer process");
+            children.push(child);
+        }
+
+        for mut child in children {
+            let status = child.wait().expect("wait for concurrent store writer");
+            assert!(status.success(), "writer child failed: {status:?}");
+        }
+
+        let reopened = Store::open(&directory.0).expect("reopen store after concurrent processes");
+        let events = reopened
+            .evidence_events()
+            .expect("read all committed events");
+        assert_eq!(events.len(), WORKERS);
+        for (index, event) in events.iter().enumerate() {
+            assert_eq!(event.sequence, index as u64 + 1);
+            assert_eq!(event.kind, EvidenceKind::StoreIntegrityChecked);
+            let expected_previous = index
+                .checked_sub(1)
+                .map(|previous| events[previous].event_digest);
+            assert_eq!(event.previous_digest, expected_previous);
+        }
+        assert_eq!(
+            reopened.metadata().unwrap().last_evidence_sequence,
+            WORKERS as u64
+        );
+        assert_eq!(
+            reopened.metadata().unwrap().evidence_head_digest,
+            events.last().map(|event| event.event_digest)
+        );
         reopened.verify_integrity().unwrap();
     }
 
