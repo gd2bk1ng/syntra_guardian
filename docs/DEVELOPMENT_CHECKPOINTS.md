@@ -371,3 +371,15 @@
 - The rebased PR #39 head is local only at this checkpoint. Before pushing, verify remote PR #39 still points to exact old head `78bda8c253bbadb3d5701d52df761550989fb035`; then update with `--force-with-lease` against that exact SHA and read back both remote head and PR base.
 - PR #39 must remain **OPEN / DRAFT** pending fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, license checks, and file-by-file review. Do not merge or mark ready.
 - After PR #39 is pushed and all required hosted checks pass, rebase PR #40 from its recorded old base PR #39 head `78bda8c...` onto the new PR #39 head. Preserve its design-only/no-runtime-change boundary. Continue the remaining stack sequentially and verify each exact parent/head/check set before advancing.
+
+
+## PR #39 current-parent rebase and local verification — 2026-12-22
+
+- PR #38's latest pushed head is `6aeb131be6ac776fd1b7176ba23f7dd95141027a`, parent-aligned to current PR #37 head `588f3181a6bb3c9c73b9683b06638b91d128b25e`.
+- PR #39's prior remote head was `b6c94ff726ebb3986bc495438cc6e68abe1347f4`; its prior parent/base was PR #38 head `3d37744777a7458ae5b1b5f3bec884ed927f9dfa`.
+- Rebased the 13 PR-specific commits onto the exact current PR #38 head `6aeb131be6ac776fd1b7176ba23f7dd95141027a`. The append-only checkpoint conflict was resolved by retaining both the complete current PR #38 entries and the historical PR #39 rebase checkpoint. No source conflict occurred and no dated evidence was discarded.
+- Exact source/test tree before this documentation-only append: `6c5889307035598f024639bb68465fdd58806ff8`; exact merge base: `6aeb131be6ac776fd1b7176ba23f7dd95141027a`.
+- Unique PR #39 changes are four paths: `src/agent_capability.rs`, `docs/PHASE_B_ONE_TIME_AUTHORIZATION.md`, `docs/PHASE_B_CAPABILITY_TRACEABILITY.md`, and `docs/DEVELOPMENT_CHECKPOINTS.md`. Authorization event ID and digest are checked under the coordinator ledger lock; failed grant evidence append leaves the event unconsumed; concurrent replay permits at most one grant. The design remains explicitly in-memory and test-only.
+- Local verification on the rebased source/test tree: `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (221 tests, zero failures: 111 library, 87 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
+- The `AuthorizationRecord` is trusted host input, not proof of authenticated human approval or exact scope presentation. Consumed-event state and evidence are process-local/in-memory and do not survive restart. Durable transactional replay protection, authenticated ingress, complete adapter-side operation authorization and production side-effect adapters remain unimplemented and blocked.
+- This checkpoint is local only. The new pushed PR #39 head and fresh exact-head hosted checks remain **PENDING / UNVERIFIED**.
