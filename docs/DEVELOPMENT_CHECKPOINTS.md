@@ -273,3 +273,11 @@
 - PR #37 received a documentation-only main-target synchronization commit and its current pushed head is now `588f3181a6bb3c9c73b9683b06638b91d128b25e`, still based on main `e6f40b414249e893421ae33b21cb534affdf41e6`.
 - PR #38 was replayed onto that exact PR #37 head. Its current unique patch remains limited to the same three intended paths. The parent update changed only the append-only checkpoint log: Git blob IDs for `src/agent_capability.rs`, `src/lib.rs`, `src/main.rs`, `Cargo.toml`, and `Cargo.lock` are identical before and after this final parent alignment.
 - Therefore the immediately preceding 218-test local verification remains applicable to the unchanged source/build inputs; `git diff --check` was rerun after the parent-only documentation replay and **PASS**. Fresh hosted validation is still required for the exact newly pushed PR #38 head.
+
+
+## PR #38 post-merge mainline rebase — 2026-12-22
+
+- PR #37 was merged by rebase; the exact new main tip is `8e460eddd072afc86a57dc3407d244b920a4c0ce`.
+- PR #38 was rebased from its former PR #37 parent head `588f3181a6bb3c9c73b9683b06638b91d128b25e` onto that exact merged main commit. The rebase completed without conflicts. Its unique patch remains three paths: `src/agent_capability.rs`, `docs/PHASE_B_CAPABILITY_TRACEABILITY.md`, and `docs/DEVELOPMENT_CHECKPOINTS.md`.
+- The file tree before this log-only entry is identical to PR #38's previously locally validated tree `6aeb131be6ac776fd1b7176ba23f7dd95141027a`; `git diff 6aeb131..HEAD` was empty, and `git diff --check` passed. All Cargo inputs and Rust source blobs are identical, so the 218-test, format, locked-check, strict-Clippy result remains applicable without another full rebuild.
+- PR #38 must target `main` at `8e460ed...` now that PR #37 is merged. Fresh exact-head hosted checks will be required after the post-retarget branch push; previous-head checks are not carried forward.
