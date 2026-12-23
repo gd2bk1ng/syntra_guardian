@@ -494,3 +494,15 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - This PR #40 rebased/doc-synchronized head is local only at this checkpoint. Before pushing, verify remote PR #40 still points to exact old head `2dbdd11868df3d13fa91a34c0d1f02515ea4f197`; update with `--force-with-lease` against that exact SHA and read back both remote head and PR base.
 - PR #40 remains **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and license-policy checks must pass on the final pushed head. Do not merge or mark ready.
 - After PR #40's exact-head hosted checks pass, continue sequentially through PR #41–#45 using each recorded old parent SHA and separate worktrees. Preserve their design/assessment-only boundaries and all original branch/worktree/evidence state.
+
+
+## PR #40 current-parent rebase and design verification — 2026-12-22
+
+- PR #39's new exact pushed head is `68a42980a8609e6591656e2427b4afba0838913d`; PR #40 remains stacked on that branch until #39 is merged.
+- PR #40's previous remote head was `9fa16dcc6bf3835c99eda695664d7b571477b515`; its prior base was PR #39's earlier head `b6c94ff726ebb3986bc495438cc6e68abe1347f4`.
+- Rebased the PR #40 design-only commits onto the exact current PR #39 head `68a42980a8609e6591656e2427b4afba0838913d`. The append-only checkpoint conflict was resolved by preserving the new PR #39 current-parent record and the complete historical PR #40 design-review record. No source conflict or discarded history.
+- The unique functional change remains one 508-line design document: `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md`; the other changed path is the append-only checkpoint log. No Rust source, tests, dependencies, workflows, permissions, credentials or runtime behavior changed.
+- Design review covers authenticated host-owned WebAuthn approval, exact canonical scope presentation, host-generated request identity, challenge and event replay, atomic grant/evidence transaction, SQLite single-host design assumptions, crash/restart and ambiguous commit recovery, revocation/expiry, evidence integrity, consistent backup/restore, anti-rollback, external side-effect exactly-once limits, adversarial tests, and separately gated implementation slices. Agent enrollment/approval/recovery and agent access to credentials/database remain prohibited.
+- `git diff --check` **PASS**; document outline/content review **PASS**; local Markdown-link check **PASS** (zero links present to resolve); conflict-marker scan **PASS**.
+- This remains a proposal only. No WebAuthn dependency, SQLite implementation, authenticator, credential store, service identity, IPC endpoint, or production authorization path was added. SyntraKey B0 hardware/browser/OS acceptance remains separate and blocked pending the required evidence.
+- This local checkpoint does not certify hosted checks. The new pushed PR #40 head and exact-head Guardian CI, CodeQL and third-party license-policy gates remain **PENDING / UNVERIFIED**.
