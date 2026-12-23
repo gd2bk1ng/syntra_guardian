@@ -1917,7 +1917,17 @@ mod tests {
         for worker in 0..4_u8 {
             let path = directory.0.clone();
             workers.push(std::thread::spawn(move || {
-                let store = Store::open(&path).unwrap();
+                // Four independently opened WAL connections can contend while
+                // other tests run in parallel. Give this concurrency test the
+                // configured maximum busy wait without changing the production
+                // default used by Store::open.
+                let store = Store::open_with_config(
+                    &path,
+                    StoreConfig {
+                        busy_timeout: Duration::from_secs(2),
+                    },
+                )
+                .unwrap();
                 for index in 0..8_u8 {
                     let mut event = input(EvidenceKind::ChallengeIssued, None);
                     let mut digest = [0_u8; 32];
