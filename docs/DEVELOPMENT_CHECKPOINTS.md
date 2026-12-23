@@ -401,3 +401,10 @@
 - Local current-main verification: `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (221 tests, zero failures: 111 library, 87 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
 - Rust source and Cargo input blobs were identical to the previously locally verified PR #39 source/test tree, and the full suite was rerun on the rebased checkout regardless. Event ID/digest consumption remains volatile and trusts host-supplied AuthorizationRecord input; no human authentication, scope-presentation proof, restart-safe replay state, durable evidence, or production adapter is present.
 - The remote PR must now be retargeted from the merged PR #38 branch to `main` at `c51a5e6...`. A post-retarget synchronization commit and fresh exact-head hosted CI, MSRV, CodeQL and license-policy results are required before merge.
+
+
+## PR #39 main-target synchronization after #38 merge — 2026-12-22
+
+- GitHub PR #39 has been retargeted from the merged PR #38 head to `main`; API read-back confirms base SHA `c51a5e62e5c76942f89fe4178234f77167de4923`.
+- This synchronization commit is intentionally documentation-only and follows the base change to trigger fresh exact-head hosted workflows against main. Prior stacked-parent checks are not used as acceptance evidence.
+- PR #39 remains a test-only authorization-event prototype. Authentication, trusted scope display, durable event consumption/evidence, adapter-side authorization and production capability wiring remain blocked.
