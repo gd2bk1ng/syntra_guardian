@@ -514,3 +514,10 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - PR #40 was replayed onto the exact current PR #39 head. The unique functional patch remains one document, `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md` (508 lines); the parent synchronization changes only the checkpoint log. No Rust or build inputs, dependencies, workflows, permissions, credentials, or runtime paths were modified.
 - Document outline/content review, security boundary review, local-link validation, conflict-marker scan, and `git diff --check` all pass. This proposal does not implement WebAuthn, SQLite, IPC, credential lifecycle, or production authorization; those remain separately gated work.
 - The final pushed PR #40 head must receive fresh hosted Guardian CI, CodeQL Rust/Actions, and license-policy checks. Prior-head runs are not acceptance evidence for the newly rebased commit.
+
+
+## PR #40 parent synchronization after PR #39 mainline rebase — 2026-12-22
+
+- PR #39's final exact pushed head is `5d5537f59b68abd222c2ef4bbf4fbba7787a0ba4`, based on main at `c51a5e62e5c76942f89fe4178234f77167de4923`.
+- PR #40 was replayed onto that exact parent. The sole functional change remains the 508-line `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md`; all other changes are append-only checkpoint history. No source, dependencies, credentials, permissions, workflows or runtime behavior changed.
+- The design/security review and document-link check remain valid after this documentation-only parent alignment; `git diff --check` and conflict-marker scan pass. New exact-head hosted CI/MSRV/CodeQL/license results remain required.
