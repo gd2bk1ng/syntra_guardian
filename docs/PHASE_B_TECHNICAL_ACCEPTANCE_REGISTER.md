@@ -636,3 +636,11 @@ This is a design/acceptance clarification only. The current coordinator remains 
 - `sqlite_query_only_rejection_is_atomic_and_store_recovers` applies `PRAGMA query_only=ON` and attempts an evidence append. SQLite returns the exact `SQLITE_READONLY`/`ReadOnly` code; no evidence event or head update appears. The test removes the test-only setting, closes/reopens the store, verifies integrity, and confirms a subsequent append succeeds.
 - These exercise SQLite-level deterministic failure modes. They do **not** simulate an actually full filesystem, a read-only mount, hardware/media failure, power loss, or arbitrary kernel I/O faults. Those remain separate acceptance gates.
 - Local exact worktree verification at the current checkpoint: Rust 1.89.0 package tests **25 passed, 0 failed**; strict Clippy and final formatting/whitespace checks are still pending at the time of this record. Hosted stable/Rust 1.89 workflow checks are required on the final PR commit.
+
+
+## 25. Backup/restore/anti-rollback protocol refinement — 2026-12-23 (DESIGN ONLY)
+
+- Added `docs/PHASE_B_BACKUP_RESTORE_ANTIROLLBACK_PROTOCOL.md` as an operational supplement to §12 of the durable-consumption plan. It defines a proposed SQLite Online Backup API snapshot workflow, staged file/manifest integrity checks, externally authenticated anchor metadata, explicit restore ordering, stale-backup rejection, rebootstrap, and crash/failure-state tests.
+- Reviewed the pinned `rusqlite 0.41.0` feature gate: online backup requires its optional `backup` feature, which is **not currently enabled** in the isolated store. No manifest/lockfile change was made.
+- The protocol treats DB/anchor ordering as a distinct unresolved blocker; an ordinary post-commit anchor write leaves a revocation/consumption rollback window, while anchor-before-DB can leave the anchor ahead. A monotonic prepare/commit/reconciliation state machine is required. Pending/ambiguous transitions must block authorization; the database alone cannot prove freshness.
+- No backup/restore API, anchor backend, encryption/signing key, service identity, database mutation, or production recovery operation is implemented. Slice E remains **NOT IMPLEMENTED / UNVERIFIED**. This is not rollback-resistance evidence, independent security approval, or SOC 2 certification.
