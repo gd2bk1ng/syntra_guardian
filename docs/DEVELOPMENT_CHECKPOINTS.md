@@ -1794,3 +1794,11 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - The physical control model remains the Yubico Security Key C NFC, selected by the maintainer but not yet connected or tested. Read-only fido2-token -L / -I DEVICE discovery is the first hardware step. PIN setup/change, reset, and credential write operations require separate explicit approval. B0 remains PARTIAL / BLOCKED.
 - Local documentation validation after rebase: git diff --check PASS; all five changed files are Markdown-only; relative Markdown link check PASS; conflict-marker scan PASS; exact merge-base PASS. No Rust tests rerun because no Rust/Cargo files changed.
 - The original remote PR #45 branch head was a07c475fa062f1f9082bd737a98ffa7c1dfe4f46 and the post-rebase checkpoint push was performed with a lease. Fresh hosted CI/MSRV/CodeQL/license checks on the final amended head remain mandatory; earlier PR #45 checks do not carry forward.
+
+
+## PR #45 model-selection consistency review — 2026-12-22
+
+- Second-pass review found older passages and the UV matrix still described the Yubico Security Key C NFC as a proposed candidate, although the maintainer has selected this exact model.
+- Updated the foundation recommendation and UV-SK-00/UV-SK-01 acceptance rows to state the selected model consistently. The wording continues to distinguish manufacturer-declared features from local evidence, makes USB-C the initial transport, and keeps NFC as a separate reader/client test.
+- This does not claim that the key is purchased, connected, enumerated, or validated. No actual CTAP discovery or WebAuthn ceremony has occurred; no credential/PIN/reset operation is authorized.
+- Documentation-only changes; no Rust source, tests, dependencies, runtime, device settings, or credentials changed. B0 remains PARTIAL / BLOCKED pending physical hardware, signed UP/UV validation, exact browser/RP tests, Debian 13 acceptance, and independent review.
