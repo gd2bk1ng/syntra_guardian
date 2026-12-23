@@ -1,7 +1,7 @@
 # Phase B Slice B: Design Review Amendments and Implementation-Planning Gate
 
 **Status:** Proposed design-review follow-up; documentation-only
-**Parent:** PR #42, exact head `39e60b101085f859a1e1e55a83a82e8261123d3b`
+**Parent:** PR #42, exact head `a2f159c4b0806135f9d8041ebed79885e24e34ce`
 **Scope:** Clarify WebAuthn client-data validation, approval assurance, initial principal model, implementation decisions, and adversarial acceptance tests
 **Non-goals:** Slice B implementation, authenticator integration, durable storage, capability issuance, production authorization, or repository side effects
 
@@ -162,7 +162,7 @@ All tests use synthetic credentials, deterministic clocks, fake host configurati
 | Assertion | Wrong ceremony/challenge/digest/session/principal, missing UP/UV, unknown or revoked credential, mismatched present userHandle | No verified result |
 | Passkey semantics | Absent userHandle for mapped non-discoverable credential; zero/non-monotonic counters; backup-eligible/state combinations | Follow WebAuthn semantics; do not impose a simplistic counter rule |
 | Display binding | Changed task, repo, base/candidate commit, refs, paths, operations, budgets, egress, secret policy, policy digest, expiry, trust epoch | Invalidate challenge and require fresh display/approval |
-| UI integrity | HTML/Markdown/script injection, bidi controls, zero-width characters, invisible formatting, truncation, clipping, collapsed scope | Render inertly and visibly or block approval |
+| UI integrity (B8) | HTML/Markdown/script injection, U+202E, U+2066–U+2069, U+200B, other bidi controls, zero-width/invisible formatting, truncation, clipping, collapsed scope | Render inertly, bidi-isolate untrusted strings, visibly escape or reject relevant characters; prove trusted labels cannot be visually reordered and escaping preserves canonical bytes/digest, otherwise block approval |
 | Browser/service boundary | Cross-origin request, CSRF, hostile Host, non-loopback connection, DNS rebinding, port collision, agent IPC completion attempt, cookie sent from another localhost port, stale/missing/wrong-session proof, cross-origin form/navigation without Authorization header | Reject request; no approval; cookies never authenticate the session |
 | Bootstrap | Replayed/expired/wrong-host/wrong-principal nonce, agent access, wrong peer UID, interrupted enrollment | No credential activation; service remains non-authorizing |
 | Concurrency | Two valid assertions racing on one challenge; revocation racing with assertion; session replacement racing with completion | At most one result; deterministic serialized revocation semantics |
@@ -199,4 +199,4 @@ This document is accepted for design review only when:
 
 ## 10. Normative reference
 
-- [W3C Web Authentication: An API for accessing Public Key Credentials, Level 3](https://www.w3.org/TR/webauthn-3/) — especially `CollectedClientData`, serialization/limited verification, assertion verification, and origin validation. The implementation must use the current normative specification and verify library behavior against it.
+- [W3C Web Authentication: An API for accessing Public Key Credentials, Level 3 (W3C Recommendation, 25 August 2026)](https://www.w3.org/TR/2026/REC-webauthn-3-20260825/) — especially `CollectedClientData`, serialization/limited verification, assertion verification, and origin validation. The stable publication alias is [webauthn-3](https://www.w3.org/TR/webauthn-3/). The implementation must use the current normative specification and verify library behavior against it.

@@ -863,3 +863,15 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Added a provisional non-ambient session-proof candidate: short-lived token held only in trusted page memory and explicitly sent in Authorization header; no URL/referrer/persistent-storage/log exposure; CORS disabled; exact Origin/Host and separate explicit gesture + WebAuthn assertion remain required. This is not an implementation decision or approval.
 - Added tests for cookie rejection regardless of attributes, cross-origin form/navigation without Authorization header, no CORS leakage, proof expiry/rotation/revocation/session binding, and stale/missing/wrong-document proof. If a defensible mechanism is not proven, approval HTTP stays disabled/non-authorizing.
 - No source, tests, dependencies, credential data, UI, service, or runtime behavior changed. Fresh exact-head CI/CodeQL/license checks are required.
+
+
+## PR #43 current-parent rebase and review amendments — 2026-12-22
+
+- PR #42's final pushed head is `a2f159c4b0806135f9d8041ebed79885e24e34ce`; PR #43's original parent was `39e60b101085f859a1e1e55a83a82e8261123d3b`.
+- Rebased PR #43's seven unique commits onto exact current PR #42 head `a2f159c4b0806135f9d8041ebed79885e24e34ce`. The only conflict was the append-only checkpoint log; both current B8/PR #42 history and all incoming PR #43 history were retained.
+- Unique functional change remains `docs/PHASE_B_SLICE_B_DESIGN_REVIEW_AMENDMENTS.md`; no Rust source, dependencies, workflows, credentials, permissions, or runtime behavior changed. Header parent metadata now identifies exact PR #42 head `a2f159c...`.
+- The amendments specify strict WebAuthn origin/embedding/client-data parsing rules (unknown members and member order tolerated; duplicate keys rejected; original `clientDataJSON` bytes preserved), separate proof layers for credential control/document binding/human approval, single configured maintainer principal, eight open implementation-planning decisions, and a 12-row adversarial acceptance matrix. Implementation remains separately gated.
+- B8 UI integrity is now explicit in the acceptance matrix, including U+202E, U+2066–U+2069, and U+200B, bidi isolation, visible escape/rejection, exact digest preservation, trusted-label ordering, and block-on-ambiguity behavior. These are future tests, not completed implementation evidence; B8 remains open.
+- Normative reference was verified against W3C's current Level 3 Recommendation published 25 August 2026; the document now pins the dated recommendation URI while retaining the stable publication alias. See https://www.w3.org/TR/2026/REC-webauthn-3-20260825/.
+- Design structure (10 sections), exact parent metadata, required client-data and B8 markers, W3C reference, local links, and `git diff --check` **PASS**.
+- The new PR #43 head and fresh exact-head Guardian CI, MSRV, CodeQL Rust/Actions, and license policy remain **PENDING / UNVERIFIED** until push/read-back.
