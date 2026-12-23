@@ -567,3 +567,32 @@ Passing CI, CodeQL, and dependency policy proves only that the proposed snapshot
 - The test-only isolation and source-boundary restrictions in §21 remain in force. No production side-effect adapter, privileged helper, credential, authorization state, or security boundary was added or changed in this checkpoint.
 
 Checkpoint disposition: PR #99 is MERGED / VERIFIED ON MAIN. Guardian main at 4259ba0 has green CI, CodeQL, and third-party license-policy checks. PRs #36–#45 remain OPEN / DRAFT / STACKED. B0 remains PARTIAL / BLOCKED; no production acceptance is implied.
+
+## 23. Second-pass durable dispatch/revocation linearization review — 2026-12-22
+
+### Finding: reservation was not distinguished clearly enough from permission to dispatch
+
+The cross-slice durable plan already required reservations and revocation to share a serialization boundary, and separately required operation records to move through prepared/dispatched/completed/unknown states. However, it did not define the transaction that changes a prepared reservation into permission to invoke a real external adapter. The sentence that a reservation committed before revocation is "in flight" could be read as permitting an operation reserved earlier to be dispatched after revocation. That is materially ambiguous for real side effects.
+
+This is not a defect in the current shipped product path: the capability coordinator remains a test-only simulated prototype and has no production side-effect adapter. Its reservation permit semantics must not be promoted as a real dispatch authorization contract.
+
+### Design correction
+
+The durable plan now distinguishes:
+
+- **Prepared:** immutable operation request and budget are reserved; no adapter may be invoked and no dispatch permission exists.
+- **DispatchStarted:** a one-time, durable pre-dispatch transaction revalidates grant state/generation, expiry, revocation version, trust epoch, request/scope digest, idempotency key, cancellation state, and reservation status; it atomically appends evidence and commits before returning a crate-private one-use dispatch permit.
+- **Completed:** a definitive trusted adapter receipt is persisted.
+- **ProvenNotStarted:** permitted only when the trusted adapter can establish that the external-effect boundary was not crossed. Agent/caller-selected state, generic error, timeout, or process restart is not proof.
+- **OutcomeUnknown:** used after an ambiguous result or crash after dispatch authorization without a definitive receipt; no implicit budget refund or blind retry.
+
+The serialization order between revocation and the Prepared-to-DispatchStarted transaction is the linearization point. If revocation/expiry/cancellation/scope invalidation wins, dispatch is denied and the adapter is not invoked. If dispatch-start commits first, that one attempt is already authorized/in-flight; later revocation blocks future work but cannot retract it. A crash after dispatch-start and before a definitive result is OutcomeUnknown, with explicit remote reconciliation/idempotency requirements.
+
+### Required implementation gates
+
+- Database compare-and-set/conditional update permits one Prepared-to-DispatchStarted transition only, with one unique dispatch-attempt ID and evidence event.
+- The adapter receives the one-use permit only after the durable transaction commits; grant/reservation handles alone do not authorize side effects.
+- Fault/race tests cover revoke-before-start, start-before-revoke, concurrent start/revoke, duplicate start, stale grant generation, scope/idempotency mismatch, crash after start-before-send, send-before-result, proven-not-started evidence, and idempotent remote reconciliation.
+- The current in-memory prototype remains simulation-only. This documentation does not authorize a production adapter, durable store implementation, SQLite dependency, or real side effect.
+
+**Disposition:** design clarification added; implementation and all associated race/fault tests remain **NOT IMPLEMENTED / UNVERIFIED**. No code, dependencies, database, credential, permission, workflow, or runtime behavior changed.

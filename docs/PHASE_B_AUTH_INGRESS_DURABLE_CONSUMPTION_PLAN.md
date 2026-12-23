@@ -271,7 +271,7 @@ The exact SQL schema is an implementation deliverable, but it must preserve thes
 | `approval_challenges` | Challenge ID unique, nonce or protected nonce representation, request ID, principal ID, scope digest, purpose, origin/RP binding, expiry, consumed state |
 | `authorization_events` | Event ID primary key, unique challenge ID, principal ID, scope digest, assertion provenance digest, accepted time, trust epoch |
 | `grants` | Grant ID primary key, host-generated request ID with a database-enforced unique constraint, unique authorization event ID, exact canonical scope, scope digest, state, generation, expiry, budget state |
-| `reservations` | Unique reservation/operation IDs and idempotency keys within grant scope, immutable request digest, state and accounting |
+| `reservations` | Unique reservation/operation IDs and idempotency keys within grant scope, immutable request digest, state (Prepared, DispatchStarted, Completed, ProvenNotStarted, or OutcomeUnknown), one-time dispatch-attempt ID/time, and reserved/spent accounting |
 | `evidence_events` | Monotonic sequence, event type, principal/event/grant references, minimal sanitized payload, previous digest, event digest or MAC |
 | `store_metadata` | Schema version, trust epoch, key identifiers, last trusted time, migration/recovery state |
 
@@ -282,6 +282,8 @@ Enforce uniqueness and referential integrity in the database, not only in Rust m
 - one authorization event can create at most one grant;
 - one host-generated request ID can create at most one grant across all challenges, processes, and restarts; a retry with a different challenge cannot create a second grant;
 - one operation/idempotency key can reserve at most once in its defined grant scope;
+- a reservation can transition from Prepared to DispatchStarted at most once; the transition is a conditional database update and a duplicate/late attempt returns no dispatch permit;
+- each committed dispatch-start event and dispatch-attempt ID are unique to one reservation and are appended atomically with the state transition;
 - evidence sequence allocation and state transitions occur in the same transaction.
 
 Consumed authorization identifiers must not be deleted merely to reduce database size. If compaction is later required, it must preserve a verifiable replay-rejection structure and be a separate design gate.
@@ -331,8 +333,12 @@ Persisted grant handles must be opaque and unforgeable. The host may use a rando
 ## 10. Revocation, expiry, and time
 
 - Persist revocation state and generation changes in the same durable store.
-- Revocation and operation reservation must share a serialization boundary. A reservation is either committed before revocation or denied after it; there is no partially authorized state.
-- Revocation blocks future reservations. It cannot retroactively undo an external operation already dispatched.
+- **A reservation is not permission to dispatch.** The Prepared state holds budget and binds an immutable operation request, but no external adapter may be invoked from a merely prepared reservation. The in-memory coordinator's reservation permit is a test-only simulation contract; it must not be copied as the production external-dispatch boundary.
+- Every real side effect requires a distinct begin_dispatch transaction immediately before the adapter may act. In one serialized write transaction, the coordinator re-reads and validates the active grant, grant generation, expiry, revocation version, trust epoch, exact scope digest, immutable operation/request digest, idempotency key, cancellation state, and prepared reservation. It conditionally transitions exactly one Prepared reservation to DispatchStarted, allocates a unique dispatch-attempt ID, and appends the required dispatch_started evidence. A row-count mismatch, stale generation, duplicate attempt, or failed evidence append denies dispatch.
+- The serialization order between begin_dispatch and grant revocation is the defined linearization point. If revocation, expiry, cancellation, or scope invalidation commits first, begin_dispatch fails, the adapter is not called, and the prepared reservation is terminally cancelled/released according to its verified not-started accounting. If DispatchStarted commits first, one dispatch attempt has been durably authorized and is treated as in-flight; a later revocation blocks new reservations and dispatch starts but cannot retract that already-authorized attempt.
+- The adapter receives a crate-private, one-use dispatch permit only after the DispatchStarted transaction has durably committed. It is bound to the operation ID, reservation ID, grant ID/generation, exact scope and request digests, dispatch-attempt ID, and idempotency key. The agent cannot construct, serialize, renew, or reuse it. A reservation handle or grant handle alone is never a dispatch permit.
+- DispatchStarted records the authorization to make one attempt; it does not prove that bytes reached the remote system. A crash after this commit but before a known remote result is therefore OutcomeUnknown, not an automatic refund or proof of non-dispatch. Do not retry blindly. Reconcile with the remote system by stable operation ID/idempotency key. Automatic retry is not part of this first design; any later retry/reconciliation protocol requires a separate design and acceptance gate, a demonstrated remote idempotency/conditional-write guarantee, and reuse of the exact immutable request/key. It must not create a second grant, reservation, or generic dispatch permit.
+- ProvenNotStarted may be recorded only by the trusted adapter when it can establish that the side-effect boundary was not crossed. An agent response, caller-selected settlement enum, generic exception, timeout, or process restart is not proof. Otherwise settle conservatively as OutcomeUnknown and keep the reserved budget consumed.
 - Expiry is checked by the host on every use, not trusted to agent clocks.
 - Persisted expiry uses UTC wall-clock timestamps. Within a running process, monotonic time may additionally enforce elapsed deadlines.
 - Persist the last accepted trusted-time observation. If the system clock moves backwards beyond a documented tolerance after restart, fail closed until the configured trusted-time condition is restored.
@@ -375,11 +381,14 @@ Do not treat a successful database integrity check as proof that the database is
 
 Atomic local authorization issuance is achievable within one durable database transaction. Atomicity between that database and a remote GitHub API, filesystem, process, or other external service is not generally achievable without cooperation from the remote system.
 
-Therefore:
+Therefore the first real-side-effect protocol must distinguish authorization to reserve budget from authorization to cross the external-effect boundary:
 
-- Every future side-effecting operation needs a stable operation ID and idempotency key bound to immutable request parameters.
-- Persist a prepared/dispatched/completed/unknown operation state and evidence before/after dispatch according to a separately specified protocol.
-- If the remote outcome is ambiguous, do not automatically retry a non-idempotent operation.
+1. Create a Prepared reservation with a stable operation ID, idempotency key, immutable request digest, exact grant generation, and budget hold. No adapter is called at this stage.
+2. Immediately before the adapter call, execute the serialized begin_dispatch transaction defined in §10. It revalidates revocation/expiry/scope and atomically records DispatchStarted plus evidence. The adapter is invoked only after this commit and only with the returned one-use dispatch permit.
+3. Persist a definitive adapter receipt as Completed or a trusted proof of pre-dispatch failure as ProvenNotStarted. Any uncertain response, timeout, process crash, or lost result becomes OutcomeUnknown until reconciled.
+4. A later revocation cannot cancel an attempt whose DispatchStarted transaction already won the serialization race; it must block all subsequent reservations and dispatch starts.
+
+Every future side-effecting operation needs a stable operation ID and idempotency key bound to immutable request parameters. Persist Prepared/DispatchStarted/Completed/ProvenNotStarted/OutcomeUnknown transitions and evidence. If the remote outcome is ambiguous, do not automatically retry a non-idempotent operation.
 - Reconcile by querying remote state using stable identifiers and expected postconditions.
 - Use remote idempotency support or compare-and-swap/conditional writes where available; document when unavailable.
 - Never describe this design as providing exactly-once external execution. It provides durable one-time authorization consumption and the basis for safe, explicit operation reconciliation.
@@ -433,6 +442,16 @@ The implementation plan must include deterministic tests for:
 - Process restart preserves consumed event IDs, grants, revocations, budgets, and evidence sequence.
 - Clock rollback and trust-epoch mismatch block use.
 - Backup restore from a stale snapshot is detected by the independent anti-rollback mechanism or remains blocked under the documented no-anchor recovery path.
+
+### Dispatch linearization and revocation races
+- A newly created Prepared reservation cannot invoke an adapter or produce a dispatch permit.
+- If revocation, expiry, cancellation, or scope invalidation commits before begin_dispatch, dispatch-start is denied and the adapter invocation count remains zero.
+- If begin_dispatch commits first, exactly one bound dispatch permit may be issued; a subsequent revocation blocks later dispatches but does not claim to retract that already-authorized attempt.
+- Concurrent begin_dispatch and revocation use one database serialization boundary and have only the two documented outcomes; no stale snapshot or pre-check can bypass the transaction revalidation.
+- Duplicate begin_dispatch, stale grant generation, mismatched request/scope digest, changed idempotency key, and reused dispatch-attempt ID are rejected without a second permit.
+- Crash after DispatchStarted commit but before a definitive adapter receipt is recovered as OutcomeUnknown; no implicit refund or blind retry occurs.
+- A trusted adapter may record ProvenNotStarted only with an explicit testable proof that no side effect crossed the boundary; caller/agent-selected settlement and generic errors cannot release the reservation.
+- No automatic retry occurs under this design. If a later separately approved reconciliation protocol introduces retry, tests must prove the remote idempotency/conditional-write contract, reuse the exact immutable request digest and key, and show that it does not create a second grant, reservation, or generic dispatch permit.
 
 ### Revocation, audit, and isolation
 - Credential revocation racing with assertion completion prevents grant issuance.
