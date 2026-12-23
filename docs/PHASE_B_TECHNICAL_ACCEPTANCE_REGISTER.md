@@ -90,7 +90,9 @@ The canonical format rejects zero expiry but does not by itself prove that an ex
 
 ### B8 — Prevent Unicode display spoofing in a future approval UI
 
-The canonical task-summary validator rejects control characters but does not explicitly reject Unicode format/bidirectional override/isolation characters. The digest binds the exact bytes but does not guarantee a faithful visual presentation. Before a trusted approval UI exists, reject those characters or use a demonstrably bidi-isolated/escaped representation, with adversarial rendering tests. Display must never interpret summary content as markup.
+**Partial mitigation in the PR #41 follow-up branch (2026-12-23):** the canonical task-summary validator now rejects Unicode controls, the pinned Unicode 17.0.0 Default_Ignorable_Code_Point property (including U+202E, U+2066–U+2069, and U+200B), and U+FFF9–U+FFFB/U+13430–U+13440 format controls before canonical encoding. Regression tests cover the explicit reviewer examples, every pinned range boundary/midpoint, and exact-byte/no-normalization behavior. Accepted text remains digest-bound and unchanged.
+
+**B8 remains PARTIAL / OPEN:** there is no trusted approval UI or renderer. Before UI use, the host must display inert text with directionality isolation and clear separation from verified identity/policy labels, and pass adversarial visual-order tests. This validator is a data-boundary filter, not proof that a future UI renders safely.
 
 ### B9 — Reconcile historical parent references
 
@@ -123,7 +125,7 @@ This comparison is registry/repository metadata and documentation review only. I
 ## 6. Decision and next sequence
 
 1. Keep PRs #36–#45 OPEN / DRAFT / UNMERGED. Their passing checks are necessary but not sufficient.
-2. Address B1–B4 and B6–B8 before proposing a production adapter; treat B5 reserved-counter underflow as fixed in PR #38 but keep its unbounded-state requirement open.
+2. Address B1–B4 and remaining B6–B8 before proposing a production adapter. The PR #41 follow-up implements a partial B8 model-boundary filter, but B8 remains open until a trusted inert-text/bidi-isolated renderer and adversarial presentation tests are independently verified. Treat B5 reserved-counter underflow as fixed in PR #38 but keep its unbounded-state requirement open.
 3. Complete independent security review and the real Debian 13/browser, physical FIDO2, and any approved SyntraKey ceremonies before closing B0.
 4. Reconcile historical parent metadata in a controlled, sequential update; any changed head must receive fresh exact-head required checks.
 5. Rebase #36 onto current `main` only after acceptance changes are settled, then rebase each child sequentially from its fixed immediate parent. Do not batch-rebase or merge.
