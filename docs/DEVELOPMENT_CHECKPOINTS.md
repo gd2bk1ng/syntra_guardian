@@ -153,3 +153,11 @@
 - Local current-main verification on the rebased source/test tree: `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (209 tests, zero failures: 99 library, 87 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
 - These checks validate the isolated, test-only prototype and traceability mapping. The mutex is process-local; evidence remains in memory; the coordinator still does not authenticate human approval, survive restart, bind the complete request through the evidence chain, or provide adapter-owned start proof. No production authority is enabled. B1–B4 and B6–B8 remain open; bounded durable state is still required under B5. B0 remains PARTIAL / BLOCKED.
 - This is a local checkpoint only; the new remote head and fresh hosted CI/CodeQL/license-policy results remain **PENDING / UNVERIFIED** until pushed and read back from GitHub.
+
+
+## PR #37 main-target synchronization — 2026-12-22
+
+- PR #37 has been retargeted from the merged PR #36 branch to `main`; GitHub read-back confirms the base SHA is `e6f40b414249e893421ae33b21cb534affdf41e6`, the exact PR #36 rebase-merge commit.
+- The verified PR #37 source/test tree remains `d89111275fd0437706fa72470c59ccb698437370`, parent-aligned to that merge commit. Local formatting, locked check, 209 tests, strict all-feature Clippy and diff validation passed as recorded immediately above.
+- The PR was marked ready for review after local validation. The base-retarget operation did not create fresh Guardian CI/CodeQL/license-policy workflow runs for the current head; previous-head results are not being carried forward. This documentation-only synchronization commit is pushed after the base change to request fresh exact-head hosted validation.
+- PR #37 remains open and unmerged pending the new exact-head hosted checks and post-merge validation of PR #36's mainline commit. Production authorization and durability acceptance gates remain open.
