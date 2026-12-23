@@ -281,3 +281,10 @@
 - PR #38 was rebased from its former PR #37 parent head `588f3181a6bb3c9c73b9683b06638b91d128b25e` onto that exact merged main commit. The rebase completed without conflicts. Its unique patch remains three paths: `src/agent_capability.rs`, `docs/PHASE_B_CAPABILITY_TRACEABILITY.md`, and `docs/DEVELOPMENT_CHECKPOINTS.md`.
 - The file tree before this log-only entry is identical to PR #38's previously locally validated tree `6aeb131be6ac776fd1b7176ba23f7dd95141027a`; `git diff 6aeb131..HEAD` was empty, and `git diff --check` passed. All Cargo inputs and Rust source blobs are identical, so the 218-test, format, locked-check, strict-Clippy result remains applicable without another full rebuild.
 - PR #38 must target `main` at `8e460ed...` now that PR #37 is merged. Fresh exact-head hosted checks will be required after the post-retarget branch push; previous-head checks are not carried forward.
+
+
+## PR #38 main-target synchronization — 2026-12-22
+
+- GitHub PR #38 base has now been retargeted from PR #37's retired branch to `main`; API read-back confirms base commit `8e460eddd072afc86a57dc3407d244b920a4c0ce`.
+- The current branch is pushed after this base change to request a fresh `pull_request` synchronization run against `main`. The new exact-head hosted checks, not the earlier stacked-parent checks, determine acceptance.
+- PR #38 remains open/ready for review, with its three-path test-only diff and B5 reserved-counter underflow correction. Unbounded state, durable persistence/replay, authenticated approval, production adapter and SyntraKey B0 gates remain open.
