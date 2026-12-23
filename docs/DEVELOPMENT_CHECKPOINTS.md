@@ -1852,3 +1852,12 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Exact local verification on Rust 1.89.0: package format check **PASS**; `cargo test --locked --manifest-path phase-b-store/Cargo.toml` **PASS (23 tests)**; strict all-target Clippy `-D warnings` **PASS**; `git diff --check` **PASS**.
 - This is one bounded four-process workload, not sustained/high-contention stress, multi-host coordination, power-loss durability, or storage-I/O fault evidence. Slice C remains **PARTIAL / NOT INTEGRATED**.
 - Requires a new hosted check set on this follow-up head. No PR merge, dependency/root manifest/lockfile change, service identity, DB installation, credentials, permissions, real adapter, or side effect.
+
+
+## Guardian Slice C controlled SQLite-failure checkpoint — 2026-12-23
+
+- Created a separate worktree/branch based on exact PR #109 head `3e7015e16b9a5a945b8f1948c808df59ea5dd583`; prior PR #107/#108/#109 worktrees and PR heads remain untouched.
+- Added two deterministic, SQLite-level failure tests. `sqlite_page_limit_failure_rolls_back_and_store_recovers` sets a connection-local page limit to force exact `SQLITE_FULL`/`DiskFull` during a large insert; the transaction rolls back, no principal or evidence-head mutation remains, and a fresh reopened store accepts a later append. `sqlite_query_only_rejection_is_atomic_and_store_recovers` turns on SQLite `query_only` to force exact `SQLITE_READONLY`/`ReadOnly` during evidence append; no event/head mutation occurs, and after removing the test-only setting and reopening, a later append succeeds.
+- These are controlled SQLite engine simulations only. No filesystem was filled or remounted; no device/media, host permissions, service identity, system SQLite, credentials, live database, or external effect was changed. They do not prove physical disk-full/read-only-mount/media-I/O/power-loss behavior.
+- Local Rust 1.89.0 package test result: **25 passed, 0 failed**. Strict Clippy and final format/whitespace gates pending at this recorded point; fresh hosted store toolchain, CodeQL, MSRV, RustSec, and license checks remain required on the final head.
+- Slice C remains **PARTIAL / NOT INTEGRATED**. Backup/restore, anti-rollback, power-loss, real storage I/O fault injection, dedicated service identity/confinement, production coordinator APIs, adapter integration, and independent review remain open. No merge or side effect is authorized by this checkpoint.

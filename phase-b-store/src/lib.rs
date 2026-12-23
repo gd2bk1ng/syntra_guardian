@@ -880,6 +880,92 @@ mod tests {
     }
 
     #[test]
+    fn sqlite_page_limit_failure_rolls_back_and_store_recovers() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).expect("open isolated store");
+        let connection = store.connection.lock().unwrap();
+        let page_count: i64 = connection
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .expect("read current database page count");
+        connection
+            .pragma_update(None, "max_page_count", page_count)
+            .expect("set SQLite's deterministic page-growth limit");
+        drop(connection);
+
+        let oversized_principal_id = "p".repeat(512 * 1024);
+        let result = store.with_immediate_transaction(|transaction| {
+            transaction.execute(
+                "INSERT INTO principals (principal_id, status, revocation_version, created_at_ms) VALUES (?1, 'active', 0, 1)",
+                params![oversized_principal_id],
+            )?;
+            Ok(())
+        });
+        match result {
+            Err(StoreError::Sqlite(rusqlite::Error::SqliteFailure(error, _))) => {
+                assert_eq!(error.code, rusqlite::ErrorCode::DiskFull);
+            }
+            other => panic!("expected controlled SQLITE_FULL, received {other:?}"),
+        }
+
+        let connection = store.connection.lock().unwrap();
+        let principal_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM principals", [], |row| row.get(0))
+            .expect("query after failed transaction");
+        assert_eq!(principal_count, 0, "failed write must roll back completely");
+        drop(connection);
+        assert_eq!(store.metadata().unwrap().last_evidence_sequence, 0);
+        drop(store);
+
+        // max_page_count is a connection-level test constraint, not persisted
+        // store policy. A fresh connection must recover and accept valid writes.
+        let reopened = Store::open(&directory.0).expect("reopen after simulated capacity failure");
+        reopened.verify_integrity().unwrap();
+        reopened
+            .append_evidence(input(EvidenceKind::StoreIntegrityChecked, None))
+            .expect("store accepts writes again after reopening without the injected page limit");
+        reopened.verify_integrity().unwrap();
+        assert_eq!(reopened.metadata().unwrap().last_evidence_sequence, 1);
+    }
+
+    #[test]
+    fn sqlite_query_only_rejection_is_atomic_and_store_recovers() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).expect("open isolated store");
+        let connection = store.connection.lock().unwrap();
+        connection
+            .pragma_update(None, "query_only", true)
+            .expect("enable SQLite query-only mode for deterministic read-only simulation");
+        drop(connection);
+
+        let result = store.append_evidence(input(EvidenceKind::StoreIntegrityChecked, None));
+        match result {
+            Err(StoreError::Sqlite(rusqlite::Error::SqliteFailure(error, _))) => {
+                assert_eq!(error.code, rusqlite::ErrorCode::ReadOnly);
+            }
+            other => panic!("expected controlled SQLITE_READONLY, received {other:?}"),
+        }
+        assert_eq!(store.metadata().unwrap().last_evidence_sequence, 0);
+        assert!(store.evidence_events().unwrap().is_empty());
+
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .pragma_update(None, "query_only", false)
+            .expect("remove test-only read-only restriction");
+        drop(store);
+
+        let reopened =
+            Store::open(&directory.0).expect("reopen after simulated read-only rejection");
+        reopened.verify_integrity().unwrap();
+        reopened
+            .append_evidence(input(EvidenceKind::StoreIntegrityChecked, None))
+            .expect("store accepts writes after read-only restriction is removed");
+        reopened.verify_integrity().unwrap();
+        assert_eq!(reopened.metadata().unwrap().last_evidence_sequence, 1);
+    }
+
+    #[test]
     fn rejects_unbounded_busy_timeout_configuration() {
         let directory = TestDir::new();
         let config = StoreConfig {
