@@ -521,3 +521,12 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - PR #39's final exact pushed head is `5d5537f59b68abd222c2ef4bbf4fbba7787a0ba4`, based on main at `c51a5e62e5c76942f89fe4178234f77167de4923`.
 - PR #40 was replayed onto that exact parent. The sole functional change remains the 508-line `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md`; all other changes are append-only checkpoint history. No source, dependencies, credentials, permissions, workflows or runtime behavior changed.
 - The design/security review and document-link check remain valid after this documentation-only parent alignment; `git diff --check` and conflict-marker scan pass. New exact-head hosted CI/MSRV/CodeQL/license results remain required.
+
+
+## PR #40 rebase onto merged PR #39 — 2026-12-22
+
+- PR #39 was merged into `main` at `81abcb8c250c5fc2fbe65f1678e94eb19e845135` after all exact-head hosted checks passed and zero unresolved review threads were present.
+- PR #40's twelve unique design commits were replayed onto that exact merge commit. The new local source head before this parent note was `619173badcc9b9e41bfda869dff24ba285538ddb`; the unique functional diff remains the 508-line design plan, with append-only checkpoint history.
+- Design header now identifies PR #39's actual merge commit, not its old stacked branch head. No code, dependencies, credentials, permissions, workflows or runtime behavior changed.
+- Document-only validation: `git diff --check` **PASS**; relative Markdown link check **PASS** (no relative links to resolve); section/security-contract review **PASS**.
+- PR #40 is to be retargeted to `main` at this merge commit. Its old stacked-parent CI is not treated as post-merge-parent acceptance; a new exact-head hosted checkset is required after synchronization.
