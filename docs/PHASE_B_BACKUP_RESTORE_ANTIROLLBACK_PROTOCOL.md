@@ -22,9 +22,9 @@ Three properties must remain separate:
 
 - Do not copy only `guardian-auth.sqlite3` while the live store is in WAL mode. Committed pages may be represented in SQLite's WAL state; an external byte copy of the main database file is not the approved live-backup procedure.
 - Use SQLite's Online Backup API to copy the logical database into a new destination database. SQLite documents that the completed API sequence produces a snapshot of the source database; it reads the source in bounded page steps so other source connections can continue operating between read locks ([SQLite Online Backup API](https://www.sqlite.org/backup.html)).
-- The pinned `rusqlite 0.41.0` exposes the API through the optional `backup` feature. The current `phase-b-store/Cargo.toml` enables `bundled` only; `backup` is **not currently enabled**. The API requires distinct source and destination `Connection`s; `run_to_completion` uses page-sized steps and pauses to allow source work between steps ([rusqlite 0.41.0 backup module](https://docs.rs/rusqlite/0.41.0/rusqlite/backup/index.html)).
-- Before enabling that feature, review its build/SQLite configuration and update only the isolated package manifest/lockfile. The Guardian reviewer root manifest, root lockfile, and Rust 1.88 MSRV must remain unchanged.
-- The production implementation must use a separately opened, hardened source connection and a new destination connection. The current `Store` has one mutex-protected connection; holding that mutex for the full backup would block all store operations. A separate source connection and explicit service-level backup coordination are required.
+- The pinned `rusqlite 0.41.0` backup feature is now enabled only in the isolated `phase-b-store` package for a bounded snapshot experiment. The root Guardian reviewer manifest, root lockfile, and Rust 1.88 MSRV remain unchanged. The API uses distinct source and destination `Connection`s and bounded page steps ([rusqlite 0.41.0 backup module](https://docs.rs/rusqlite/0.41.0/rusqlite/backup/index.html)).
+- The experiment deliberately holds the existing `Store` connection mutex during the snapshot, integrity checks, and file publication. This serializes operations through that `Store` instance. It is a correctness-first prototype, not the production concurrency design.
+- A production service implementation still requires a separately opened, hardened source connection and explicit service-level backup coordination so normal store operations are not blocked for the full snapshot. Its concurrency and failure model require separate review.
 - Bound backup page size, busy/locked retry count or total elapsed time, and cancellation. Failure to finish within the configured budget discards the temporary snapshot and returns a sanitized failure; it must not publish a partial backup or block indefinitely.
 
 ### 2.2 Staging, verification, and publication
@@ -121,12 +121,12 @@ The anchor cadence is also a policy decision. Periodic checkpoints leave a corre
 1. Select and evidence the independent anchor backend and its monotonic/failure semantics (B0 / host platform decision).
 2. Review the anchor/database transaction protocol and pending-state reconciliation, including exact crash matrix.
 3. Approve key custody and encryption design, key-loss procedure, backup destination and retention policy.
-4. Enable `rusqlite`'s `backup` feature only after the above design review; the current manifest does not enable it. Add isolated package API/tests and no root reviewer dependency.
+4. The isolated package currently enables `rusqlite`'s `backup` feature for the snapshot experiment. Review its bounded progress behavior, filesystem staging, integrity checks, and serialized-operation limitation before service integration.
 5. Implement backup/manifest publication separately from restore; verify integrity and signatures before publication.
 6. Implement staged restore and anchor reconciliation; test stale snapshot rejection and rebootstrap.
 7. Complete independent adversarial review and operator recovery drills before any service integration or authorization resume.
 
-**Current state:** design refinement only. No backup/restore/anchor implementation, Cargo feature change, encryption/signing key, external service, service identity, permission, live database, credential, or side effect was added. Slice E remains NOT IMPLEMENTED / UNVERIFIED.
+**Current state:** the isolated package has a bounded SQLite Online Backup API snapshot-copy experiment with local tests. It does not implement a backup manifest, encryption, signature, external anchor, freshness authentication, restore, or anti-rollback. It is not integrated with the service and does not authorize credential/grant/challenge/reservation/replay-state restoration. The production backup/restore/anchor protocol remains NOT IMPLEMENTED / UNVERIFIED.
 
 ## References
 
