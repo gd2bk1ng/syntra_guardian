@@ -659,3 +659,11 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - B8 remains OPEN: canonical `task_summary` preserves exact UTF-8 digest-bound bytes and `validate_text()` is not a visual sanitizer. The schema explicitly requires the future trusted Slice B renderer to use inert text, bidi isolation, visible escaping/rejection, and adversarial U+202E/U+2066–U+2069/U+200B tests proving trusted scope labels cannot be visually reordered and the canonical digest is unchanged. No approval UI consumes this type; this PR does not close B8.
 - The module remains private/data-only and disconnected from authentication, approval, challenge, grant issuance, persistence, and execution. No production authorization, WebAuthn, SQLite, IPC, credentials, or side effects are enabled.
 - The new remote head, fresh current-parent hosted Guardian CI/MSRV/CodeQL/license results, and retarget to main after PR #40 merge remain **PENDING / UNVERIFIED**.
+
+
+## PR #41 main-target synchronization after PR #40 merge — 2026-12-22
+
+- GitHub PR #41 is now retargeted from PR #40's merged branch to `main`; API read-back confirms the exact base SHA `7d52b5d6119e9beeeeed3bf32d665c5f89a4919b`.
+- The following synchronization commit is documentation-only and requests fresh exact-head hosted validation against `main`. Prior checks on the older stacked parent are not substituted for new checks.
+- Source/build inputs remain byte-identical to the locally validated PR #41 tree `ac37e474685f02e785b1ddbc767fc11e79bad94b`: `src/authorization_document.rs`, `src/lib.rs`, `Cargo.toml`, and `Cargo.lock` have identical blob IDs. The 230-test, fmt, locked-check, strict-Clippy and diff-check results remain applicable; the parent rebase itself introduced no source delta.
+- B8 remains OPEN and blocks future approval UI use until the host-owned renderer and bidi/zero-width/invisible-format adversarial tests pass. The private canonical data model remains disconnected from authentication, authorization, persistence, grant, and execution paths.
