@@ -254,3 +254,15 @@
 - PR #38 remains **OPEN / DRAFT**. Its fresh hosted Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and review gates must pass on the final pushed head.
 - PR #39–#45 remain untouched. After PR #38's new remote head is fixed, rebase the successors sequentially using their exact recorded old bases, one at a time, and verify each head/base/check set before moving to the next. Do not merge, mark ready, or grant real side-effect authority from this checkpoint.
 - The PR #38 reserved-accounting finding is addressed in the local source/test commit, but PR #38 and the full Phase B stack remain **not technically accepted** pending full stack review and all separate authentication, durability, recovery, SyntraKey, and independent-review gates.
+
+
+## PR #38 current-parent rebase and local verification — 2026-12-22
+
+- PR #37's current pushed head is `3778b0d74dc1276c97011b257379b2470ee340f0`, parent-aligned to main after PR #36 merged at `e6f40b414249e893421ae33b21cb534affdf41e6`.
+- PR #38's prior remote head was `3d37744777a7458ae5b1b5f3bec884ed927f9dfa`; its prior base was PR #37 at `f536131dd74560f577031723491362af4b6d0a81`.
+- Rebased PR #38's nine PR-specific commits onto PR #37's exact current head `3778b0d74dc1276c97011b257379b2470ee340f0`. The append-only checkpoint conflict was resolved by preserving both the complete PR #37 current-main verification entry and the historical PR #38 rebase checkpoint. No source conflict occurred and no historical checkpoint was discarded.
+- Exact source/test tree before this documentation-only append: `cdc091bd74b3d12c17b69591e0a32d22fa39a66e`; exact merge base: `3778b0d74dc1276c97011b257379b2470ee340f0`.
+- Unique PR #38 patch remains limited to `src/agent_capability.rs`, `docs/PHASE_B_CAPABILITY_TRACEABILITY.md`, and `docs/DEVELOPMENT_CHECKPOINTS.md`. The source explicitly preflights all reserved usage dimensions with `checked_sub_usage` and the per-operation reserved count with checked subtraction before evidence append or state mutation. Missing/zero/insufficient reserved counters poison and fail closed. The evidence-append-failure/unknown-outcome path also preflights conservative spent accounting before mutation.
+- Local verification on the rebased source/test tree: `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (218 tests, zero failures: 108 library, 87 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
+- B5's reserved-counter underflow requirement is addressed at this checkpoint. The separate unbounded-state, retention, quotas and durable-service requirement remains open. This remains a test-only prototype with no authenticated human approval, durable replay protection or production side-effect authority.
+- This is a local checkpoint only. The pushed PR #38 head and exact-head hosted Guardian CI, CodeQL and third-party license-policy checks remain **PENDING / UNVERIFIED**.
