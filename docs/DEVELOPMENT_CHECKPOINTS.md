@@ -390,3 +390,14 @@
 - PR #38's final pushed head is now `7049aba0c441bf60af17d7c6b71356ffb5c0e684`, based on main after PR #37 merge `8e460eddd072afc86a57dc3407d244b920a4c0ce`.
 - PR #39 was replayed onto that exact current parent. Its source/test tree is unchanged from the previously validated tree `6c5889307035598f024639bb68465fdd58806ff8`: Rust source, Cargo.toml, Cargo.lock, and executable/test inputs have identical blob IDs. Only this append-only checkpoint log differs; `git diff --check` **PASS**.
 - The prior local verification therefore remains applicable: format, locked all-target check, 221 all-target tests, strict all-feature Clippy, and diff check all passed on the identical source/build tree. Fresh hosted checks are required for the new pushed head.
+
+
+## PR #39 post-merge mainline rebase and local verification — 2026-12-22
+
+- PR #38 was merged after the exact-head checks and the reserved-counter review correction; its merge commit and current main tip is `c51a5e62e5c76942f89fe4178234f77167de4923`.
+- PR #39's prior remote head was `8f3b79a56c90f186f26e2602e63ef3d0dfde8f7d`, formerly based on PR #38 branch head `7049aba0c441bf60af17d7c6b71356ffb5c0e684`.
+- Rebased PR #39's 15 unique commits onto exact current main `c51a5e62e5c76942f89fe4178234f77167de4923`; no source conflicts occurred. Exact source/test tree before this documentation-only append: `ed53c32cbdbe7b1e255470ca590ef4e7e56a6b82`.
+- Current unique patch: `src/agent_capability.rs`, `docs/PHASE_B_ONE_TIME_AUTHORIZATION.md`, `docs/PHASE_B_CAPABILITY_TRACEABILITY.md`, and the append-only checkpoint log. The coordinator remains behind `#[cfg(test)]` and is not reachable from production CLI/runtime.
+- Local current-main verification: `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (221 tests, zero failures: 111 library, 87 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**.
+- Rust source and Cargo input blobs were identical to the previously locally verified PR #39 source/test tree, and the full suite was rerun on the rebased checkout regardless. Event ID/digest consumption remains volatile and trusts host-supplied AuthorizationRecord input; no human authentication, scope-presentation proof, restart-safe replay state, durable evidence, or production adapter is present.
+- The remote PR must now be retargeted from the merged PR #38 branch to `main` at `c51a5e6...`. A post-retarget synchronization commit and fresh exact-head hosted CI, MSRV, CodeQL and license-policy results are required before merge.
