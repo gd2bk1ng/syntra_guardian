@@ -506,3 +506,11 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - `git diff --check` **PASS**; document outline/content review **PASS**; local Markdown-link check **PASS** (zero links present to resolve); conflict-marker scan **PASS**.
 - This remains a proposal only. No WebAuthn dependency, SQLite implementation, authenticator, credential store, service identity, IPC endpoint, or production authorization path was added. SyntraKey B0 hardware/browser/OS acceptance remains separate and blocked pending the required evidence.
 - This local checkpoint does not certify hosted checks. The new pushed PR #40 head and exact-head Guardian CI, CodeQL and third-party license-policy gates remain **PENDING / UNVERIFIED**.
+
+
+## PR #40 parent synchronization after PR #39 update — 2026-12-22
+
+- PR #39's latest pushed head is `8f3b79a56c90f186f26e2602e63ef3d0dfde8f7d`, with its own parent PR #38 at `7049aba0c441bf60af17d7c6b71356ffb5c0e684`.
+- PR #40 was replayed onto the exact current PR #39 head. The unique functional patch remains one document, `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md` (508 lines); the parent synchronization changes only the checkpoint log. No Rust or build inputs, dependencies, workflows, permissions, credentials, or runtime paths were modified.
+- Document outline/content review, security boundary review, local-link validation, conflict-marker scan, and `git diff --check` all pass. This proposal does not implement WebAuthn, SQLite, IPC, credential lifecycle, or production authorization; those remain separately gated work.
+- The final pushed PR #40 head must receive fresh hosted Guardian CI, CodeQL Rust/Actions, and license-policy checks. Prior-head runs are not acceptance evidence for the newly rebased commit.
