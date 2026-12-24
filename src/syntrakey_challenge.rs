@@ -388,6 +388,18 @@ mod tests {
             store.consume(&issued.bytes, &wrong),
             Err(ChallengeError::BindingMismatch)
         );
+        let mut wrong_origin = binding.clone();
+        wrong_origin.origin = "https://attacker.invalid".into();
+        assert_eq!(
+            store.consume(&issued.bytes, &wrong_origin),
+            Err(ChallengeError::BindingMismatch)
+        );
+        let mut wrong_digest = binding.clone();
+        wrong_digest.document_digest = [0x5A; 32];
+        assert_eq!(
+            store.consume(&issued.bytes, &wrong_digest),
+            Err(ChallengeError::BindingMismatch)
+        );
         assert_eq!(store.consume(&issued.bytes, &binding), Ok(()));
     }
 
