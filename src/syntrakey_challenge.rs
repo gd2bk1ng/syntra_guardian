@@ -60,11 +60,11 @@ impl ChallengeBinding {
             && bounded_field(&self.coordinator_audience, MAX_BINDING_ID_BYTES)
             && bounded_field(&self.rp_id, MAX_RP_ID_BYTES)
             && bounded_field(&self.origin, MAX_ORIGIN_BYTES)
-            && match (self.purpose, self.credential_id_digest) {
+            && matches!(
+                (self.purpose, self.credential_id_digest),
                 (ChallengePurpose::Registration, None)
-                | (ChallengePurpose::Authentication, Some(_)) => true,
-                _ => false,
-            }
+                    | (ChallengePurpose::Authentication, Some(_))
+            )
             && self.trust_epoch > 0
     }
 }
@@ -410,6 +410,7 @@ mod tests {
         let issued = store.issue(binding.clone()).expect("issue");
         let mut wrong = binding.clone();
         wrong.purpose = ChallengePurpose::Registration;
+        wrong.credential_id_digest = None;
         assert_eq!(
             store.consume(&issued.bytes, &wrong),
             Err(ChallengeError::BindingMismatch)
@@ -463,6 +464,17 @@ mod tests {
             store.consume(&issued.bytes, &binding),
             Err(ChallengeError::NotFoundOrConsumed)
         );
+    }
+
+    #[test]
+    fn registration_binding_without_a_credential_is_accepted() {
+        let clock = FakeClock::new();
+        let store = store(clock);
+        let mut registration = binding();
+        registration.purpose = ChallengePurpose::Registration;
+        registration.credential_id_digest = None;
+        let issued = store.issue(registration.clone()).expect("issue");
+        assert_eq!(store.consume(&issued.bytes, &registration), Ok(()));
     }
 
     #[test]
