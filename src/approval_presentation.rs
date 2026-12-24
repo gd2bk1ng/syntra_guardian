@@ -9,8 +9,6 @@
 //! consumption, credential verification, grant issuance, persistence, or an
 //! operation adapter. A graphical approval surface needs separate review.
 
-use std::collections::BTreeSet;
-
 use crate::authorization_document::{
     AuthorizationDocument, AuthorizationPurpose, AuthorizedOperation, DocumentError, NetworkEgress,
     SecretVisibility,
@@ -185,7 +183,7 @@ mod tests {
     use crate::authorization_document::{
         AuthorizationBudgets, NetworkEgress, RepositoryIdentity, TrustedPolicyIdentity,
     };
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     fn fixture() -> AuthorizationDocument {
         let operations = BTreeSet::from([
