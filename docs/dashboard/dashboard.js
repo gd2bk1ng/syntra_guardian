@@ -13,6 +13,23 @@ const snapshot = {
       description: "Bounded, deterministic, read-only GitHub review and policy verification.",
       pullRequests: [
         {
+          number: 114,
+          title: "feat(agent): add inert B8 authorization presentation renderer",
+          state: "Open · Draft",
+          url: "https://github.com/gd2bk1ng/syntra_guardian/pull/114",
+          headSha: "0fbefc6ec4c95963e03e32e82214e680f3b4a372",
+          baseSha: "e48154407e5ad8321ae326c197203714f3a5ad6c",
+          note: "Isolated, inert renderer with Unicode 17 format-control escapes and a content-only SHA-256 label. Not connected to approval, credentials, grants, or side effects. Supported Debian 13 browser validation and independent review remain open.",
+          checks: [
+            ["CodeQL · 159388476914", "success"],
+            ["CodeQL (actions) · 159388156353", "success"],
+            ["CodeQL (rust) · 159388155903", "success"],
+            ["Format, check, test, clippy · 159388156066", "success"],
+            ["Rust 1.88 MSRV · 159388155582", "success"],
+            ["License policy · 159388155585", "success"]
+          ]
+        },
+        {
           number: 115,
           title: "feat: add isolated Phase B approval presentation preview",
           state: "Open · Draft",
@@ -79,12 +96,12 @@ const snapshot = {
           title: "feat: add opt-in bounded Claim Reference Graph v1 verification",
           state: "Open · Draft",
           url: "https://github.com/gd2bk1ng/syntra_lang/pull/60",
-          headSha: "3ef153cc396d4e8c70330133e9def0f87a78b2e1",
+          headSha: "147f98d70dcc0bd6371c15dece63515aca7643ce",
           baseSha: "02ea258dd48e787eba5215ce9f35cd0040887c1b",
-          note: "Implementation draft. Current remains the default profile; ClaimReferenceGraphV1 is explicit opt-in. Both latest exact-head Rust toolchain checks passed at capture time. Semantic review and broader compatibility/workload gates remain open.",
+          note: "Implementation draft. Current remains the default profile; ClaimReferenceGraphV1 is explicit opt-in. Fourteen targeted graph tests pass locally, including metadata/provenance parity, unchanged epistemic diagnostics, and a maximum 1,024-claim / 4,096-edge DAG. Exact-head hosted Rust 1.95 and stable checks pass; CodeQL, supply-chain review, profile ratification, downstream workload inventory, and independent review remain open.",
           checks: [
-            ["SyntraLang CI / Format, check, test, clippy (1.95.0) · 159255637241", "success"],
-            ["SyntraLang CI / Format, check, test, clippy (stable) · 159255636950", "success"]
+            ["SyntraLang CI / Format, check, test, clippy (1.95.0) · 159386181245", "success"],
+            ["SyntraLang CI / Format, check, test, clippy (stable) · 159386180903", "success"]
           ]
         }
       ]
@@ -94,9 +111,9 @@ const snapshot = {
     {
       title: "B8 · Trusted approval presentation",
       state: "PARTIAL / OPEN",
-      detail: "PR #115 adds an isolated ASCII text preview. It is not an integrated approval UI. The actual target surface still needs complete-scope, visual-order and directionality adversarial tests plus independent review.",
-      linkLabel: "Open Guardian #115",
-      url: "https://github.com/gd2bk1ng/syntra_guardian/pull/115"
+      detail: "PR #114 adds an isolated Unicode-safe renderer; PR #115 adds an isolated ASCII preview. Neither is integrated with approval, credential, grant, or side-effect paths. Supported Debian 13 browser validation, complete-scope/visual-order acceptance, and independent review remain open.",
+      linkLabel: "Open Guardian #114",
+      url: "https://github.com/gd2bk1ng/syntra_guardian/pull/114"
     },
     {
       title: "B0 · Physical authenticator evidence",
@@ -108,7 +125,7 @@ const snapshot = {
     {
       title: "Claim Reference Graph v1",
       state: "IN PROGRESS",
-      detail: "The opt-in implementation is under CI in PR #60. Semantic-profile ratification, full supported/downstream workload inventory, measured resource evidence, and independent review remain merge gates.",
+      detail: "PR #60's current head passes exact-head Rust 1.95 and stable CI; fourteen targeted graph tests pass locally. Semantic-profile ratification, CodeQL/supply-chain coverage for this head, full supported/downstream workload inventory, measured resource evidence, and independent review remain merge gates.",
       linkLabel: "Open SyntraLang #60",
       url: "https://github.com/gd2bk1ng/syntra_lang/pull/60"
     }
