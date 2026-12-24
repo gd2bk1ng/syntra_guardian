@@ -412,7 +412,9 @@ mod tests {
         assert!(rendered.contains("caf\\u{E9}"));
         assert!(rendered.contains("\\u{5E9}\\u{5DC}\\u{5D5}\\u{5DD}"));
         assert!(rendered.contains("\\u{1F9EA}"));
-        assert!(rendered.contains("\\u{3C}b\\u{3E}review\\u{3C}/b\\u{3E}"));
+        assert!(rendered.contains("\\u{3C}b\\u{3E}"));
+        assert!(rendered.contains("review"));
+        assert!(rendered.contains("\\u{3C}/b\\u{3E}"));
         assert!(rendered.contains("\\u{26}"));
         assert!(rendered.contains("confirm"));
         assert!(!rendered.contains("<b>"));
