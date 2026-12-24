@@ -17,6 +17,18 @@ References:
 
 ## 2. Common high-level API surface
 
+A dependency-free shared interface crate now lives at
+`syntrakey/backend-api`. It defines the backend trait, opaque ceremony IDs,
+the exact 32-byte challenge returned with browser options, and normalized
+registration/authentication results. Both isolated backend packages depend on
+and re-export this contract. The interface crate is compiled and tested under
+the stable and Rust 1.88 CI jobs.
+
+This is an interface foundation only: the two adapter crates still contain
+compatibility probes and do not yet implement the trait or verify browser
+responses. Do not treat the new API crate as a completed verifier.
+
+
 The two isolated packages must expose one backend-neutral contract while keeping the concrete dependency types private to each package.
 
 The reviewed high-level flow is:
