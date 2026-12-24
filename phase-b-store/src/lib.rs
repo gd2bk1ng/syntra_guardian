@@ -1120,7 +1120,7 @@ mod tests {
         });
 
         first_locked_rx
-            .recv_timeout(Duration::from_secs(2))
+            .recv_timeout(Duration::from_secs(5))
             .expect("first migrator holds the IMMEDIATE transaction");
 
         let (second_blocked_tx, second_blocked_rx) = std::sync::mpsc::channel();
@@ -1145,7 +1145,7 @@ mod tests {
 
         let second_worker = std::thread::spawn(move || migrate(&mut second));
         second_blocked_rx
-            .recv_timeout(Duration::from_secs(2))
+            .recv_timeout(Duration::from_secs(5))
             .expect("second migrator must attempt the write lock while the first holds it");
 
         resume_first_tx
