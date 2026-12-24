@@ -1,8 +1,7 @@
 "use strict";
 
 /*
- * Static, reviewed snapshot. This file intentionally contains no fetch,
- * XMLHttpRequest, WebSocket, browser storage, credential handling, or write
+ * Static, reviewed snapshot. This file has no integration layer or write
  * actions. Update this object only after checking exact GitHub commit SHAs.
  */
 const snapshot = {
@@ -22,12 +21,12 @@ const snapshot = {
           baseSha: "e48154407e5ad8321ae326c197203714f3a5ad6c",
           note: "Private ASCII-only preview renderer. Not connected to approval, credential, grant, or operation paths. B8 remains partial; target approval-surface testing and independent review remain open.",
           checks: [
-            ["CodeQL", "success"],
-            ["CodeQL (actions)", "success"],
-            ["CodeQL (rust)", "running"],
-            ["Format, check, test, clippy", "success"],
-            ["Rust 1.88 MSRV", "success"],
-            ["Deny unapproved licenses and preserve attributions", "success"]
+            ["CodeQL · 159249959301", "success"],
+            ["CodeQL (actions) · 159249688310", "success"],
+            ["CodeQL (rust) · 159249687855", "success"],
+            ["Format, check, test, clippy · 159249586931", "success"],
+            ["Rust 1.88 MSRV · 159249586462", "success"],
+            ["License policy · 159249585291", "success"]
           ]
         },
         {
@@ -80,12 +79,12 @@ const snapshot = {
           title: "feat: add opt-in bounded Claim Reference Graph v1 verification",
           state: "Open · Draft",
           url: "https://github.com/gd2bk1ng/syntra_lang/pull/60",
-          headSha: "c1c23266622c93b3ef87011b7b5b049633b61ed2",
+          headSha: "3ef153cc396d4e8c70330133e9def0f87a78b2e1",
           baseSha: "02ea258dd48e787eba5215ce9f35cd0040887c1b",
           note: "Implementation draft. Current remains the default profile; ClaimReferenceGraphV1 is explicit opt-in. Latest exact-head toolchain workflows were running at capture time. Semantic review and broader compatibility/workload gates remain open.",
           checks: [
-            ["SyntraLang CI (stable)", "running"],
-            ["SyntraLang CI (Rust 1.95)", "running"]
+            ["SyntraLang CI / Format, check, test, clippy (1.95.0) · 159255637241", "success"],
+            ["SyntraLang CI / Format, check, test, clippy (stable) · 159255636950", "success"]
           ]
         }
       ]
