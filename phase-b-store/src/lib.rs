@@ -469,9 +469,19 @@ fn validate_state_directory(path: &Path) -> Result<PathBuf, StoreError> {
 }
 
 fn prepare_database_file(path: &Path) -> Result<(), StoreError> {
+    prepare_database_file_with_hook(path, || {})
+}
+
+fn prepare_database_file_with_hook<F>(path: &Path, after_not_found: F) -> Result<(), StoreError>
+where
+    F: FnOnce(),
+{
     match fs::symlink_metadata(path) {
         Ok(_) => verify_private_regular_file(path),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // The private hook makes the NotFound/create_new race deterministic
+            // in tests; production always supplies an empty closure.
+            after_not_found();
             let mut options = OpenOptions::new();
             options.write(true).create_new(true).mode(0o600);
             match options.open(path) {
@@ -483,9 +493,6 @@ fn prepare_database_file(path: &Path) -> Result<(), StoreError> {
                     verify_private_regular_file(path)
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                    // Another trusted opener won the create_new race. Revalidate
-                    // its file rather than treating the successful creation as
-                    // a failed Store::open.
                     verify_private_regular_file(path)?;
                     OpenOptions::new()
                         .read(true)
@@ -568,10 +575,21 @@ fn enforce_private_sidecar(path: &Path) -> Result<(), StoreError> {
 }
 
 fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
+    migrate_with_lock_hook(connection, || {})
+}
+
+fn migrate_with_lock_hook<F>(
+    connection: &mut Connection,
+    after_lock: F,
+) -> Result<(), StoreError>
+where
+    F: FnOnce(),
+{
     // Serialize first-open migrations. The version and application ID must be
     // re-read after this IMMEDIATE lock is acquired because another opener may
     // have completed schema creation while this connection was waiting.
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    after_lock();
     let application_id: i64 =
         transaction.query_row("PRAGMA application_id", [], |row| row.get(0))?;
     if application_id != 0 && application_id != APPLICATION_ID {
@@ -1040,33 +1058,32 @@ mod tests {
     #[test]
     fn concurrent_first_openers_share_one_database_creation() {
         let directory = TestDir::new();
-        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let database = directory.0.join(DATABASE_FILE);
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
         let mut workers = Vec::new();
 
         for _ in 0..2 {
-            let path = directory.0.clone();
+            let path = database.clone();
             let worker_barrier = std::sync::Arc::clone(&barrier);
             workers.push(std::thread::spawn(move || {
-                worker_barrier.wait();
-                Store::open(&path).expect("both first openers share the created database")
+                prepare_database_file_with_hook(&path, || {
+                    // Both callers must observe NotFound before either attempts
+                    // create_new, deterministically exercising AlreadyExists.
+                    worker_barrier.wait();
+                })
             }));
         }
 
-        barrier.wait();
-        let stores = workers
-            .into_iter()
-            .map(|worker| worker.join().expect("first opener thread completes"))
-            .collect::<Vec<_>>();
-        for store in &stores {
-            assert_eq!(
-                store.metadata().unwrap().schema_version,
-                SCHEMA_VERSION as u32
-            );
-            store.verify_integrity().unwrap();
+        for worker in workers {
+            worker
+                .join()
+                .expect("first opener thread completes")
+                .expect("both competing database creators succeed");
         }
-        drop(stores);
+        verify_private_regular_file(&database)
+            .expect("winning database file remains private and regular");
 
-        let reopened = Store::open(&directory.0).expect("concurrently initialized store reopens");
+        let reopened = Store::open(&directory.0).expect("concurrently initialized store opens");
         assert_eq!(
             reopened.metadata().unwrap().schema_version,
             SCHEMA_VERSION as u32
@@ -1087,30 +1104,67 @@ mod tests {
             .unwrap();
         File::open(&directory.0).unwrap().sync_all().unwrap();
 
-        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
-        let mut workers = Vec::new();
-        for _ in 0..2 {
-            let path = directory.0.clone();
-            let worker_barrier = std::sync::Arc::clone(&barrier);
-            workers.push(std::thread::spawn(move || {
-                worker_barrier.wait();
-                Store::open(&path).expect("second migrator observes the first committed schema")
-            }));
-        }
+        let mut first = Connection::open(&database).expect("first migration connection opens");
+        let mut second = Connection::open(&database).expect("second migration connection opens");
+        let (first_locked_tx, first_locked_rx) = std::sync::mpsc::channel();
+        let (resume_first_tx, resume_first_rx) = std::sync::mpsc::channel();
+        let first_worker = std::thread::spawn(move || {
+            migrate_with_lock_hook(&mut first, || {
+                first_locked_tx
+                    .send(())
+                    .expect("test observes the first migration lock");
+                resume_first_rx
+                    .recv()
+                    .expect("test releases the first migration lock");
+            })
+        });
 
-        barrier.wait();
-        let stores = workers
-            .into_iter()
-            .map(|worker| worker.join().expect("migration thread completes"))
-            .collect::<Vec<_>>();
-        for store in &stores {
-            assert_eq!(
-                store.metadata().unwrap().schema_version,
-                SCHEMA_VERSION as u32
-            );
-            store.verify_integrity().unwrap();
+        first_locked_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("first migrator holds the IMMEDIATE transaction");
+
+        let (second_blocked_tx, second_blocked_rx) = std::sync::mpsc::channel();
+        let release_second = std::sync::Arc::new((
+            std::sync::Mutex::new(false),
+            std::sync::Condvar::new(),
+        ));
+        let callback_release = std::sync::Arc::clone(&release_second);
+        second
+            .busy_handler(Some(move |_| {
+                let _ = second_blocked_tx.send(());
+                let (ready, wake) = &*callback_release;
+                let mut released = ready.lock().expect("busy-handler gate mutex remains valid");
+                while !*released {
+                    released = wake
+                        .wait(released)
+                        .expect("busy-handler gate mutex remains valid");
+                }
+                true
+            }))
+            .expect("second migrator installs a deterministic busy handler");
+
+        let second_worker = std::thread::spawn(move || migrate(&mut second));
+        second_blocked_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("second migrator must attempt the write lock while the first holds it");
+
+        resume_first_tx
+            .send(())
+            .expect("release first migration after second is blocked");
+        first_worker
+            .join()
+            .expect("first migration thread completes")
+            .expect("first migration commits schema v1");
+
+        {
+            let (ready, wake) = &*release_second;
+            *ready.lock().expect("busy-handler gate mutex remains valid") = true;
+            wake.notify_all();
         }
-        drop(stores);
+        second_worker
+            .join()
+            .expect("second migration thread completes")
+            .expect("second migration re-reads and accepts committed schema v1");
 
         let reopened = Store::open(&directory.0).expect("concurrently migrated store reopens");
         assert_eq!(
