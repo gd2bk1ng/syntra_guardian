@@ -34,6 +34,15 @@ jobs:
       - name: Test SyntraKey backend selector
         run: sh tests/syntrakey-backend-selector.sh
 
+      - name: Format shared SyntraKey backend API
+        run: cargo fmt --manifest-path syntrakey/backend-api/Cargo.toml -- --check
+
+      - name: Test shared SyntraKey backend API
+        run: cargo test --manifest-path syntrakey/backend-api/Cargo.toml
+
+      - name: Clippy shared SyntraKey backend API
+        run: cargo clippy --manifest-path syntrakey/backend-api/Cargo.toml -- -D warnings
+
       - name: Format
         run: cargo fmt --all -- --check
 
@@ -66,6 +75,15 @@ jobs:
 
       - name: Test with Rust 1.88.0
         run: cargo +1.88.0 test --all-targets --locked
+
+      - name: Format shared SyntraKey backend API with Rust 1.88.0
+        run: cargo +1.88.0 fmt --manifest-path syntrakey/backend-api/Cargo.toml -- --check
+
+      - name: Test shared SyntraKey backend API with Rust 1.88.0
+        run: cargo +1.88.0 test --manifest-path syntrakey/backend-api/Cargo.toml
+
+      - name: Clippy shared SyntraKey backend API with Rust 1.88.0
+        run: cargo +1.88.0 clippy --manifest-path syntrakey/backend-api/Cargo.toml -- -D warnings
 
   syntrakey-openssl3:
     name: SyntraKey WebAuthn (Rust 1.88 / OpenSSL 3)
