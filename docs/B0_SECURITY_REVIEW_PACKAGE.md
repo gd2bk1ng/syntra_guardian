@@ -2,7 +2,7 @@
 
 **As of:** 2026-12-22
 **Status:** Evidence package preparation; independent review NOT YET PERFORMED.
-**Rebased parent:** PR #44 exact head `fcf54f3e9622137e280e4777635f00d183482ab0` (2026-12-22).
+**Rebased parent:** PR #44 exact head `896bc160a05c8135a4de9b4a7d69bf8196c9f027` (2026-12-22).
 **Evidence snapshot date:** cumulative evidence through 2026-12-16 plus read-only host/tooling refresh on 2026-12-22; this update does not represent an independent security review or a completed authenticator ceremony.
 **Decision boundary:** Read-only research and isolated evaluation only. The physical control-key model is selected for planned compatibility testing, but no authenticator implementation/library, dependency, parser integration, credential enrollment, or production integration is selected or approved.
 
