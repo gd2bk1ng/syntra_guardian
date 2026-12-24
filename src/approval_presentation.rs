@@ -33,10 +33,22 @@ pub(crate) fn render_ascii_preview(
     output.push_str("FORMAT: ASCII ONLY; NON-ASCII VALUES USE VISIBLE CODE-POINT ESCAPES\n");
     output.push_str("SCOPE: THIS DOES NOT APPROVE A MERGE, RELEASE, OR DEPLOYMENT\n\n");
 
-    append_text_field(&mut output, "REQUEST ID [HOST-GENERATED]", &document.request_id);
-    append_text_field(&mut output, "PRINCIPAL ID [HOST-CONFIGURED]", &document.principal_id);
+    append_text_field(
+        &mut output,
+        "REQUEST ID [HOST-GENERATED]",
+        &document.request_id,
+    );
+    append_text_field(
+        &mut output,
+        "PRINCIPAL ID [HOST-CONFIGURED]",
+        &document.principal_id,
+    );
     append_text_field(&mut output, "HOST ID [HOST-SCOPED]", &document.host_id);
-    append_text_field(&mut output, "COORDINATOR AUDIENCE [HOST-SCOPED]", &document.coordinator_audience);
+    append_text_field(
+        &mut output,
+        "COORDINATOR AUDIENCE [HOST-SCOPED]",
+        &document.coordinator_audience,
+    );
     append_scalar_field(
         &mut output,
         "PURPOSE",
@@ -46,15 +58,27 @@ pub(crate) fn render_ascii_preview(
         },
     );
     append_text_field(&mut output, "TASK ID [HOST-GENERATED]", &document.task_id);
-    append_text_field(&mut output, "TASK SUMMARY [UNTRUSTED; ASCII-ESCAPED]", &document.task_summary);
-    append_text_field(&mut output, "SUBJECT ID [HOST-SCOPED]", &document.subject_id);
+    append_text_field(
+        &mut output,
+        "TASK SUMMARY [UNTRUSTED; ASCII-ESCAPED]",
+        &document.task_summary,
+    );
+    append_text_field(
+        &mut output,
+        "SUBJECT ID [HOST-SCOPED]",
+        &document.subject_id,
+    );
 
     append_scalar_field(
         &mut output,
         "BASE REPOSITORY ID [TRUSTED BASE]",
         &document.base_repository.repository_id.to_string(),
     );
-    append_text_field(&mut output, "BASE REPOSITORY NAME [TRUSTED BASE]", &document.base_repository.repository_name);
+    append_text_field(
+        &mut output,
+        "BASE REPOSITORY NAME [TRUSTED BASE]",
+        &document.base_repository.repository_name,
+    );
     append_scalar_field(
         &mut output,
         "CANDIDATE REPOSITORY ID [REVIEW SUBJECT]",
@@ -66,9 +90,17 @@ pub(crate) fn render_ascii_preview(
         &document.candidate_repository.repository_name,
     );
     append_text_field(&mut output, "BASE COMMIT [EXACT]", &document.base_commit);
-    append_text_field(&mut output, "CANDIDATE COMMIT [EXACT]", &document.candidate_commit);
+    append_text_field(
+        &mut output,
+        "CANDIDATE COMMIT [EXACT]",
+        &document.candidate_commit,
+    );
     append_text_field(&mut output, "BASE REF [EXACT]", &document.base_ref);
-    append_text_field(&mut output, "CANDIDATE REF [EXACT]", &document.candidate_ref);
+    append_text_field(
+        &mut output,
+        "CANDIDATE REF [EXACT]",
+        &document.candidate_ref,
+    );
 
     append_scalar_field(
         &mut output,
@@ -76,7 +108,11 @@ pub(crate) fn render_ascii_preview(
         &document.operations.len().to_string(),
     );
     for operation in &document.operations {
-        append_scalar_field(&mut output, "AUTHORIZED OPERATION", operation_name(*operation));
+        append_scalar_field(
+            &mut output,
+            "AUTHORIZED OPERATION",
+            operation_name(*operation),
+        );
     }
 
     append_scalar_field(
@@ -369,7 +405,7 @@ mod tests {
     #[test]
     fn multilingual_and_markup_like_summary_is_rendered_as_ascii_escapes() {
         let mut document = fixture();
-        document.task_summary = "café שלום 🧪 <b>review</b> & confirm".into();
+        document.task_summary = "café & confirm שלום 🧪 <b>review</b>".into();
 
         let rendered = render_ascii_preview(&document).expect("valid Unicode text");
         assert!(rendered.is_ascii());
