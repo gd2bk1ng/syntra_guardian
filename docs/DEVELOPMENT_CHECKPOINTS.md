@@ -2073,3 +2073,12 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Confirmed from the pinned `rusqlite 0.41.0` package metadata/source that its online backup module is feature-gated by `backup`; the current isolated store enables `bundled` only. The optional feature has not been enabled and no dependency/lockfile change was made.
 - Crucial unresolved design issue is cross-store atomicity: SQLite and an independent anchor cannot be assumed to commit atomically. The protocol explicitly blocks ambiguous pending transitions and requires an authenticated monotonic anchor/reconciliation design; no automatic abort/rollback is permitted based only on a database snapshot.
 - Design only: no backup, restore, encryption, signature, anchor service, key, service identity, permission, database, or runtime path implemented. Stale snapshot detection and rollback-resistant recovery remain **NOT IMPLEMENTED / UNVERIFIED**; no production readiness or compliance claim.
+
+
+## Incremental checkpoint — 2026-12-23: staged SQLite snapshots independently reopened read-only before publication
+
+- PR #113 now inherits the latest PR #112 parent `a115c704bb039cd95e04b2863b8f4a6b1fd0c64d`, including the terminal pre-dispatch cancellation design, the 100,000-event evidence cap, the bounded two-second SQLite writer timeout, and deterministic storage-fault tests.
+- The online-backup writer connection is closed before verification. The staging path is then reopened with `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NOFOLLOW`; the verifier checks SQLite `application_id`, `user_version`, decoded store metadata/schema version, database integrity, foreign-key integrity, and the evidence chain before publication.
+- A regression test rejects both a wrong application ID and an unsupported user version; the existing successful snapshot path now exercises the independent read-only verifier.
+- Local Rust 1.89.0 verification on this merged worktree: 34/34 tests PASS; formatting check PASS; strict all-target Clippy with `-D warnings` PASS; `git diff --check` PASS. Generated Cargo target artifacts will be removed after publication.
+- The three earlier snapshot review findings remain covered: 256 MiB page-budget coverage, directory sync on NotFound rollback, and explicit cleanup with an observable uncertainty error. Snapshot scope remains a verified copy only; restore/anti-rollback and production integration are not implemented or authorized.

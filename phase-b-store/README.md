@@ -22,3 +22,12 @@ cargo +1.89.0 fmt --manifest-path phase-b-store/Cargo.toml -- --check
 cargo +1.89.0 test --manifest-path phase-b-store/Cargo.toml --locked
 cargo +1.89.0 clippy --manifest-path phase-b-store/Cargo.toml --all-targets --locked -- -D warnings
 ```
+
+
+## Verified SQLite snapshot experiment
+
+The store exposes an isolated create_verified_snapshot capability using SQLite's Online Backup API. It stages a new mode-0600 database file in a canonical service-owned mode-0700 directory, bounds source size and backup progress, normalizes the copy to a standalone DELETE-journal database, and checks quick_check, foreign keys, schema metadata, and the evidence chain. After fsync and digest calculation, it creates the requested destination name with a same-directory hard link that does not replace an existing path. Tests exercise evidence already committed through WAL and prove an existing destination is not overwritten.
+
+The first implementation holds the current Store connection mutex throughout backup, verification, hashing, and publication; operations through that Store instance are serialized while it runs. A production service needs a separate hardened source connection and explicit backup coordination.
+
+This is a snapshot-copy primitive only. It does not publish a backup manifest, encrypt the snapshot, authenticate its origin, sign or anchor its freshness, atomically replace a published backup, or provide restore/anti-rollback protection. It must not be used to resume credentials, grants, challenges, reservations, replay state, or dispatch authority. Those controls remain blocked on a separate recovery design and independently authenticated anchor.

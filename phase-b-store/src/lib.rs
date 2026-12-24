@@ -6,16 +6,19 @@
 
 #![forbid(unsafe_code)]
 
+use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use nix::unistd::Uid;
-use ring::digest::{SHA256, digest};
+use ring::digest::{Context, SHA256, digest};
+use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params};
 
 const APPLICATION_ID: i64 = 0x5347_4153; // "SGAS"
@@ -25,7 +28,17 @@ const MAX_IDENTIFIER_BYTES: usize = 256;
 const MAX_EVIDENCE_EVENTS: u64 = 100_000;
 const MAX_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 const DEFAULT_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
+const BACKUP_PAGES_PER_STEP: i32 = 64;
+const MIN_SQLITE_PAGE_SIZE_BYTES: u64 = 512;
+// 64 pages per step at SQLite's 512-byte minimum page size. This is the
+// maximum number of steps needed to cover the full advertised byte ceiling.
+const MAX_BACKUP_STEPS: usize =
+    MAX_SNAPSHOT_BYTES.div_ceil(MIN_SQLITE_PAGE_SIZE_BYTES * BACKUP_PAGES_PER_STEP as u64) as usize;
+const BACKUP_BUSY_PAUSE: Duration = Duration::from_millis(5);
+const MAX_BACKUP_DURATION: Duration = Duration::from_secs(30);
 const EVIDENCE_DOMAIN: &[u8] = b"syntra-guardian/phase-b/evidence/v1\0";
+static NEXT_SNAPSHOT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -45,6 +58,11 @@ pub enum StoreError {
     InvalidStoreConfig,
     ClockOutOfRange,
     LockPoisoned,
+    SnapshotDestinationInvalid,
+    SnapshotTooLarge,
+    SnapshotProgressLimitExceeded,
+    SnapshotPublicationUncertain,
+    SnapshotCleanupUncertain,
 }
 
 impl fmt::Display for StoreError {
@@ -99,6 +117,26 @@ impl fmt::Display for StoreError {
                 write!(formatter, "system time is outside the supported range")
             }
             Self::LockPoisoned => write!(formatter, "store connection lock was poisoned"),
+            Self::SnapshotDestinationInvalid => write!(
+                formatter,
+                "snapshot destination must be a new file in a canonical service-owned private directory"
+            ),
+            Self::SnapshotTooLarge => write!(
+                formatter,
+                "database exceeds the configured SQLite snapshot size bound"
+            ),
+            Self::SnapshotProgressLimitExceeded => write!(
+                formatter,
+                "SQLite online backup did not complete within its bounded progress budget"
+            ),
+            Self::SnapshotPublicationUncertain => write!(
+                formatter,
+                "snapshot publication state is uncertain; inspect the destination before retrying"
+            ),
+            Self::SnapshotCleanupUncertain => write!(
+                formatter,
+                "snapshot cleanup state is uncertain; inspect the destination and staging files before retrying"
+            ),
         }
     }
 }
@@ -229,6 +267,31 @@ pub struct StoreMetadata {
     pub evidence_head_digest: Option<[u8; 32]>,
 }
 
+/// Integrity metadata for one standalone SQLite Online Backup API snapshot.
+///
+/// This is not a signed manifest or an external rollback anchor. The file
+/// digest and copied store metadata establish only the identity and internal
+/// consistency of this snapshot; they do not authenticate freshness or origin.
+/// Whether the staging entry removal was confirmed after publication.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotCleanupStatus {
+    /// The staging file/sidecars were removed and the parent directory synced.
+    Confirmed,
+    /// The snapshot is published and verified, but staging cleanup was not confirmed.
+    ///
+    /// Callers must treat the destination as successfully published and must not
+    /// retry the backup solely because cleanup is unconfirmed.
+    Unconfirmed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotInfo {
+    pub store: StoreMetadata,
+    pub file_size_bytes: u64,
+    pub file_digest: [u8; 32],
+    pub staging_cleanup: SnapshotCleanupStatus,
+}
+
 pub struct Store {
     state_dir: PathBuf,
     database_path: PathBuf,
@@ -293,25 +356,128 @@ impl Store {
 
     pub fn metadata(&self) -> Result<StoreMetadata, StoreError> {
         let connection = self.connection.lock()?;
-        let (schema_version, trust_epoch, trusted_time, sequence, head):
-            (i64, i64, Option<i64>, i64, Option<Vec<u8>>) = connection.query_row(
-                "SELECT schema_version, trust_epoch, last_trusted_time_ms, last_evidence_sequence, evidence_head_digest FROM store_metadata WHERE singleton = 1",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        read_store_metadata(&connection)
+    }
+
+    /// Create a consistent, integrity-checked snapshot through SQLite's
+    /// Online Backup API. The destination must be a new file in a canonical
+    /// service-owned private directory. The operation is deliberately limited
+    /// to a standalone SQLite copy: no manifest, encryption, signature,
+    /// external anchor, publication protocol, or anti-rollback guarantee is
+    /// provided by this API.
+    pub fn create_verified_snapshot(
+        &self,
+        destination_path: &Path,
+    ) -> Result<SnapshotInfo, StoreError> {
+        let (destination, parent_dir) =
+            validate_snapshot_destination(destination_path, &self.database_path)?;
+        ensure_snapshot_path_absent(&destination)?;
+        ensure_snapshot_sidecars_absent(&destination)?;
+        let snapshot_path = snapshot_staging_path(&destination)?;
+        ensure_snapshot_sidecars_absent(&snapshot_path)?;
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true).mode(0o600);
+        let placeholder = options.open(&snapshot_path)?;
+        let mut cleanup = SnapshotCleanup {
+            path: snapshot_path.clone(),
+            parent_dir: parent_dir.clone(),
+            armed: true,
+        };
+
+        let result = (|| {
+            placeholder.sync_all()?;
+            drop(placeholder);
+            let source = self.connection.lock()?;
+            let source_bytes = sqlite_database_size(&source)?;
+            if source_bytes > MAX_SNAPSHOT_BYTES {
+                return Err(StoreError::SnapshotTooLarge);
+            }
+
+            let mut target = Connection::open_with_flags(
+                &snapshot_path,
+                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
             )?;
-        Ok(StoreMetadata {
-            schema_version: u32::try_from(schema_version)
-                .map_err(|_| StoreError::IntegrityCheckFailed)?,
-            trust_epoch: u64::try_from(trust_epoch)
-                .map_err(|_| StoreError::IntegrityCheckFailed)?,
-            last_trusted_time_ms: trusted_time
-                .map(u64::try_from)
-                .transpose()
-                .map_err(|_| StoreError::IntegrityCheckFailed)?,
-            last_evidence_sequence: u64::try_from(sequence)
-                .map_err(|_| StoreError::IntegrityCheckFailed)?,
-            evidence_head_digest: decode_digest(head)?,
-        })
+            {
+                let backup = Backup::new(&source, &mut target)?;
+                let started = Instant::now();
+                let mut completed = false;
+                let mut progress_steps = 0_usize;
+                loop {
+                    match backup.step(BACKUP_PAGES_PER_STEP)? {
+                        StepResult::Done => {
+                            completed = true;
+                            break;
+                        }
+                        StepResult::More => {
+                            progress_steps = progress_steps.saturating_add(1);
+                            if progress_steps >= MAX_BACKUP_STEPS {
+                                break;
+                            }
+                        }
+                        // Busy retries consume the independent wall-clock budget,
+                        // not the page-copy budget derived from the byte ceiling.
+                        StepResult::Busy => std::thread::sleep(BACKUP_BUSY_PAUSE),
+                        // rusqlite deliberately marks StepResult non-exhaustive.
+                        // Unknown future states must never be treated as success.
+                        _ => return Err(StoreError::SnapshotProgressLimitExceeded),
+                    }
+                    if started.elapsed() > MAX_BACKUP_DURATION {
+                        break;
+                    }
+                }
+                if !completed {
+                    return Err(StoreError::SnapshotProgressLimitExceeded);
+                }
+            }
+
+            let journal_mode: String =
+                target.query_row("PRAGMA journal_mode = DELETE", [], |row| row.get(0))?;
+            if !journal_mode.eq_ignore_ascii_case("delete") {
+                return Err(StoreError::IntegrityCheckFailed);
+            }
+            // Close the writable copy before reopening it through a separate
+            // read-only connection. Header/schema/integrity checks must reflect
+            // the staged bytes that will actually be published.
+            drop(target);
+            verify_private_regular_file(&snapshot_path)?;
+            ensure_snapshot_sidecars_absent(&snapshot_path)?;
+            let snapshot_store = verify_snapshot_read_only(&snapshot_path)?;
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&snapshot_path)?;
+            file.sync_all()?;
+            let file_size_bytes = file.metadata()?.len();
+            if file_size_bytes == 0 || file_size_bytes > MAX_SNAPSHOT_BYTES {
+                return Err(StoreError::SnapshotTooLarge);
+            }
+            let file_digest = sha256_file(file)?;
+            // A same-directory hard link makes the verified snapshot visible
+            // at its requested name atomically and without replacing anything.
+            // Sync the directory before reporting success. If that durability
+            // step fails, attempt to roll back the published name; report an
+            // explicit uncertain state if rollback cannot itself be confirmed.
+            fs::hard_link(&snapshot_path, &destination)?;
+            if let Err(publication_error) =
+                File::open(&parent_dir).and_then(|directory| directory.sync_all())
+            {
+                let rollback = remove_destination_and_sync(&destination, &parent_dir);
+                return if rollback.is_ok() {
+                    Err(StoreError::Io(publication_error))
+                } else {
+                    Err(StoreError::SnapshotPublicationUncertain)
+                };
+            }
+            Ok(SnapshotInfo {
+                store: snapshot_store,
+                file_size_bytes,
+                file_digest,
+                // Finalized below after the staging entry and directory are checked.
+                staging_cleanup: SnapshotCleanupStatus::Unconfirmed,
+            })
+        })();
+
+        finalize_snapshot_cleanup(result, cleanup.cleanup())
     }
 
     /// Append one bounded, digest-linked metadata event. The event and head
@@ -391,23 +557,7 @@ impl Store {
     /// Run SQLite page/foreign-key checks and validate the append-only chain.
     pub fn verify_integrity(&self) -> Result<(), StoreError> {
         let mut connection = self.connection.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
-        let quick_check: String =
-            transaction.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
-        if quick_check != "ok" {
-            return Err(StoreError::IntegrityCheckFailed);
-        }
-        let foreign_key_violation: bool = transaction.query_row(
-            "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
-            [],
-            |row| row.get(0),
-        )?;
-        if foreign_key_violation {
-            return Err(StoreError::IntegrityCheckFailed);
-        }
-        verify_evidence_chain(&transaction)?;
-        transaction.commit()?;
-        Ok(())
+        verify_connection_integrity(&mut connection)
     }
 
     pub fn database_path(&self) -> &Path {
@@ -447,6 +597,228 @@ impl Store {
         }
         Ok(())
     }
+}
+
+struct SnapshotCleanup {
+    path: PathBuf,
+    parent_dir: PathBuf,
+    armed: bool,
+}
+
+impl SnapshotCleanup {
+    fn cleanup(&mut self) -> Result<(), StoreError> {
+        let mut removal_failed = false;
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut path = self.path.as_os_str().to_owned();
+            path.push(suffix);
+            match fs::remove_file(PathBuf::from(path)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => removal_failed = true,
+            }
+        }
+
+        let directory_sync = sync_snapshot_directory(&self.parent_dir);
+        if removal_failed || directory_sync.is_err() {
+            return Err(StoreError::SnapshotCleanupUncertain);
+        }
+
+        self.armed = false;
+        Ok(())
+    }
+}
+
+impl Drop for SnapshotCleanup {
+    fn drop(&mut self) {
+        // Explicit cleanup is required on every normal return so failures can
+        // be surfaced. Drop is a last-resort retry for unwinding/panic paths.
+        if self.armed {
+            let _ = self.cleanup();
+        }
+    }
+}
+
+fn sync_snapshot_directory(parent_dir: &Path) -> io::Result<()> {
+    File::open(parent_dir)?.sync_all()
+}
+
+fn remove_destination_and_sync(destination: &Path, parent_dir: &Path) -> io::Result<()> {
+    match fs::remove_file(destination) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    // Also sync when the destination was already removed by another process:
+    // NotFound alone does not prove that unlink is durable across a crash.
+    sync_snapshot_directory(parent_dir)
+}
+
+fn validate_snapshot_destination(
+    path: &Path,
+    database_path: &Path,
+) -> Result<(PathBuf, PathBuf), StoreError> {
+    if !path.is_absolute() {
+        return Err(StoreError::SnapshotDestinationInvalid);
+    }
+    let file_name = path
+        .file_name()
+        .filter(|name| !name.is_empty())
+        .ok_or(StoreError::SnapshotDestinationInvalid)?;
+    let parent = path
+        .parent()
+        .ok_or(StoreError::SnapshotDestinationInvalid)?;
+    let canonical_parent = validate_state_directory(parent)?;
+    let snapshot_path = canonical_parent.join(file_name);
+    if snapshot_path == database_path {
+        return Err(StoreError::SnapshotDestinationInvalid);
+    }
+    Ok((snapshot_path, canonical_parent))
+}
+
+fn ensure_snapshot_path_absent(path: &Path) -> Result<(), StoreError> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Err(StoreError::Io(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "snapshot destination already exists",
+        ))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(StoreError::Io(error)),
+    }
+}
+
+fn snapshot_staging_path(destination: &Path) -> Result<PathBuf, StoreError> {
+    let file_name = destination
+        .file_name()
+        .ok_or(StoreError::SnapshotDestinationInvalid)?;
+    let parent = destination
+        .parent()
+        .ok_or(StoreError::SnapshotDestinationInvalid)?;
+    let mut staging_name = OsString::from(".");
+    staging_name.push(file_name);
+    staging_name.push(format!(
+        ".{}.{}.partial",
+        std::process::id(),
+        NEXT_SNAPSHOT_ID.fetch_add(1, Ordering::Relaxed)
+    ));
+    Ok(parent.join(staging_name))
+}
+
+fn ensure_snapshot_sidecars_absent(path: &Path) -> Result<(), StoreError> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        match fs::symlink_metadata(PathBuf::from(name)) {
+            Ok(_) => return Err(StoreError::SnapshotDestinationInvalid),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(StoreError::Io(error)),
+        }
+    }
+    Ok(())
+}
+
+fn sqlite_database_size(connection: &Connection) -> Result<u64, StoreError> {
+    let page_count: i64 = connection.query_row("PRAGMA page_count", [], |row| row.get(0))?;
+    let page_size: i64 = connection.query_row("PRAGMA page_size", [], |row| row.get(0))?;
+    let pages = u64::try_from(page_count).map_err(|_| StoreError::IntegrityCheckFailed)?;
+    let bytes = u64::try_from(page_size).map_err(|_| StoreError::IntegrityCheckFailed)?;
+    pages.checked_mul(bytes).ok_or(StoreError::SnapshotTooLarge)
+}
+
+fn sha256_file(mut file: File) -> Result<[u8; 32], StoreError> {
+    let mut context = Context::new(&SHA256);
+    let mut buffer = [0_u8; 16 * 1024];
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        context.update(&buffer[..count]);
+    }
+    let digest = context.finish();
+    let mut output = [0_u8; 32];
+    output.copy_from_slice(digest.as_ref());
+    Ok(output)
+}
+
+fn read_store_metadata(connection: &Connection) -> Result<StoreMetadata, StoreError> {
+    let (schema_version, trust_epoch, trusted_time, sequence, head):
+        (i64, i64, Option<i64>, i64, Option<Vec<u8>>) = connection.query_row(
+            "SELECT schema_version, trust_epoch, last_trusted_time_ms, last_evidence_sequence, evidence_head_digest FROM store_metadata WHERE singleton = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )?;
+    Ok(StoreMetadata {
+        schema_version: u32::try_from(schema_version)
+            .map_err(|_| StoreError::IntegrityCheckFailed)?,
+        trust_epoch: u64::try_from(trust_epoch).map_err(|_| StoreError::IntegrityCheckFailed)?,
+        last_trusted_time_ms: trusted_time
+            .map(u64::try_from)
+            .transpose()
+            .map_err(|_| StoreError::IntegrityCheckFailed)?,
+        last_evidence_sequence: u64::try_from(sequence)
+            .map_err(|_| StoreError::IntegrityCheckFailed)?,
+        evidence_head_digest: decode_digest(head)?,
+    })
+}
+
+fn finalize_snapshot_cleanup(
+    result: Result<SnapshotInfo, StoreError>,
+    cleanup_result: Result<(), StoreError>,
+) -> Result<SnapshotInfo, StoreError> {
+    match (result, cleanup_result) {
+        (Ok(mut info), Ok(())) => {
+            info.staging_cleanup = SnapshotCleanupStatus::Confirmed;
+            Ok(info)
+        }
+        // Publication already succeeded and was fsynced. Preserve its metadata
+        // and report cleanup uncertainty separately; callers must not retry it
+        // as though the destination had not been published.
+        (Ok(mut info), Err(_cleanup_error)) => {
+            info.staging_cleanup = SnapshotCleanupStatus::Unconfirmed;
+            Ok(info)
+        }
+        (Err(original_error), Ok(())) => Err(original_error),
+        (Err(_original_error), Err(cleanup_error)) => Err(cleanup_error),
+    }
+}
+
+fn verify_snapshot_read_only(path: &Path) -> Result<StoreMetadata, StoreError> {
+    let mut connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    let application_id: i64 =
+        connection.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+    let user_version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if application_id != APPLICATION_ID || user_version != SCHEMA_VERSION {
+        return Err(StoreError::IntegrityCheckFailed);
+    }
+
+    verify_connection_integrity(&mut connection)?;
+    let metadata = read_store_metadata(&connection)?;
+    if metadata.schema_version != SCHEMA_VERSION as u32 {
+        return Err(StoreError::IntegrityCheckFailed);
+    }
+    Ok(metadata)
+}
+
+fn verify_connection_integrity(connection: &mut Connection) -> Result<(), StoreError> {
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    let quick_check: String = transaction.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+    if quick_check != "ok" {
+        return Err(StoreError::IntegrityCheckFailed);
+    }
+    let foreign_key_violation: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
+        [],
+        |row| row.get(0),
+    )?;
+    if foreign_key_violation {
+        return Err(StoreError::IntegrityCheckFailed);
+    }
+    verify_evidence_chain(&transaction)?;
+    transaction.commit()?;
+    Ok(())
 }
 
 fn validate_state_directory(path: &Path) -> Result<PathBuf, StoreError> {
@@ -1008,6 +1380,237 @@ mod tests {
             .expect("store accepts writes after read-only restriction is removed");
         reopened.verify_integrity().unwrap();
         assert_eq!(reopened.metadata().unwrap().last_evidence_sequence, 1);
+    }
+
+    #[test]
+    fn online_backup_captures_wal_commits_and_verifies_the_standalone_copy() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).expect("secure store opens");
+        store
+            .append_evidence(input(EvidenceKind::StoreIntegrityChecked, None))
+            .expect("first WAL-backed event commits");
+        store
+            .append_evidence(input(EvidenceKind::StoreIntegrityChecked, None))
+            .expect("second WAL-backed event commits");
+
+        let snapshot_path = directory.0.join("snapshot.sqlite3");
+        let snapshot = store
+            .create_verified_snapshot(&snapshot_path)
+            .expect("SQLite online backup creates a verified snapshot");
+        let reopened_metadata = verify_snapshot_read_only(&snapshot_path)
+            .expect("published snapshot passes independent read-only verification");
+        assert_eq!(reopened_metadata, snapshot.store);
+
+        assert_eq!(snapshot.store.schema_version, 1);
+        assert_eq!(snapshot.store.last_evidence_sequence, 2);
+        assert!(snapshot.file_size_bytes > 0);
+        assert_eq!(
+            fs::metadata(&snapshot_path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(!directory.0.join("snapshot.sqlite3-wal").exists());
+        assert!(!directory.0.join("snapshot.sqlite3-shm").exists());
+
+        let mut copy = Connection::open_with_flags(
+            &snapshot_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .expect("snapshot opens read-only without WAL sidecars");
+        verify_connection_integrity(&mut copy).expect("snapshot integrity and chain verify");
+        let event_count: i64 = copy
+            .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(event_count, 2);
+        assert_eq!(
+            read_store_metadata(&copy).unwrap(),
+            snapshot.store,
+            "reported snapshot metadata must match the copied database"
+        );
+        drop(copy);
+
+        let digest = sha256_file(File::open(&snapshot_path).unwrap()).unwrap();
+        assert_eq!(digest, snapshot.file_digest);
+    }
+
+    #[test]
+    fn read_only_snapshot_verifier_rejects_wrong_application_or_schema_header() {
+        let directory = TestDir::new();
+        let path = directory.0.join("unsupported-header.sqlite3");
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(&format!(
+                "PRAGMA application_id = {}; PRAGMA user_version = {};",
+                APPLICATION_ID + 1,
+                SCHEMA_VERSION
+            ))
+            .unwrap();
+        drop(connection);
+        assert!(matches!(
+            verify_snapshot_read_only(&path),
+            Err(StoreError::IntegrityCheckFailed)
+        ));
+
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(&format!(
+                "PRAGMA application_id = {}; PRAGMA user_version = {};",
+                APPLICATION_ID,
+                SCHEMA_VERSION + 1
+            ))
+            .unwrap();
+        drop(connection);
+        assert!(matches!(
+            verify_snapshot_read_only(&path),
+            Err(StoreError::IntegrityCheckFailed)
+        ));
+    }
+
+    #[test]
+    fn snapshot_step_budget_covers_the_advertised_size_at_minimum_page_size() {
+        let maximum_pages = MAX_SNAPSHOT_BYTES / MIN_SQLITE_PAGE_SIZE_BYTES;
+        let pages_covered = MAX_BACKUP_STEPS as u64 * BACKUP_PAGES_PER_STEP as u64;
+        assert!(
+            pages_covered >= maximum_pages,
+            "bounded steps must cover the full byte ceiling at 512-byte pages"
+        );
+    }
+
+    #[test]
+    fn published_snapshot_metadata_survives_unconfirmed_staging_cleanup() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        let metadata = read_store_metadata(&store.connection.lock().unwrap()).unwrap();
+        let snapshot = SnapshotInfo {
+            store: metadata.clone(),
+            file_size_bytes: 123,
+            file_digest: [0x5a; 32],
+            staging_cleanup: SnapshotCleanupStatus::Unconfirmed,
+        };
+
+        let finalized =
+            finalize_snapshot_cleanup(Ok(snapshot), Err(StoreError::SnapshotCleanupUncertain))
+                .expect("durable publication must remain a successful snapshot result");
+
+        assert_eq!(finalized.store, metadata);
+        assert_eq!(finalized.file_size_bytes, 123);
+        assert_eq!(finalized.file_digest, [0x5a; 32]);
+        assert_eq!(
+            finalized.staging_cleanup,
+            SnapshotCleanupStatus::Unconfirmed
+        );
+    }
+
+    #[test]
+    fn snapshot_cleanup_removes_staging_file_and_sidecars() {
+        let directory = TestDir::new();
+        let staging = directory.0.join(".snapshot.partial");
+        fs::write(&staging, b"private snapshot bytes").unwrap();
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut sidecar = staging.as_os_str().to_owned();
+            sidecar.push(suffix);
+            fs::write(PathBuf::from(sidecar), b"private sidecar bytes").unwrap();
+        }
+
+        let mut cleanup = SnapshotCleanup {
+            path: staging.clone(),
+            parent_dir: directory.0.clone(),
+            armed: true,
+        };
+        cleanup
+            .cleanup()
+            .expect("staging unlink and parent sync succeed");
+
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut path = staging.as_os_str().to_owned();
+            path.push(suffix);
+            assert!(!PathBuf::from(path).exists());
+        }
+    }
+
+    #[test]
+    fn snapshot_cleanup_reports_unlink_failure() {
+        let directory = TestDir::new();
+        let staging = directory.0.join(".snapshot-is-directory.partial");
+        fs::create_dir(&staging).unwrap();
+
+        let mut cleanup = SnapshotCleanup {
+            path: staging.clone(),
+            parent_dir: directory.0.clone(),
+            armed: true,
+        };
+        assert!(matches!(
+            cleanup.cleanup(),
+            Err(StoreError::SnapshotCleanupUncertain)
+        ));
+        assert!(staging.is_dir(), "failed unlink must remain observable");
+        drop(cleanup);
+        fs::remove_dir(&staging).unwrap();
+    }
+
+    #[test]
+    fn rollback_syncs_parent_when_destination_is_already_absent() {
+        let directory = TestDir::new();
+        let destination = directory.0.join("already-removed.sqlite3");
+        assert!(!destination.exists());
+        remove_destination_and_sync(&destination, &directory.0)
+            .expect("NotFound still syncs the parent directory");
+    }
+
+    #[test]
+    fn online_backup_rejects_corrupt_source_without_publishing_partial_file() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).expect("secure store opens");
+        store
+            .append_evidence(input(EvidenceKind::StoreIntegrityChecked, None))
+            .expect("valid evidence event commits");
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE store_metadata SET evidence_head_digest = zeroblob(32) WHERE singleton = 1",
+                [],
+            )
+            .expect("test corrupts only the copied evidence head");
+
+        let destination = directory.0.join("must-not-publish.sqlite3");
+        assert!(matches!(
+            store.create_verified_snapshot(&destination),
+            Err(StoreError::EvidenceChainInvalid)
+        ));
+        assert!(!destination.exists(), "unverified copy is never published");
+        let partial_count = fs::read_dir(&directory.0)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".must-not-publish.sqlite3.")
+            })
+            .count();
+        assert_eq!(partial_count, 0, "failed snapshot staging is cleaned up");
+    }
+
+    #[test]
+    fn online_backup_refuses_existing_destination_without_overwriting_it() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).expect("secure store opens");
+        let snapshot_path = directory.0.join("existing.sqlite3");
+        fs::write(&snapshot_path, b"preserve existing file").unwrap();
+
+        let error = store
+            .create_verified_snapshot(&snapshot_path)
+            .expect_err("snapshot must not overwrite an existing file");
+        assert!(matches!(
+            error,
+            StoreError::Io(ref error) if error.kind() == io::ErrorKind::AlreadyExists
+        ));
+        assert_eq!(
+            fs::read(&snapshot_path).unwrap(),
+            b"preserve existing file",
+            "existing destination remains byte-for-byte unchanged"
+        );
     }
 
     #[test]
@@ -1855,7 +2458,17 @@ mod tests {
         for worker in 0..4_u8 {
             let path = directory.0.clone();
             workers.push(std::thread::spawn(move || {
-                let store = Store::open(&path).unwrap();
+                // Four independently opened WAL connections can contend while
+                // other tests run in parallel. Give this concurrency test the
+                // configured maximum busy wait without changing the production
+                // default used by Store::open.
+                let store = Store::open_with_config(
+                    &path,
+                    StoreConfig {
+                        busy_timeout: Duration::from_secs(2),
+                    },
+                )
+                .unwrap();
                 for index in 0..8_u8 {
                     let mut event = input(EvidenceKind::ChallengeIssued, None);
                     let mut digest = [0_u8; 32];
