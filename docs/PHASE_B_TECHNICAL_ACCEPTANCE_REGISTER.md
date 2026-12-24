@@ -664,3 +664,10 @@ The dispatch/revocation design required a pre-dispatch denial to cancel or relea
 - Injected evidence/accounting failure aborts the state transition and leaves authorization unavailable until recovery/reconciliation.
 
 **Disposition:** documentation/acceptance clarification only. No runtime code, database migration, credential path, adapter, or external side effect is implemented or authorized by this checkpoint.
+
+## 26. Backup/restore/anti-rollback protocol refinement — 2026-12-23 (DESIGN ONLY)
+
+- Added `docs/PHASE_B_BACKUP_RESTORE_ANTIROLLBACK_PROTOCOL.md` as an operational supplement to §12 of the durable-consumption plan. It defines a proposed SQLite Online Backup API snapshot workflow, staged file/manifest integrity checks, externally authenticated anchor metadata, explicit restore ordering, stale-backup rejection, rebootstrap, and crash/failure-state tests.
+- Reviewed the pinned `rusqlite 0.41.0` feature gate: online backup requires its optional `backup` feature, which is **not currently enabled** in the isolated store. No manifest/lockfile change was made.
+- The protocol treats DB/anchor ordering as a distinct unresolved blocker; an ordinary post-commit anchor write leaves a revocation/consumption rollback window, while anchor-before-DB can leave the anchor ahead. A monotonic prepare/commit/reconciliation state machine is required. Pending/ambiguous transitions must block authorization; the database alone cannot prove freshness.
+- No backup/restore API, anchor backend, encryption/signing key, service identity, database mutation, or production recovery operation is implemented. Slice E remains **NOT IMPLEMENTED / UNVERIFIED**. This is not rollback-resistance evidence, independent security approval, or SOC 2 certification.
