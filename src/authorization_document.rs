@@ -21,6 +21,40 @@ const MAX_BRANCH_REF_BYTES: usize = 1_024;
 const MAX_PATHS: usize = 256;
 const MAX_NETWORK_HOSTS: usize = 256;
 
+// Pinned from Unicode 17.0.0 DerivedCoreProperties.txt:
+// Default_Ignorable_Code_Point (4,174 code points). This security-sensitive
+// display policy is intentionally versioned; update the ranges only with an
+// explicit Unicode data-version review and adversarial test update.
+//
+// https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt
+const UNICODE_17_DEFAULT_IGNORABLE_RANGES: &[(u32, u32)] = &[
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+];
+
+// Unicode 17.0 excludes these non-default-ignorable format-control blocks
+// from that derived property, but they are still layout controls and are not
+// appropriate in untrusted authorization summaries.
+const UNICODE_17_EXTRA_FORMAT_CONTROL_RANGES: &[(u32, u32)] = &[
+    (0xFFF9, 0xFFFB),   // Interlinear annotation controls.
+    (0x13430, 0x13440), // Egyptian hieroglyph format controls.
+];
+
 /// The only operation vocabulary represented by this authorization schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u16)]
@@ -345,10 +379,24 @@ fn validate_identifier(value: &str) -> Result<(), DocumentError> {
     Ok(())
 }
 
+fn is_code_point_in_ranges(value: char, ranges: &[(u32, u32)]) -> bool {
+    let code_point = value as u32;
+    ranges
+        .iter()
+        .any(|(start, end)| (*start..=*end).contains(&code_point))
+}
+
+fn is_display_unsafe_format_character(value: char) -> bool {
+    is_code_point_in_ranges(value, UNICODE_17_DEFAULT_IGNORABLE_RANGES)
+        || is_code_point_in_ranges(value, UNICODE_17_EXTRA_FORMAT_CONTROL_RANGES)
+}
+
 fn validate_text(value: &str) -> Result<(), DocumentError> {
     if value.trim().is_empty()
         || value.len() > MAX_SUMMARY_BYTES
-        || value.chars().any(char::is_control)
+        || value.chars().any(|character| {
+            character.is_control() || is_display_unsafe_format_character(character)
+        })
     {
         return Err(DocumentError::InvalidText);
     }
@@ -722,6 +770,80 @@ mod tests {
             expires_at_utc_ms: 1_800_000_000_000,
             trust_epoch: 7,
         }
+    }
+
+    #[test]
+    fn task_summary_rejects_bidi_controls_and_unicode_17_default_ignorables() {
+        // Explicit B8 regression values: RLO, all four bidi isolates, and ZWSP.
+        for code_point in [0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0x200B] {
+            let character =
+                char::from_u32(code_point).expect("reviewed bidi/default-ignorable scalar");
+            let mut document = fixture();
+            document.task_summary = format!("trusted scope {character} untrusted text");
+            assert_eq!(
+                document.validate(),
+                Err(DocumentError::InvalidText),
+                "display control U+{code_point:04X} must be rejected"
+            );
+            assert_eq!(
+                document.canonical_bytes(),
+                Err(DocumentError::InvalidText),
+                "invalid summary must not reach canonical encoding"
+            );
+        }
+
+        // Exercise the start, middle, and end of every pinned Unicode 17.0
+        // default-ignorable/extra-format range so future edits cannot silently
+        // narrow the security boundary.
+        for (start, end) in UNICODE_17_DEFAULT_IGNORABLE_RANGES
+            .iter()
+            .chain(UNICODE_17_EXTRA_FORMAT_CONTROL_RANGES.iter())
+        {
+            let midpoint = start + (end - start) / 2;
+            for code_point in [*start, midpoint, *end] {
+                let character = char::from_u32(code_point)
+                    .expect("Unicode property range contains scalar values");
+                let mut document = fixture();
+                document.task_summary = format!("summary{character}suffix");
+                assert_eq!(
+                    document.validate(),
+                    Err(DocumentError::InvalidText),
+                    "Unicode 17 format/default-ignorable U+{code_point:04X} must be rejected"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn task_summary_preserves_exact_allowed_unicode_bytes_without_normalization() {
+        let combining_acute = char::from_u32(0x0301).expect("combining acute accent");
+        let decomposed = format!("Review café e{combining_acute}, Ελληνικά, 日本語, and 🚀");
+        let precomposed = "Review café é, Ελληνικά, 日本語, and 🚀";
+        let mut document = fixture();
+        document.task_summary = decomposed.clone();
+
+        assert_eq!(document.validate(), Ok(()));
+        let encoded = document
+            .canonical_bytes()
+            .expect("ordinary Unicode summary remains valid");
+        assert!(
+            encoded
+                .windows(decomposed.len())
+                .any(|window| window == decomposed.as_bytes()),
+            "canonical encoding must retain the exact accepted UTF-8 bytes"
+        );
+
+        let first_digest = document.digest().expect("accepted summary digest");
+        let repeated_digest = document.digest().expect("repeat digest");
+        assert_eq!(first_digest, repeated_digest);
+
+        document.task_summary = precomposed.to_owned();
+        assert_eq!(document.validate(), Ok(()));
+        assert_ne!(
+            first_digest,
+            document.digest().expect("distinct exact-byte digest"),
+            "canonical encoding must not normalize visually equivalent text"
+        );
     }
 
     #[test]

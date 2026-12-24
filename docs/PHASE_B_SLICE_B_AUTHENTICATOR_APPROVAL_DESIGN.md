@@ -125,8 +125,11 @@ For every approval assertion, the host verifier must check all of the following 
 6. User presence and user verification flags are set.
 7. The signature verifies over the exact WebAuthn-specified signed bytes using the stored public key and allowed algorithm.
 8. Any returned user handle matches the credential's stored principal mapping.
-9. The challenge is unexpired, unconsumed, and bound to the same session, request ID, principal, purpose, trust epoch, and canonical document digest.
-10. The credential and principal remain active at the authorization decision's serialization point.
+9. The challenge is unexpired, unconsumed, and bound to the same session, request ID, principal, purpose, trust epoch, and canonical document digest. Its process-local deadline is evaluated with the monotonic clock.
+10. `AuthorizationDocument.expires_at_utc_ms` is still in the future at the authorization decision's serialization point, using an explicit trusted-UTC clock result. The two-minute challenge lifetime is independent and never extends the document's absolute expiry.
+11. The credential and principal remain active at the authorization decision's serialization point.
+
+The verifier must recheck document expiry after cryptographic verification, at the same final serialization boundary used for challenge consumption and credential/principal revalidation. A document that expires while an assertion is being processed cannot produce a verified result. If the trusted UTC reading is unavailable, inconsistent, or flagged as uncertain by the host clock policy, fail closed. The monotonic clock is suitable for the in-process challenge deadline only; it is not a substitute for checking the document's UTC expiry. The trusted-time source and rollback/uncertainty policy remain explicit B0 decisions and are not implemented by this design.
 
 Signature counters must follow WebAuthn semantics. Do not require a strictly increasing counter: synced passkeys and authenticators that report zero can be valid. Record counter observations where useful, but counter anomalies are a risk signal, not a substitute for signature validation or a reason to implement a nonconforming universal rejection rule.
 
@@ -214,7 +217,7 @@ The canonical digest does not itself prove what a person saw. Assurance depends 
 
 ## 11. Concurrency, revocation, and failure semantics
 
-The authorization decision must have one explicit serialization point relative to credential/principal revocation and challenge invalidation. A credential revoked before that point cannot authorize. If revocation and verification race, the implementation must produce one deterministic order and corresponding evidence; it must not accept a stale cached credential state.
+The authorization decision must have one explicit serialization point relative to credential/principal revocation, challenge invalidation/consumption, and document expiry. At that point the verifier must obtain a trusted UTC reading, confirm `now_utc_ms < AuthorizationDocument.expires_at_utc_ms`, revalidate credential/principal state, and consume the still-live challenge before creating the verified result. A credential revoked before that point or a document expired by that point cannot authorize. If revocation, expiry, and verification race, the implementation must produce one deterministic order and corresponding evidence; it must not accept a stale cached credential state or rely on the challenge's separate two-minute monotonic lifetime to extend document validity. An unavailable or uncertain trusted-time reading fails closed.
 
 Slice B must bound:
 
@@ -274,6 +277,7 @@ Tests must use synthetic credentials, deterministic clocks, fake host configurat
 - Bidirectional controls, zero-width characters, and invisible formatting cannot visually rewrite authority-bearing labels.
 - Include U+202E, U+2066–U+2069, and U+200B test vectors; verify that untrusted task text cannot visually reorder host-verified identity/policy fields, and that the exact underlying document bytes/digest remain bound.
 - A changed task, candidate commit, repository, path, budget, policy digest, egress rule, expiry, or trust epoch invalidates the challenge.
+- If the document expires after challenge creation but before the assertion's final authorization decision, no verified result is produced, even when the separate monotonic challenge deadline has not elapsed; unavailable or uncertain trusted UTC also produces no result.
 - Cross-origin requests, invalid Host headers, CSRF attempts, and non-loopback access are rejected.
 - A service on a different `localhost` port cannot receive or use the approval-session proof: no Cookie-based session credential is set; the token is not sent automatically to another port; cross-origin form/navigation requests without the explicit authorization header fail; and CORS does not authorize the other origin.
 - The session proof is absent from URLs, referrers, persistent browser storage, crash/error logs, and diagnostic output; token expiry, one-session binding, and invalidation are tested.
