@@ -14,7 +14,7 @@ The first run is read-only discovery. A real registration/assertion ceremony mus
 **Never do any of the following as part of discovery or evidence preparation:**
 - request, display, copy, transmit, store, or commit a FIDO PIN, password, recovery code, private key, or credential secret;
 - reset, wipe, configure, set/change a PIN, change retry counters, enroll credentials, or delete credentials;
-- run device configuration/reset commands such as \`fido2-token -C\`, \`-D\`, \`-R\`, or \`-S\`;
+- run device-mutating commands such as \`fido2-token -C\` (change PIN), \`-D\` (delete credentials or authenticator data), \`-R\` (reset authenticator), or \`-S\` (set PIN/options or enroll authenticator features);
 - use \`sudo\`, \`chmod\`, \`chown\`, \`usermod\`, custom udev rules, \`modprobe\`, or permission changes without a separate reviewed operator procedure;
 - claim that a device is present, supported, UP/UV-capable, or compatible based only on manufacturer specifications, API availability, a device name, a PIN prompt, or a successful UI interaction.
 
@@ -57,7 +57,7 @@ Only when \`fido2-token -L\` reports a device, use the exact device path returne
 fido2-token -I /dev/hidrawN
 \`\`\`
 
-Replace the example path with the exact enumerated path. Do not guess device paths. \`-L\` lists authenticators found by the OS and \`-I\` retrieves device information; neither is a credential ceremony. The FIDO tools command reference documents separate configuration and reset operations, including a reset operation that must not be used in this procedure.
+Replace the example path with the exact enumerated path. Do not guess device paths. \`-L\` lists authenticators found by the OS and \`-I\` retrieves device information; neither is a credential ceremony. The Debian Trixie \`fido2-token(1)\` reference distinguishes read-only \`-L\` and bare \`-I\` operations from PIN change (\`-C\`), credential/data deletion (\`-D\`), reset (\`-R\`), and settings/enrollment (\`-S\`) operations. Only the read-only forms above are permitted in this procedure.
 
 If no device is listed, record **BLOCKED — no authenticator enumerated**. Do not attempt to change permissions or load kernel modules to force discovery. A separate operator investigation can be planned if required.
 
