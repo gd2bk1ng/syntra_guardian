@@ -1,0 +1,10 @@
+[package]
+name = "syntrakey-webauthn-backend-rustcrypto"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+license = "MIT"
+
+[dependencies]
+webauthn-rs = "=0.6.3"
