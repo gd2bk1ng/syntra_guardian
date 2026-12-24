@@ -923,7 +923,10 @@ mod tests {
             )
             .unwrap();
 
-        assert_eq!(event_count, 0, "capacity rejection must not insert an event");
+        assert_eq!(
+            event_count, 0,
+            "capacity rejection must not insert an event"
+        );
         assert_eq!(
             last_sequence, MAX_EVIDENCE_EVENTS as i64,
             "capacity rejection must not advance the sequence"
@@ -960,15 +963,13 @@ mod tests {
         let first_barrier = std::sync::Arc::clone(&barrier);
         let first_worker = std::thread::spawn(move || {
             first_barrier.wait();
-            let result =
-                first.append_evidence(input(EvidenceKind::StoreIntegrityChecked, None));
+            let result = first.append_evidence(input(EvidenceKind::StoreIntegrityChecked, None));
             (first, result)
         });
         let second_barrier = std::sync::Arc::clone(&barrier);
         let second_worker = std::thread::spawn(move || {
             second_barrier.wait();
-            let result =
-                second.append_evidence(input(EvidenceKind::StoreIntegrityChecked, None));
+            let result = second.append_evidence(input(EvidenceKind::StoreIntegrityChecked, None));
             (second, result)
         });
 
