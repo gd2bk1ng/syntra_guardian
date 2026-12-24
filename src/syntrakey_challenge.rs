@@ -19,6 +19,9 @@ use ring::rand::{SecureRandom, SystemRandom};
 
 const CHALLENGE_BYTES: usize = 32;
 const MAX_LIFETIME: Duration = Duration::from_secs(120);
+const MAX_BINDING_ID_BYTES: usize = 128;
+const MAX_RP_ID_BYTES: usize = 253;
+const MAX_ORIGIN_BYTES: usize = 512;
 
 /// Purpose is part of the immutable challenge binding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,15 +50,21 @@ pub(crate) struct ChallengeBinding {
 
 impl ChallengeBinding {
     fn is_valid(&self) -> bool {
-        !self.session_id.is_empty()
-            && !self.request_id.is_empty()
-            && !self.principal_id.is_empty()
-            && !self.host_id.is_empty()
-            && !self.coordinator_audience.is_empty()
-            && !self.rp_id.is_empty()
-            && !self.origin.is_empty()
+        bounded_field(&self.session_id, MAX_BINDING_ID_BYTES)
+            && bounded_field(&self.request_id, MAX_BINDING_ID_BYTES)
+            && bounded_field(&self.principal_id, MAX_BINDING_ID_BYTES)
+            && bounded_field(&self.host_id, MAX_BINDING_ID_BYTES)
+            && bounded_field(&self.coordinator_audience, MAX_BINDING_ID_BYTES)
+            && bounded_field(&self.rp_id, MAX_RP_ID_BYTES)
+            && bounded_field(&self.origin, MAX_ORIGIN_BYTES)
             && self.trust_epoch > 0
     }
+}
+
+fn bounded_field(value: &str, maximum_bytes: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= maximum_bytes
+        && !value.bytes().any(|byte| byte.is_ascii_control())
 }
 
 /// Explicit capacity ceilings. Values are policy inputs, not hidden defaults.
@@ -439,6 +448,25 @@ mod tests {
         assert_eq!(
             store.issue(first),
             Err(ChallengeError::CapacityExceeded)
+        );
+    }
+
+    #[test]
+    fn oversized_or_control_character_bindings_are_rejected() {
+        let clock = FakeClock::new();
+        let store = store(clock);
+        let mut invalid = binding();
+        invalid.request_id = "r".repeat(MAX_BINDING_ID_BYTES + 1);
+        assert_eq!(
+            store.issue(invalid),
+            Err(ChallengeError::InvalidBinding)
+        );
+
+        let mut invalid = binding();
+        invalid.origin.push('\n');
+        assert_eq!(
+            store.issue(invalid),
+            Err(ChallengeError::InvalidBinding)
         );
     }
 
