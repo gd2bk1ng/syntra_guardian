@@ -449,10 +449,7 @@ mod tests {
         let store = store(clock);
         let binding = binding();
         let issued = store.issue(binding.clone()).expect("issue");
-        assert_eq!(
-            store.invalidate_credential([0xC3; 32]),
-            Ok(1)
-        );
+        assert_eq!(store.invalidate_credential([0xC3; 32]), Ok(1));
         assert_eq!(
             store.consume(&issued.bytes, &binding),
             Err(ChallengeError::NotFoundOrConsumed)
@@ -548,10 +545,7 @@ mod tests {
         .expect("valid limits");
         let first = binding();
         store.issue(first.clone()).expect("first challenge");
-        assert_eq!(
-            store.issue(first),
-            Err(ChallengeError::CapacityExceeded)
-        );
+        assert_eq!(store.issue(first), Err(ChallengeError::CapacityExceeded));
     }
 
     #[test]
@@ -560,17 +554,11 @@ mod tests {
         let store = store(clock);
         let mut invalid = binding();
         invalid.request_id = "r".repeat(MAX_BINDING_ID_BYTES + 1);
-        assert_eq!(
-            store.issue(invalid),
-            Err(ChallengeError::InvalidBinding)
-        );
+        assert_eq!(store.issue(invalid), Err(ChallengeError::InvalidBinding));
 
         let mut invalid = binding();
         invalid.origin.push('\n');
-        assert_eq!(
-            store.issue(invalid),
-            Err(ChallengeError::InvalidBinding)
-        );
+        assert_eq!(store.issue(invalid), Err(ChallengeError::InvalidBinding));
     }
 
     #[test]
@@ -626,21 +614,13 @@ mod tests {
             Err(ChallengeError::InvalidConfiguration)
         ));
         assert!(matches!(
-            ChallengeStore::new(
-                clock,
-                Duration::from_secs(121),
-                limits()
-            ),
+            ChallengeStore::new(clock, Duration::from_secs(121), limits()),
             Err(ChallengeError::InvalidConfiguration)
         ));
         let mut invalid_limits = limits();
         invalid_limits.per_host = 0;
         assert!(matches!(
-            ChallengeStore::new(
-                FakeClock::new(),
-                Duration::from_secs(120),
-                invalid_limits
-            ),
+            ChallengeStore::new(FakeClock::new(), Duration::from_secs(120), invalid_limits),
             Err(ChallengeError::InvalidConfiguration)
         ));
     }
