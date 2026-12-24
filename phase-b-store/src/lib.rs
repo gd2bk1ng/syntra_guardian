@@ -935,6 +935,17 @@ mod tests {
 
         let oversized_principal_id = "p".repeat(512 * 1024);
         let result = store.with_immediate_transaction(|transaction| {
+            let staged_rows = transaction.execute(
+                "INSERT INTO principals (principal_id, status, revocation_version, created_at_ms) VALUES (?1, 'active', 0, 1)",
+                params!["rollback-proof"],
+            )?;
+            assert_eq!(staged_rows, 1, "the first DML must succeed inside the transaction");
+            let staged_count: i64 = transaction
+                .query_row("SELECT COUNT(*) FROM principals", [], |row| row.get(0))?;
+            assert_eq!(staged_count, 1, "the first DML must be visible before the injected failure");
+
+            // The oversized second DML must fail with SQLITE_FULL. The helper
+            // must roll back the earlier successful insert as well.
             transaction.execute(
                 "INSERT INTO principals (principal_id, status, revocation_version, created_at_ms) VALUES (?1, 'active', 0, 1)",
                 params![oversized_principal_id],
