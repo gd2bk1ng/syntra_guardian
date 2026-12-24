@@ -964,3 +964,179 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Expanded the adversarial acceptance row for assertion equality, issuance equality, requested grant TTL extending beyond document expiry, and equality at later operation use. This closes the review's identified design gaps; implementation tests remain future Slice C/D work.
 - Documentation-only; no Rust source, tests, dependency, store, credential, renderer, UI, IPC, or production grant behavior was added. B8 remains open and B0 remains partial/blocked.
 - Fresh exact-head CI, CodeQL, license policy and Codex review are required after the follow-up commit.
+
+## Incremental checkpoint — 2026-12-14: PR #44 Slice B implementation plan rebase and MSRV correction
+
+### Hosted status of current parents
+
+- PR #41 exact head `773eb333cfa29ffbee00ba79621fc078dac02a93`: all required hosted checks **PASS** (Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, Dependabot).
+- PR #42 exact head `155f01253fbbd7bfc2e25995a0ab5c5a6e7263d0`: all required hosted checks **PASS** (Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, Dependabot).
+- PR #43 exact head `2216f395160fff9c39de36fdd7cd1f68db4df1e3`: Guardian CI, Rust 1.88 MSRV, CodeQL Actions, and Dependabot **PASS**; CodeQL Rust remains **IN PROGRESS** at the latest poll.
+
+### PR #44 implementation-plan rebase and current dependency finding
+
+- PR #44 `docs(agent): plan Phase B Slice B implementation` was rebased from its recorded old parent PR #43 head `7eb4b4e60226ce5cdae0dc8897c5100a56fd5ee7` onto updated PR #43 head `2216f395160fff9c39de36fdd7cd1f68db4df1e3`. The five PR-specific documentation commits replayed cleanly.
+- New local PR #44 head before the current plan amendment/checkpoint: `78d1b36c1a5a2034b61bae0b221aa79091210402`; merge base exactly equals PR #43 head `2216f39...`.
+- Unique PR #44 patch remains a single document: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` (458 lines). No source, tests, Cargo files, dependencies, lockfile, workflows, credentials, permissions, runtime behavior, or production adapters changed.
+- Updated stale plan metadata to exact PR #43 head `2216f395160fff9c39de36fdd7cd1f68db4df1e3`.
+- A fresh 2026-12-14 registry/docs.rs review corrected the stale `webauthn-rs` version note. The latest listed stable release is 0.6.3, published 2026-12-10; its normalized manifest declares Rust 1.89 and MPL-2.0. Its docs describe the safe high-level `webauthn-rs` API vs the lower-level unsafe `webauthn-rs-core`, and note that the 0.6.x line uses RustCrypto for core cryptography. Guardian's current required MSRV remains Rust 1.88; therefore 0.6.3 is **incompatible with current policy** and must not be added under that MSRV.
+- Version 0.5.5 declares Rust 1.88 and MPL-2.0. It is now explicitly a B0 evaluation candidate only, not approved or selected. B0 must review its complete dependency tree, crypto backend, API, vulnerabilities/advisories, license obligations, and required parser/raw-byte handling. If it is unsuitable, a separate explicit maintainer decision is required to raise Guardian's MSRV to at least 1.89 and update CI/toolchain policy before considering 0.6.3. No MSRV increase or dependency change is made by this plan amendment.
+- Updated B0, unresolved-decision, and reference sections with pinned version/manifest links and the explicit MSRV decision gate. The plan still requires exact browser/origin/port/library/algorithm evidence and written approval before source or dependency changes.
+- Documentation validation **PASS**: 17 level-two sections remain present; all required version/MSRV/license/B0 markers are present; no trailing whitespace; `git diff --check` passes.
+- Current local plan branch is not yet pushed. Remote PR #44 remains at original head `d3448357d941c7e9e04d99e9bb7f44174bfa1cb6`. Push must use a force-with-lease against that exact old head and verify the remote SHA and PR base.
+
+### Next actions
+
+1. Commit the updated plan and append this checkpoint, push PR #44 with a force-with-lease against `d344835...`, verify remote head/base, and update PR metadata.
+2. Poll PR #43 CodeQL Rust; do not consider the parent fully verified until successful.
+3. Rebase PR #45 from recorded old parent PR #44 head `d3448357d941c7e9e04d99e9bb7f44174bfa1cb6` onto the new PR #44 head. Keep its SyntraKey/security authenticator comparison documentation-only and do not start its prototype.
+4. Keep Slice B B0 blocked until browser/origin and dependency/MSRV choices are resolved with evidence and explicit approval. This plan does not authorize implementation.
+
+
+## Incremental checkpoint — 2026-12-14: PR #44 Slice B implementation plan rebased onto current PR #43
+
+### Parent and rebase reconciliation
+
+- PR #44 was rebased from its immediately previous parent PR #43 head `2216f395160fff9c39de36fdd7cd1f68db4df1e3` onto updated PR #43 head `d120686592c24997896a0747ae73d58e9e7464a2`.
+- All seven PR-specific documentation commits replayed. The only conflict was the append-only checkpoint tail; it was resolved by preserving both PR #43 and PR #44 entries. No historical checkpoint was removed or rewritten.
+- Updated `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` parent design and exact-base metadata to PR #43 head `d120686...`.
+- Local PR #44 head after metadata correction: `83cbc4a0f02a3df37ddadf065764edbe32932a25`; exact merge base equals PR #43 `d120686...`.
+
+### Plan scope and validation
+
+- Unique PR #44 patch remains documentation-only: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` (462 lines, 17 level-two sections) and this append-only checkpoint log.
+- The plan retains a gated, host-controlled WebAuthn approval ingress around the private canonical authorization document; a crate-private `VerifiedAuthorization`; separate process-local challenge lifecycle; explicit Slice C durable-storage and Slice D grant-issuance boundaries; Debian 13 target constraints; exact browser/authenticator test requirements; and a no-autonomous-authority boundary.
+- It explicitly excludes production grant issuance, durable storage, repository operations, autonomous engineering authority, second-human review, and SOC 2 certification claims. No source, tests, dependencies, credentials, workflows, permissions, runtime behavior, or production integration changed.
+- Structure validation: **PASS** (462 lines; 17 level-two sections); parent metadata matches PR #43; no trailing whitespace, no conflict markers, and `git diff --check` **PASS**.
+
+### Remote handoff and sequencing
+
+- PR #44 remote branch remains at previous head `ddc23cccba65035a5303e7b2b5668b4185468255` until a force-with-lease push is performed and read back. Its base must resolve to PR #43 new head `d120686...` before push.
+- PR #43 must be pushed and pass fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions before PR #44 is pushed. The parent stack PRs #40–#42 must complete their exact-head checks in order first.
+- Keep PR #44 **DRAFT**. After its parent is fixed and verified, push with a lease against old head `ddc23cc...`, verify remote/base, update PR metadata, and poll exact-head checks. Continue PR #45 only after PR #44 checks pass.
+- This is a proposed implementation plan only; it does not authorize Slice B implementation, credentials, service/IPC, package changes, production authorization, or real side effects.
+
+
+## Incremental checkpoint — 2026-12-19: PR #44 Slice B implementation plan rebased and WebAuthn artifact snapshot refreshed
+
+### Parent and rebase provenance
+
+- PR #43 is fully verified and remains **OPEN / DRAFT** at head `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`, based on PR #42 `343d1472ec33a8c2a08c774a6ea447dea325c026`. Exact-head Guardian CI format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license policy all **PASS**.
+- PR #44 original remote head was `7193531d9e457f547e4dfd33b656cdfd2fe0e353`, with old base PR #43 head `4e653522da4ec33317f1ef706c8e87c6a4fd26cc`. The remote ref was read before rebase and matched exactly; its original branch/worktree remains preserved.
+- Replayed all nine PR-specific commits from exact old base `4e653522...` onto verified PR #43 `060bd35...`. The only conflict occurred in append-only `docs/DEVELOPMENT_CHECKPOINTS.md`; both the current PR #43 checkpoint and PR #44 historical checkpoints were retained.
+- New rebased PR #44 head before this documentation/evidence update: `f32c66f26f18c490c84e9630db29a470c92fea69`; merge base exactly equals PR #43 `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`; nine PR-specific commits are present.
+- Unique PR #44 patch remains documentation-only: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` (462 lines, 17 level-two sections) and append-only `docs/DEVELOPMENT_CHECKPOINTS.md`.
+
+### Current WebAuthn release/MSRV evidence
+
+- On 2026-12-19, the crates.io sparse index was checked for `webauthn-rs`; 0.6.3 was the latest stable published version in the index and its published timestamp was `2026-12-10T02:08:10Z`.
+- I downloaded each exact public crate archive and read its normalized `Cargo.toml` directly. `webauthn-rs` 0.6.3 declares Rust 1.89 and MPL-2.0; `webauthn-rs` 0.5.5 declares Rust 1.88 and MPL-2.0. This verifies the current compatibility boundary against Guardian's existing Rust 1.88 policy.
+- The plan now records this as a **2026-12-19 artifact snapshot** and links the exact docs.rs manifests and crates.io version pages. It does not select 0.5.5; that version remains a B0 compatibility candidate only pending a full dependency, API, advisory, license, parser/raw-byte, and adversarial review. Version 0.6.3 remains incompatible under the present MSRV; any MSRV increase requires a separate maintainer decision and CI/toolchain update.
+- No crate dependency, Cargo manifest/lockfile, MSRV, CI configuration, or source code was changed. No WebAuthn implementation or authenticator is approved by this evidence update.
+
+### Design and operational boundaries retained
+
+- Updated the plan's parent design and exact-base metadata to verified PR #43 head `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`.
+- The plan remains a gated host-controlled WebAuthn approval ingress proposal around the private Slice A document. It keeps trusted UI/display, exact origin/RP, bootstrap/IPC identity isolation, fake-store contract, revocation, parser and rate limits, and fail-closed behavior explicit.
+- It continues to exclude production grant issuance, durable storage, real repository/operation adapters, agent-controlled approval/enrollment/recovery, autonomous engineering authority, and any SOC 2 certification claim. Implementation still requires explicit approval and evidence at the separate Slice B gate.
+- Older December 14 PR #44 checkpoints are retained as historical records. This December 19 checkpoint supersedes their prior parent/head/status and dependency snapshot.
+
+### Document validation
+
+- Structure validation — **PASS** (462 lines; 17 level-two sections).
+- Relative Markdown links — **PASS** (all relative links resolve).
+- `git diff --check` — **PASS**.
+- `cargo fmt --all -- --check` — **PASS** (no Rust files changed).
+- Rust checks are inherited from verified parent PR #43 `060bd35...`; PR #44 contains no Rust source/tests.
+
+### Remote handoff
+
+- This PR #44 head remains local until final document checks pass. Before pushing, verify remote branch still points to exact old head `7193531d9e457f547e4dfd33b656cdfd2fe0e353`; use `--force-with-lease` against that SHA and read back both branch head and PR base.
+- Keep PR #44 **OPEN / DRAFT**. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license policy must pass before rebasing PR #45.
+- PR #45 is prepared from its exact old head `51c50936fe3684422331556879858cb6a5fe231c`, based on old PR #44 `7193531...`; do not rebase until the new PR #44 head is pushed and its hosted checks pass. Preserve its current PARTIAL / BLOCKED B0 status and do not start SyntraKey prototype work.
+
+## Incremental checkpoint — 2026-12-20: PR #44 Slice B implementation plan aligned to current PR #43
+
+### Parent verification and rebase provenance
+
+- PR #43 exact head `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc` was freshly checked before this rebase. Guardian CI, CodeQL, and third-party License Policy all completed with **success** on that exact commit. PR #43 remains **OPEN / DRAFT / UNMERGED**.
+- PR #44 remote branch was verified at its exact recorded pre-rebase head `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`; its GitHub base was PR #43 exact head `1f9086e...`. The isolated local worktree was clean before mutation.
+- The PR #44 branch had exact old merge base `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`. Replayed all 10 PR-specific commits onto PR #43 exact head `1f9086e...`. The sole conflict was the append-only `docs/DEVELOPMENT_CHECKPOINTS.md`; retained both the current PR #43 December 20 localhost session-isolation checkpoint and PR #44's historical December 14 checkpoint. No feature-plan conflict occurred and no historical checkpoint was removed.
+- Local rebased PR #44 head before this checkpoint amendment: `53c27f03a54ffc00f974486779593f6faac620b7`; merge base exactly equals PR #43 `1f9086e...` and 10 PR-specific commits are present.
+- Updated the plan's `Parent design` and `Exact base commit` metadata to exact PR #43 head `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc`.
+
+### Scope and validation
+
+- Unique PR #44 content remains documentation-only: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` and this append-only checkpoint log. No Rust source/tests, Cargo files, dependencies, lockfiles, credentials, workflows, permissions, runtime behavior, authenticator integration, storage, UI, service, IPC, or production grant issuance changed.
+- The Slice B implementation plan remains proposed and gated. It does not select/approve a WebAuthn dependency, authorize credentials or authenticator ceremonies, authorize source implementation, or make a SOC 2 certification claim.
+- PR #43's localhost cookie-port-isolation and exact-origin requirements are now the direct parent acceptance baseline for this plan. The candidate non-ambient session proof remains unselected pending security review; the approval HTTP surface must remain disabled/non-authorizing if no defensible session boundary is proven.
+- Structure/content checks, relative Markdown links, `git diff --check`, no-conflict-marker scan, and outgoing privacy review must pass before push. PR #44 requires fresh exact-head hosted checks after the force-with-lease push; old-head checks do not count.
+- PR #44 remains **OPEN / DRAFT / UNMERGED**. PR #45 is not to be rebased until this new PR #44 head passes its exact-head hosted checks.
+
+## Incremental checkpoint — 2026-12-20: PR #44 localhost cookie-session wording reconciled
+
+- During the ordered design audit, found one stale sentence in §4.2 of the PR #44 implementation plan recommending “secure session-cookie attributes”. That wording conflicted with PR #43's explicit requirement that cookies MUST NOT authenticate an approval session on the shared `localhost` host because cookies are not port-isolated.
+- Replaced the ambiguous sentence with explicit no-cookie requirements: the service must neither set nor accept HTTP cookies as approval-session credentials or other security-sensitive session boundaries, regardless of cookie attributes.
+- Clarified that the PR #43 non-ambient Authorization-header session proof is still only a candidate; delivery/lifetime/rotation/revocation/browser-memory/cross-origin behavior require focused review and adversarial tests. If it cannot be demonstrated safe, the HTTP approval surface remains disabled/non-authorizing; there is no cookie fallback.
+- PR #44 before this correction: exact head `7083de33a674ec92689132df8cbf142cbf1f56cf`, based on PR #43 `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc`; remote head was re-read and matched exactly before mutation. The current change is documentation-only, with no Rust/tests/dependencies/runtime/credential/permission changes.
+- This correction is a consistency repair, not implementation approval. PR #44 remains OPEN / DRAFT / UNMERGED; PR #45 must be rebased onto the resulting new PR #44 head only after exact-head hosted checks pass.
+
+
+## PR #44 current-parent rebase and dependency/MSRV gate refresh — 2026-12-22
+
+- PR #43's final pushed head is `880de633d03a51fc725e7d0364d918313ecb81c9`; PR #44 was replayed from its previous parent `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc` onto that exact head. Twelve PR-specific commits replayed; the only conflict was append-only checkpoint history, with both parent and historical PR #44 evidence retained.
+- Unique functional change remains the single implementation-plan document `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`; no Rust source, tests, Cargo files, dependencies, workflow, credential, permission, or runtime changes.
+- Header metadata now identifies exact parent PR #43 head `880de633...`. The first release target is explicitly Debian 13 Trixie; the current development host must not be treated as proof of that platform until the acceptance tests run on Debian 13.
+- Dependency gate remains fail-closed. Exact 0.6.3 and 0.5.5 package archive inspection recorded 2026-12-19 found 0.6.3 declares Rust 1.89/MPL-2.0 and 0.5.5 declares Rust 1.88/MPL-2.0. A current docs.rs release-list recheck on 2026-12-22 still lists 0.6.3 (published 2026-12-10) as latest stable. Thus 0.6.3 cannot be added under current Rust 1.88 MSRV; 0.5.5 is only an evaluation candidate pending full dependency/API/advisory/license/parser audit. Raising MSRV requires separate maintainer approval and CI/toolchain policy changes.
+- The 17-section plan still excludes production implementation, credentials, dependencies, SQLite, WebAuthn ceremonies, production grants, and repository side effects. It preserves unresolved browser/origin/port/library/algorithm/IPC/package decisions until B0 evidence exists.
+- Documentation structure, exact metadata, Debian target statement, 0.6.3/0.5.5 version/MSRV/license gates, local links, and `git diff --check` **PASS**.
+- New PR #44 head and fresh hosted Guardian CI, MSRV, CodeQL Rust/Actions, and license checks remain **PENDING / UNVERIFIED** until push/read-back.
+
+## PR #44 second-pass B8 presentation-integrity amendment — 2026-12-22
+
+- Independent review found that the implementation plan's UI-integrity test row described bidi/invisible formatting generically but did not explicitly carry forward PR #43's B8 adversarial vectors and canonical-byte preservation invariant.
+- Tightened §9 and the adversarial matrix to require U+202E, U+2066–U+2069, and U+200B cases; inert text rendering; bidi isolation from trusted labels; visible escaping or rejection; proof that trusted labels/scope cannot be visually reordered or concealed; and byte-for-byte plus digest equality before/after presentation. The renderer must use a separate presentation representation and cannot normalize, strip, rewrite, or serialize a replacement AuthorizationDocument.
+- If the supported browser/rendering engine cannot meet the B8 invariant, the approval service remains non-authorizing. This is a testable acceptance gate, not a claim that the plan has already passed those tests.
+- Documentation-only. No Rust source/tests, dependencies, Cargo files, runtime, credentials, permissions, authenticator, or approval service changed. No physical FIDO2 test or enrollment is implied.
+- Local validation for the exact PR #44 head: git diff --check PASS; Markdown link check PASS; required B8 vector/invariant assertions PASS; exact parent remains PR #43 880de633d03a51fc725e7d0364d918313ecb81c9. No Rust tests rerun because Rust source and tests are unchanged.
+- Hosted checks must run on the new exact head. PR #44 remains OPEN / DRAFT / UNMERGED, and no Slice B implementation is authorized by this documentation update.
+
+
+## Incremental checkpoint — 2026-12-23: PR #44 synchronized to PR #43 strict expiry contract
+
+- Starting PR #44 head fcf54f3e9622137e280e4777635f00d183482ab0; synchronized PR #43 parent head be0a0e17b5340e90895461a0b924e2db562be0e2.
+- Advanced by a normal merge commit, preserving PR #44 history and incorporating PR #43's parent-stack changes. The append-only checkpoint merge retained the parent insertions and the complete PR #44 checkpoint suffix.
+- Updated the implementation-plan parent design and exact base references to PR #43's current head.
+- Added B7 first-admission policy: trusted UTC, checked arithmetic, a maximum 60-minute remaining lifetime, no canonical-document rewriting, and exact expiry/digest binding.
+- Specified strict equality rejection after assertion verification at the process-local serialization boundary and again inside the later Slice D durable grant transaction. The effective grant expiry is the earlier of host grant TTL and canonical document expiry; reject if the adapter/store cannot enforce it. Every later operation rejects at or after persisted grant expiry.
+- Added deterministic acceptance cases for TTL exact boundary and +1 ms, trusted-time failure, equality at both authorization boundaries, expiry between assertion and grant, grant-TTL overrun, and equality during later operation use.
+- Documentation-only change; no WebAuthn dependency, source, tests, authenticator, credentials, renderer, database, IPC, service, or production grant logic added. B8 remains open; B0 remains partial/blocked.
+- Exact head, remote read-back, unique diff, and fresh hosted checks/Codex review are recorded after push. No merge authorization follows.
+
+
+## Incremental checkpoint — 2026-12-23: PR #44 exact-head Codex acceptance follow-up
+
+- Codex reviewed PR #44 head 896bc160a05c8135a4de9b4a7d69bf8196c9f027 and reported three P2 acceptance gaps: trusted-time inconsistency/rollback was not explicitly enumerated; origin/embedding rejection vectors from PR #43 were missing from the implementation matrix; and localhost cross-port cookie plus missing/stale/wrong-session proof rejection cases were not explicit.
+- Expanded the B7 matrix to cover unavailable, uncertain, inconsistent, and rollback-suspect trusted UTC at admission, post-assertion serialization, durable grant issuance, and later operation use. All must fail closed with no result, grant, evidence, or handle as applicable.
+- Added an Origin/embedding row for crossOrigin=true, non-boolean crossOrigin values, any topOrigin member, iframe/embedded-client attempts, and origin near-misses.
+- Expanded Session/CSRF acceptance to cover cookies sent from a second localhost port regardless of attributes, ambient cookies without an explicit proof, missing/stale/expired/wrong-session/wrong-request/wrong-principal/wrong-document Authorization proofs, and cross-origin form/navigation without the explicit Authorization header.
+- These are deterministic implementation acceptance requirements; they do not claim that the session proof, approval service, trusted clock, or WebAuthn implementation exists. Documentation-only; no source, dependencies, credentials, or runtime behavior changed.
+- Fresh exact-head CI, CodeQL, license policy, and Codex review are required after this follow-up.
+
+
+## Incremental checkpoint — 2026-12-23: PR #44 session-proof lifecycle acceptance
+
+- The exact-head Codex review of PR #44 commit cb2810f3a5c8515dc8954c483dbee3af13ba5a75 cleared the prior clock, origin/embedding, and localhost cookie/session-proof rejection gaps, and identified one remaining lifecycle-coverage omission.
+- Added a dedicated session-proof lifecycle/secrecy acceptance row: the proof must never appear in URLs/query/fragments, Referer, localStorage/sessionStorage/IndexedDB, browser console, or application/error/crash logs.
+- Added deterministic invalidation cases for cancellation, proof rotation, credential/principal revocation, session replacement, and rejection of proof bound to the wrong host or challenge. Any old/invalid proof must yield no verified result.
+- These are future implementation tests for a still-unselected, unimplemented non-ambient session-proof candidate. No token, HTTP service, browser storage, code, dependency, credential, or runtime behavior was implemented.
+- Documentation-only update; exact-head CI, CodeQL, license policy, and Codex review must be rerun after push.
+
+
+## Incremental checkpoint — 2026-12-23: PR #44 session-proof scope/trust invalidation
+
+- The exact-head Codex review of PR #44 commit cc9abbde9240a06de94ffd3197bc2c40084edd55 identified one remaining lifecycle omission: a session proof itself must be revoked when approval scope/document digest or trust epoch changes while the browser session is still open, not merely rely on challenge invalidation.
+- Expanded the session-proof lifecycle acceptance row with scope/document-digest change and trust-epoch change during an open browser session.
+- The required outcome explicitly revokes the old proof; it must be unusable and yield no verified result after either transition.
+- Documentation-only. No session token, browser service, credential, source, dependency, or runtime behavior is implemented.
+- Fresh exact-head CI, CodeQL, license policy, and Codex review are required after this follow-up.
