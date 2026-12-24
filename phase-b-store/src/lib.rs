@@ -57,6 +57,7 @@ pub enum StoreError {
     SnapshotDestinationInvalid,
     SnapshotTooLarge,
     SnapshotProgressLimitExceeded,
+    SnapshotPublicationUncertain,
 }
 
 impl fmt::Display for StoreError {
@@ -122,6 +123,10 @@ impl fmt::Display for StoreError {
             Self::SnapshotProgressLimitExceeded => write!(
                 formatter,
                 "SQLite online backup did not complete within its bounded progress budget"
+            ),
+            Self::SnapshotPublicationUncertain => write!(
+                formatter,
+                "snapshot publication state is uncertain; inspect the destination before retrying"
             ),
         }
     }
@@ -351,14 +356,13 @@ impl Store {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true).mode(0o600);
         let placeholder = options.open(&snapshot_path)?;
-        let mut cleanup = SnapshotCleanup {
+        let _cleanup = SnapshotCleanup {
             path: snapshot_path.clone(),
-            keep: false,
         };
         placeholder.sync_all()?;
         drop(placeholder);
 
-        let result = (|| {
+        (|| {
             let source = self.connection.lock()?;
             let source_bytes = sqlite_database_size(&source)?;
             if source_bytes > MAX_SNAPSHOT_BYTES {
@@ -417,24 +421,34 @@ impl Store {
             let file_digest = sha256_file(file)?;
             // A same-directory hard link makes the verified snapshot visible
             // at its requested name atomically and without replacing anything.
+            // Sync the directory before reporting success. If that durability
+            // step fails, attempt to roll back the published name; report an
+            // explicit uncertain state if rollback cannot itself be confirmed.
             fs::hard_link(&snapshot_path, &destination)?;
-            verify_private_regular_file(&destination)?;
-            fs::remove_file(&snapshot_path)?;
-            File::open(&parent_dir)?.sync_all()?;
+            if let Err(publication_error) =
+                File::open(&parent_dir).and_then(|directory| directory.sync_all())
+            {
+                let rollback = match fs::remove_file(&destination) {
+                    Ok(()) => File::open(&parent_dir).and_then(|directory| directory.sync_all()),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                    Err(error) => Err(error),
+                };
+                return if rollback.is_ok() {
+                    Err(StoreError::Io(publication_error))
+                } else {
+                    Err(StoreError::SnapshotPublicationUncertain)
+                };
+            }
+            // The destination is now durably published. Staging cleanup is
+            // best-effort; a leftover hidden hard link is not a failed backup.
+            let _ = fs::remove_file(&snapshot_path);
+            let _ = File::open(&parent_dir).and_then(|directory| directory.sync_all());
             Ok(SnapshotInfo {
                 store: snapshot_store,
                 file_size_bytes,
                 file_digest,
             })
-        })();
-
-        match result {
-            Ok(info) => {
-                cleanup.keep = true;
-                Ok(info)
-            }
-            Err(error) => Err(error),
-        }
+        })()
     }
 
     /// Append one bounded, digest-linked metadata event. The event and head
@@ -553,14 +567,10 @@ impl Store {
 
 struct SnapshotCleanup {
     path: PathBuf,
-    keep: bool,
 }
 
 impl Drop for SnapshotCleanup {
     fn drop(&mut self) {
-        if self.keep {
-            return;
-        }
         for suffix in ["", "-wal", "-shm", "-journal"] {
             let mut path = self.path.as_os_str().to_owned();
             path.push(suffix);
