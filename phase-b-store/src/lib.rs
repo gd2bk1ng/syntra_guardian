@@ -272,11 +272,24 @@ pub struct StoreMetadata {
 /// This is not a signed manifest or an external rollback anchor. The file
 /// digest and copied store metadata establish only the identity and internal
 /// consistency of this snapshot; they do not authenticate freshness or origin.
+/// Whether the staging entry removal was confirmed after publication.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapshotCleanupStatus {
+    /// The staging file/sidecars were removed and the parent directory synced.
+    Confirmed,
+    /// The snapshot is published and verified, but staging cleanup was not confirmed.
+    ///
+    /// Callers must treat the destination as successfully published and must not
+    /// retry the backup solely because cleanup is unconfirmed.
+    Unconfirmed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotInfo {
     pub store: StoreMetadata,
     pub file_size_bytes: u64,
     pub file_digest: [u8; 32],
+    pub staging_cleanup: SnapshotCleanupStatus,
 }
 
 pub struct Store {
@@ -459,13 +472,12 @@ impl Store {
                 store: snapshot_store,
                 file_size_bytes,
                 file_digest,
+                // Finalized below after the staging entry and directory are checked.
+                staging_cleanup: SnapshotCleanupStatus::Unconfirmed,
             })
         })();
 
-        match cleanup.cleanup() {
-            Ok(()) => result,
-            Err(cleanup_error) => Err(cleanup_error),
-        }
+        finalize_snapshot_cleanup(result, cleanup.cleanup())
     }
 
     /// Append one bounded, digest-linked metadata event. The event and head
@@ -747,6 +759,27 @@ fn read_store_metadata(connection: &Connection) -> Result<StoreMetadata, StoreEr
             .map_err(|_| StoreError::IntegrityCheckFailed)?,
         evidence_head_digest: decode_digest(head)?,
     })
+}
+
+fn finalize_snapshot_cleanup(
+    result: Result<SnapshotInfo, StoreError>,
+    cleanup_result: Result<(), StoreError>,
+) -> Result<SnapshotInfo, StoreError> {
+    match (result, cleanup_result) {
+        (Ok(mut info), Ok(())) => {
+            info.staging_cleanup = SnapshotCleanupStatus::Confirmed;
+            Ok(info)
+        }
+        // Publication already succeeded and was fsynced. Preserve its metadata
+        // and report cleanup uncertainty separately; callers must not retry it
+        // as though the destination had not been published.
+        (Ok(mut info), Err(_cleanup_error)) => {
+            info.staging_cleanup = SnapshotCleanupStatus::Unconfirmed;
+            Ok(info)
+        }
+        (Err(original_error), Ok(())) => Err(original_error),
+        (Err(_original_error), Err(cleanup_error)) => Err(cleanup_error),
+    }
 }
 
 fn verify_snapshot_read_only(path: &Path) -> Result<StoreMetadata, StoreError> {
@@ -1399,6 +1432,33 @@ mod tests {
         assert!(
             pages_covered >= maximum_pages,
             "bounded steps must cover the full byte ceiling at 512-byte pages"
+        );
+    }
+
+    #[test]
+    fn published_snapshot_metadata_survives_unconfirmed_staging_cleanup() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        let metadata = read_store_metadata(&store.connection.lock().unwrap()).unwrap();
+        let snapshot = SnapshotInfo {
+            store: metadata.clone(),
+            file_size_bytes: 123,
+            file_digest: [0x5a; 32],
+            staging_cleanup: SnapshotCleanupStatus::Unconfirmed,
+        };
+
+        let finalized = finalize_snapshot_cleanup(
+            Ok(snapshot),
+            Err(StoreError::SnapshotCleanupUncertain),
+        )
+        .expect("durable publication must remain a successful snapshot result");
+
+        assert_eq!(finalized.store, metadata);
+        assert_eq!(finalized.file_size_bytes, 123);
+        assert_eq!(finalized.file_digest, [0x5a; 32]);
+        assert_eq!(
+            finalized.staging_cleanup,
+            SnapshotCleanupStatus::Unconfirmed
         );
     }
 
