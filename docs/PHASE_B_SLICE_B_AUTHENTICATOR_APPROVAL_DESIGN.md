@@ -1,7 +1,7 @@
 # Phase B Slice B: Authenticator Registration and Approval Ingress
 
 **Status:** Proposed design; documentation-only checkpoint
-**Parent:** PR #41, `a6b6ed4de87934194dd962e809a33fc333175c74`
+**Parent:** PR #41, `e48154407e5ad8321ae326c197203714f3a5ad6c`
 **Base design:** PR #40, `47bcf362323951ec94508130db6ec0f1a88c402a`
 **Scope:** Host-controlled maintainer enrollment, WebAuthn verification, approval presentation, and in-memory challenge lifecycle
 **Explicit boundary:** No durable grant issuance, SQLite, production capability adapters, or repository side effects
@@ -114,6 +114,16 @@ Use attestation conveyance `none` by default. Do not claim hardware-backed ident
 The implementation must explicitly handle backup-eligible and backup-state flags according to WebAuthn semantics. Synced passkeys are not to be rejected merely because they are backed up. The product's security statement is proof of a registered credential with required user verification, not proof of a particular physical device.
 
 ## 7. WebAuthn assertion policy
+
+### Bounded CollectedClientData parsing
+
+For both registration (webauthn.create) and assertion (webauthn.get), parse clientDataJSON with explicit byte and nesting limits before cryptographic processing. The parser must accept valid member ordering and unknown extension members, but reject duplicate object member names, malformed UTF-8, malformed JSON, trailing non-whitespace data, excessive size/depth, invalid member types, an invalid ceremony type, or a challenge that does not decode to the exact outstanding challenge bytes. Preserve the exact received clientDataJSON byte sequence for the WebAuthn signed-input hash; never parse and reserialize those bytes before signature verification. Compare the parsed origin exactly with the configured origin without normalization. For this initial non-embedded client, crossOrigin may be absent or the JSON boolean false only; reject true and any other type. Reject any presence of topOrigin. These rules apply equally to registration and assertion and must have duplicate-key, unknown-member/order, raw-byte, origin-near-miss, and embedding regression vectors.
+
+### Absolute document lifetime cap (B7)
+
+The canonical schema's non-zero expiry check is syntactic only; it cannot establish a time-relative maximum. Before first host-side admission or display, obtain a trusted UTC reading and require now_utc_ms < expires_at_utc_ms and expires_at_utc_ms - now_utc_ms <= MAX_AUTHORIZATION_DOCUMENT_TTL_MS, using checked arithmetic. The initial policy ceiling is **3,600,000 ms (60 minutes)** of remaining authorization lifetime. An expired document or one exceeding this ceiling is rejected before challenge creation; it must not be shortened or silently rewritten because that would change the approved canonical bytes/digest. Pin the exact expiry and digest to the approval session/challenge. The 60-minute ceiling is a maximum, not a target; shorter expiry is valid. Increasing it requires a documented B0 security review and new boundary tests.
+
+The trusted-time source and uncertainty/rollback policy remain B0 decisions. If trusted UTC is unavailable, inconsistent, or uncertain, the host must not admit or display an authorizable document and must fail closed; a monotonic clock is only for in-process elapsed deadlines. No trusted-time implementation is claimed by this design.
 
 For every approval assertion, the host verifier must check all of the following against host-side state:
 
@@ -248,6 +258,8 @@ The result must not be constructible from model input, deserialized from an agen
 
 Slice B must keep this result disconnected from grant issuance. Slice D will define how a durable transaction consumes the challenge/event, creates a grant, appends evidence, and returns an opaque handle only after commit.
 
+At the Slice D durable issuance boundary, the coordinator must recheck the canonical document's absolute expiry inside the same serialized durable transaction that consumes the authorization event and creates the grant. Obtain trusted UTC after acquiring the transaction's serialization boundary and immediately before inserting/activating the grant; require now_utc_ms < AuthorizationDocument.expires_at_utc_ms. The persisted grant expiry must be no later than the canonical document expiry. If the document expires after assertion verification but before this transaction, abort with no grant, no grant-issued evidence, and no returned handle; do not convert the earlier Slice B verified result into a late grant. An unavailable, inconsistent, uncertain, or rollback-suspect trusted-time reading aborts issuance. Every later operation must continue to enforce the persisted grant expiry at the host boundary. This is a Slice C/D requirement, not an implementation or durability claim for Slice B.
+
 ## 13. Verification plan and acceptance gates
 
 Tests must use synthetic credentials, deterministic clocks, fake host configuration, and an isolated fake store. No real maintainer secret, live GitHub request, paid model API, or external service is required.
@@ -277,7 +289,9 @@ Tests must use synthetic credentials, deterministic clocks, fake host configurat
 - Bidirectional controls, zero-width characters, and invisible formatting cannot visually rewrite authority-bearing labels.
 - Include U+202E, U+2066–U+2069, and U+200B test vectors; verify that untrusted task text cannot visually reorder host-verified identity/policy fields, and that the exact underlying document bytes/digest remain bound.
 - A changed task, candidate commit, repository, path, budget, policy digest, egress rule, expiry, or trust epoch invalidates the challenge.
+- First host-side admission rejects an expiry at/past trusted UTC and any remaining lifetime greater than 3,600,000 ms; the exact 60-minute boundary is accepted, and a value one millisecond above it is rejected.
 - If the document expires after challenge creation but before the assertion's final authorization decision, no verified result is produced, even when the separate monotonic challenge deadline has not elapsed; unavailable or uncertain trusted UTC also produces no result.
+- If a document expires after assertion verification but before the Slice D durable grant transaction obtains/uses its serialization boundary, the transaction produces no grant, no grant-issued evidence, and no handle. Trusted UTC unavailable, inconsistent, uncertain, or rollback-suspect at issuance also aborts.
 - Cross-origin requests, invalid Host headers, CSRF attempts, and non-loopback access are rejected.
 - A service on a different `localhost` port cannot receive or use the approval-session proof: no Cookie-based session credential is set; the token is not sent automatically to another port; cross-origin form/navigation requests without the explicit authorization header fail; and CORS does not authorize the other origin.
 - The session proof is absent from URLs, referrers, persistent browser storage, crash/error logs, and diagnostic output; token expiry, one-session binding, and invalidation are tested.
