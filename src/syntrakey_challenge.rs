@@ -6,8 +6,9 @@
 //! when this process exits; it is not restart-safe or multi-process storage.
 //!
 //! The caller must verify the WebAuthn assertion before calling \`consume\`.
-//! The consume operation is the final in-process serialization point for
-//! one-time challenge use. Durable authorization-event consumption and grant
+//! The consume operation serializes access to this challenge map only; it
+//! does not serialize credential revocation or trusted-UTC expiry checks.
+//! Durable authorization-event consumption and grant
 //! issuance remain a separate future transaction boundary.
 
 use std::collections::HashMap;
