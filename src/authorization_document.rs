@@ -386,7 +386,7 @@ fn is_code_point_in_ranges(value: char, ranges: &[(u32, u32)]) -> bool {
         .any(|(start, end)| (*start..=*end).contains(&code_point))
 }
 
-fn is_display_unsafe_format_character(value: char) -> bool {
+pub(crate) fn is_display_unsafe_format_character(value: char) -> bool {
     is_code_point_in_ranges(value, UNICODE_17_DEFAULT_IGNORABLE_RANGES)
         || is_code_point_in_ranges(value, UNICODE_17_EXTRA_FORMAT_CONTROL_RANGES)
 }
