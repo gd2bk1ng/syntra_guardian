@@ -10,7 +10,7 @@
 
 - Repository: `gd2bk1ng/syntra_guardian`.
 - Current remote `main`: `fd5add933a629312aec7d0fa0219f859e4fa680e`.
-- Local `main` branch ref on `SYNTRA-RIG-01` was advanced by fast-forward from `52ebdcdae7ad5b8e9ff7146f8439ddbe67b86150` to the exact `origin/main` SHA above. The old local ref was 48 commits behind and had no local-only commits.
+- Local `main` branch ref on `local workstation` was advanced by fast-forward from `52ebdcdae7ad5b8e9ff7146f8439ddbe67b86150` to the exact `origin/main` SHA above. The old local ref was 48 commits behind and had no local-only commits.
 - `main` is protected. Do not push directly to it; continue through isolated, reviewable branches and pull requests.
 - PR #71, `ci: lock Clippy dependency resolution`, is merged. Its merge commit is `ea8cb4ea629f9e3063abfb6e7fab14ec56f264a9`; Guardian CI and CodeQL passed on exact head `a8df5341ca9dab9dc226df10ba3e0ef1f22b2fda`. The current `main` is 26 commits ahead of that merge and contains it.
 - PR #34, Phase A engineering contracts, is merged. Its accepted scope is design-only and permits the narrowly bounded in-process Phase B experiment; it does not grant production authority.
@@ -40,7 +40,7 @@
 
 ### Local rig preservation
 
-- The primary working directory `SYNTRA-RIG-01/syntra_guardian` remains on `docs/g3-4-installation-packaging` at `188cb7107de1345e62d4669d26aaa6775ba0ad69`; it was not switched or reset.
+- The primary working directory `~/syntra_guardian` remains on `docs/g3-4-installation-packaging` at `188cb7107de1345e62d4669d26aaa6775ba0ad69`; it was not switched or reset.
 - These six untracked G3 evidence roots remain present and untouched: `.g3-resource-repeat-current`, `g3-incomplete-input-20261206-060317/`, `g3-live-reviews-20261206-054250/`, `g3-patch-budget-20261206-063220/`, `g3-repeat-20261206-055544/`, and `g3-resource-repeat-20261206-074514/`.
 - Other existing review and documentation worktrees were inspected and left intact. The `docs/g3-4-control-reconciliation` and `docs/pr73-branch-inventory-correction` worktrees were clean at their recorded heads; no worktree, local evidence directory, or remote branch was deleted.
 
@@ -1124,6 +1124,814 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Fresh exact-head CI, CodeQL, license policy, and Codex review are required after this follow-up.
 
 
+
+
+## Incremental checkpoint — 2026-12-14: PR #45 SyntraKey foundation assessment rebased onto current Slice B plan
+
+### Parent and branch reconciliation
+
+- PR #45 `docs(agent): add SyntraKey authenticator foundation assessment` was rebased from its recorded remote head `9e27e2500e1f6b3a02a2bea9cabd8d4e3df5f787` onto the updated PR #44 implementation-plan head `ddc23cccba65035a5303e7b2b5668b4185468255`.
+- The rebase paused on the SyntraKey amendment because PR #44 had independently updated the WebAuthn candidate evidence from 0.6.2 to 0.6.3/0.5.5. The conflict was resolved by retaining the newer PR #44 MSRV evidence and preserving PR #45's separate authenticator-role, candidate, UHID, ClientPIN, and licensing assessment. The existing rebase was continued; it was not restarted.
+- Rebased PR #45 head before this append-only checkpoint: `d1aa01b2aabb33e54db7b957de3362813e91f02a`. The replayed SyntraKey amendment is `50d4b7c`; the rebased assessment document is retained in the same PR diff.
+- Exact base: `architecture/phase-b-slice-b-implementation-plan` at `ddc23cccba65035a5303e7b2b5668b4185468255`.
+- Original remote PR #45 head remains `9e27e2500e1f6b3a02a2bea9cabd8d4e3df5f787` until a force-with-lease push is completed and read back.
+
+### Conflict-resolution result and scope
+
+- `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` now records the latest observed `webauthn-rs` 0.6.3 release as Rust 1.89/MPL-2.0 and incompatible with Guardian's current Rust 1.88 MSRV; 0.5.5 remains a Rust-1.88-compatible B0 evaluation candidate only. Neither version is selected or approved, and no MSRV increase is authorized.
+- The same plan retains the distinct SyntraKey authenticator role and its separate B0 gates: exact browser-to-UHID interoperability, external/roaming classification, CTAP2 ClientPIN, actual UP/UV behavior, physical-key comparison, and explicit licensing/foundation decision. `soft-fido2` remains an AGPL-3.0 reference, not an approved dependency; `passkey-rs` remains a permissive reference with the documented UHID/ClientPIN gaps.
+- The unique PR #45 feature diff is documentation-only: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` and `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`. This checkpoint adds `docs/DEVELOPMENT_CHECKPOINTS.md` as the append-only operator log.
+- No source, tests, dependencies, lockfiles, credentials, workflows, package configuration, permissions, runtime behavior, approval service, or SyntraKey prototype changed. No B0 implementation, production authority, merge, release, or SOC 2 certification is authorized by this documentation checkpoint.
+
+### Verification and next gate
+
+- Rebase completed successfully; no unresolved index entries or conflict markers remain.
+- `git diff --check` against the updated PR #44 base: **PASS**.
+- Relative Markdown link validation on the two feature documents: **PASS** (2 files checked, 0 missing relative links).
+- Rust format/check/test/Clippy were not rerun because this PR changes documentation only; no Rust source or dependency changed.
+- Fresh exact-head hosted Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and Dependabot checks are required after push. The historical Guardian CI run on old head `9e27e25` is not evidence for the rebased head.
+- Keep PR #45 **DRAFT**. Push only with a force-with-lease against old remote head `9e27e2500e1f6b3a02a2bea9cabd8d4e3df5f787`, verify the remote read-back and PR base, then poll exact-head checks. Keep all B0 implementation decisions and SyntraKey adoption separately gated.
+
+
+## Incremental checkpoint — 2026-12-14: PR #45 SyntraKey amendment rebased onto current PR #44
+
+### Parent and rebase reconciliation
+
+- PR #45 was rebased from its immediately previous parent PR #44 head `ddc23cccba65035a5303e7b2b5668b4185468255` onto updated PR #44 head `1d8d80781265ff60ee3be35f101aba4a10951646`.
+- All four PR-specific commits replayed. The only conflict was the append-only checkpoint tail; it was resolved by retaining the updated PR #44 implementation-plan checkpoint and prior PR #45 SyntraKey checkpoint. The plan document auto-merged; no historical checkpoint was deleted or rewritten.
+- Updated the plan's parent implementation-plan metadata to PR #44 `1d8d807...`, while retaining the separate design basis PR #43 `d120686...`.
+- Updated the SyntraKey assessment parent checkpoint to PR #44 `1d8d807...` and recorded an evidence refresh date of 2026-12-14.
+- Local PR #45 head after metadata/evidence refresh: `d12e1a92376cdf3eb0a63eac00592ebb64fe6e5c`; exact merge base equals PR #44 `1d8d807...`.
+
+### Evidence and scope
+
+- The plan continues to distinguish Guardian as WebAuthn RP, browser as WebAuthn client, and SyntraKey as a separate FIDO2/CTAP2 authenticator. Linux UHID remains a candidate integration path, not a verified platform claim.
+- The refreshed assessment records `webauthn-rs` 0.6.3 as the latest observed RP candidate (Rust 1.89, MPL-2.0) and 0.5.5 as a Rust-1.88-compatible evaluation candidate only. Neither is approved or selected. Guardian's current MSRV remains Rust 1.88; any increase requires a separate maintainer decision and CI/toolchain change.
+- SyntraKey implementation remains blocked pending explicit licensing, protocol completeness, actual UP/UV and ClientPIN semantics, browser-to-UHID interoperability, credential/key protection, service boundary, packaging, and independent review gates. `soft-fido2` remains an AGPL-3.0 reference, not an approved dependency; `passkey-rs` remains a permissive reference with documented virtual-UHID/ClientPIN gaps.
+- Unique PR #45 patch remains documentation-only: `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`, `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`, and this append-only checkpoint log. No source, tests, dependencies, credentials, workflows, permissions, runtime behavior, SyntraKey prototype, or production integration changed.
+
+### Validation and remote handoff
+
+- `git diff --check` **PASS**; no conflict markers or trailing whitespace; relative Markdown link validation **PASS**.
+- Rust gates were not rerun because this rebase and evidence refresh change documentation only. The earlier exact PR #45 head `3d26752...` had Guardian CI and CodeQL pass, but those results do not apply to this new head.
+- PR #45 remote branch remains at previous head `3d26752c158ce9891aaf03e5f5f5ef59cd803131` until a force-with-lease push is performed and read back. Its base must resolve to PR #44 new head `1d8d807...` before push.
+- PRs #40–#44 must be pushed and pass fresh exact-head hosted checks in order before PR #45 is pushed. Keep PR #45 **DRAFT**; no authenticator dependency, implementation, merge, release, or production authorization is approved.
+
+
+## Incremental checkpoint — 2026-12-14: PR #45 pushed against verified PR #44 parent
+
+### Exact state and parent verification
+
+- PR #44 exact head `1d8d80781265ff60ee3be35f101aba4a10951646` is the current parent. Its fresh hosted Guardian CI run #376 passed stable format/check/test/Clippy and Rust 1.88 MSRV; CodeQL run #97 passed Rust and Actions.
+- PR #45 was rebased onto that exact parent. Local worktree `/tmp/syntra-guardian-pr45-rebased` is clean; local branch `review/pr45-rebased-checkpoint` has exact head `ec93568b56d72410e829243c9747610c4f760d06` before this checkpoint append. Merge-base and `git diff --check` passed.
+- The unique PR #45 patch at that checkpoint contains only `docs/DEVELOPMENT_CHECKPOINTS.md`, `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`, and `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`.
+- Before push, remote branch `architecture/syntrakey-foundation-b0-amendment` was read as old head `3d26752c158ce9891aaf03e5f5f5ef59cd803131`. A force-with-lease push succeeded and `git ls-remote` read-back exactly matched `ec93568b56d72410e829243c9747610c4f760d06`.
+- PR #45 metadata was refreshed: base branch `architecture/phase-b-slice-b-implementation-plan`, base SHA `1d8d80781265ff60ee3be35f101aba4a10951646`, head SHA `ec93568b56d72410e829243c9747610c4f760d06`; PR remains open and draft. No unresolved review threads were returned.
+
+### Fresh hosted verification for PR #45
+
+- Exact-head Guardian CI run #377 (`49346897631`) and CodeQL run #98 (`49346897622`) were created for head `ec93568b56d72410e829243c9747610c4f760d06`.
+- At checkpoint time, stable format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions were all **IN PROGRESS**. These are the required exact-head gates; parent checks are not substitutes.
+- This checkpoint is documentation-only. No source, tests, dependencies, lockfiles, credentials, workflows, permissions, runtime behavior, SyntraKey prototype, production integration, merge, or release changed or was authorized.
+- Keep PR #45 **DRAFT**. Poll the exact-head runs above; if any fail, inspect the failing job and make only a minimal, verified correction. Do not advance to implementation or merge without separate approval.
+
+
+## Incremental checkpoint — 2026-12-14: SyntraKey assessment stale decision-record correction
+
+### Audit finding and correction
+
+- A second review of PR #45's complete SyntraKey assessment found three stale references in its final decision/evidence section: an obsolete \`webauthn-rs\` 0.6.2 label, a source link to 0.6.2, and a next-work statement saying the role distinction still needed to be added to the Slice B plan.
+- Corrected the decision record to state that 0.6.3 is not approved because it declares Rust 1.89 while Guardian remains on Rust 1.88; 0.5.5 remains a B0 evaluation candidate only. Updated source references to 0.6.3 and 0.5.5 manifests.
+- Corrected the next-work statement: the RP/client/authenticator role distinction and SyntraKey gates are already incorporated in the Slice B plan. Remaining work is read-only B0 compatibility preflight; no dependency, prototype, cryptographic code, service, packaging, or production integration is authorized.
+- A targeted stale-reference scan found no remaining \`webauthn-rs 0.6.2\` decision/source references or obsolete "incorporate the role distinction" instruction.
+
+### Verification and hosted-check handoff
+
+- Before this correction, PR #45 head \`133af1397995477ebfe9066f470edc80486b2d2a\` had Guardian CI run #378 stable and Rust 1.88 jobs **PASS**, CodeQL Actions **PASS**, and CodeQL Rust **IN PROGRESS**. Those results do not apply to the correction commit that follows.
+- The correction is documentation-only. \`git diff --check\` and relative-link validation for both feature documents pass; exact parent remains PR #44 \`1d8d80781265ff60ee3be35f101aba4a10951646\`.
+- Push only with a force-with-lease against the recorded current remote head \`133af1397995477ebfe9066f470edc80486b2d2a\`, verify the remote SHA, then require fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions before considering PR #45 complete.
+- PR #45 remains **DRAFT**. No implementation or merge is authorized.
+
+
+## Incremental checkpoint — 2026-12-14: B0 read-only compatibility preflight (partial; blocked)
+
+### Branch, parent, and preservation
+
+- PR #45 branch: architecture/syntrakey-foundation-b0-amendment. Local worktree: /tmp/syntra-guardian-pr45-rebased; local review branch: review/pr45-rebased-checkpoint.
+- Exact PR #45 head before this documentation checkpoint: e3b18d17e226e67a0954f183ed730bb437e4e743. Exact PR #44 parent: 1d8d80781265ff60ee3be35f101aba4a10951646. The merge-base of the local PR #45 HEAD and that exact parent equals the parent SHA.
+- The local branch ref for the parent name was stale at d3448357d941c7e9e04d99e9bb7f44174bfa1cb6, but git ls-remote confirmed the actual GitHub base branch at 1d8d80781265ff60ee3be35f101aba4a10951646. The exact SHA was used for validation; no rebase or branch-ref rewrite was performed.
+- Before this documentation update, PR #45 exact head e3b18d17e226e67a0954f183ed730bb437e4e743 had Guardian CI run #379 stable and Rust 1.88 jobs PASS and CodeQL run #100 Rust and Actions jobs PASS. These results apply only to that prior head; the new documentation commit requires fresh exact-head checks.
+- The primary checkout at `~/syntra_guardian` remains on docs/g3-4-installation-packaging at 188cb7107de1345e62d4669d26aaa6775ba0ad69, ahead 13/behind 46 versus origin/main, with previously existing untracked G3 evidence directories. It was not modified, reset, cleaned, or switched. All existing worktrees and untracked evidence were preserved.
+
+### Verified host and browser observations
+
+- Connected host: Linux Mint 22.3 Zena (Ubuntu Noble base), x86_64, kernel 7.0.0-44-generic. This is not the intended Debian 13 Trixie first-release target; Debian 13 package/browser/runtime verification remains outstanding.
+- Host Rust/Cargo: 1.99.1. Installed rustup toolchains: stable 1.99.1 and 1.85.0. Rust 1.88 is not installed locally.
+- Firefox 162.0, package 162.0+linuxmint1 from the Linux Mint Zena upstream repository.
+- Google Chrome 159.0.8154.58, package 159.0.8154.58-1 from Google's stable APT repository.
+- A static no-secret page was served only on 127.0.0.1:18765. Both browsers were run headless and reported isSecureContext=true, PublicKeyCredential available, navigator.credentials available, and create/get methods present. The platform-authenticator availability API returned false in both headless runs; this does not establish platform-authenticator availability in a normal interactive desktop session.
+- No navigator.credentials.create() or navigator.credentials.get() call was made. No credential, account, challenge, registration, assertion, or authenticator ceremony was created or attempted. This probe establishes API presence and loopback secure-context treatment only.
+
+### UHID readiness and interoperability
+
+- /dev/uhid exists as character device 10:239, owner/group root:root, mode 0600. The installed kernel config reports CONFIG_UHID=m and CONFIG_HIDRAW=y; modinfo locates uhid.ko.zst, but /sys/module/uhid and /sys/class/misc/uhid were absent during inspection, so the module was not loaded.
+- /dev/hidraw0 and /dev/hidraw1 are root-only mode 0600. No geckodriver, chromedriver, Selenium, or Playwright was found.
+- No UHID virtual authenticator was created or exposed, and no browser-to-UHID test was attempted. External/roaming classification, CTAP HID/CTAP2, ClientPIN, real UP/UV, cancellation, and physical FIDO2 key comparison remain untested. Device permissions and kernel state were not changed.
+
+### RP candidate resolution and build blocker
+
+- A separate scratch project under ~/.syntra-guardian/b0-preflight-20261214/webauthn-rs-0.5.5-resolution pinned webauthn-rs exactly to 0.5.5. Guardian Cargo.toml, Cargo.lock, source, CI, and configuration were not changed.
+- Cargo resolved 101 dependency packages for x86_64-unknown-linux-gnu with incompatible-rust-versions fallback. No dependency that declared rust-version declared a value above 1.88; 13 packages omit rust-version. webauthn-rs and webauthn-rs-core 0.5.5 declare Rust 1.88 and MPL-2.0. All 101 resolved packages exposed license metadata, but no legal licence compatibility decision was made.
+- The normal dependency graph includes webauthn-rs-core 0.5.5 and OpenSSL (openssl 0.10.82, openssl-sys 0.9.118). A cargo check attempt using host Rust 1.99.1 stopped in openssl-sys because the host has OpenSSL runtime 3.0.13 but lacks libssl-dev and openssl.pc. No system package was installed. This is an environment prerequisite blocker, not a Rust compilation failure finding.
+- cargo-audit is not installed, so no full RustSec audit of the 101-package graph was performed. The reviewed upstream GHSA-22w3-693w-x895 affects webauthn-rs-core/webauthn-authenticator-rs through 0.5.4 and is patched in 0.5.5; the reported origin-suffix issue concerns subdomain-origin allowance, disabled by default. This single advisory check is not a full graph audit.
+- No actual Rust 1.88 build was run because that toolchain is not installed. The 13 dependencies without declared rust-version remain unverified for MSRV compatibility.
+
+### Evidence and integrity
+
+- Evidence directory: ~/.syntra-guardian/b0-preflight-20261214/.
+- SHA-256: localhost probe HTML b595386b5289d4c2743c7337e1475234a00ed956beefd310dc3049bea4a2274c.
+- SHA-256: Chrome DOM output 6753ae4e5ad69d7f43c19e9497bb727c8cfca606eae2ffb8efa34547e1983f27.
+- SHA-256: Firefox screenshot 54656504428d0485b018b83264bd70085eea1f38aee27e070fee2891cc957d0c.
+- SHA-256: isolated Cargo.lock 611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9.
+- SHA-256: Cargo metadata 750e63981e3926ba9d37cba427b704d9f8f60ad12e0052cb5f4200536435bf19.
+- SHA-256: normal dependency tree b9e64f9180069c1b69a4eeea227db412244ba21618830eded3f50c9c0f6d2454.
+- SHA-256: failed cargo-check log 2a4c1ec2403e64e29d39bb45707812aeab21073ca25f747a32744f0b128d7963.
+
+### Documentation correction and validation
+
+- During the local documentation edit, an intermediate script accidentally wrote the assessment text into the implementation-plan path. This was detected before commit or push. The plan was restored from the exact verified PR #45 HEAD e3b18d17e226e67a0954f183ed730bb437e4e743, then the intended plan changes were reapplied separately. The file headers and paths were rechecked; no remote state was affected.
+- Intended changes are documentation-only: this checkpoint log, PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md, and SYNTRAKEY_FOUNDATION_ASSESSMENT.md. No Guardian source, tests, dependencies, lockfiles, credentials, package configuration, runtime behavior, GitHub permissions, branch protection, or rulesets changed.
+- B0 result: PARTIAL / BLOCKED. The localhost API/secure-context probe and dependency resolution are recorded, but the actual dependency build, Rust 1.88 verification, full advisory scan, exact-byte/parser/API review, Debian 13 matrix, real WebAuthn ceremonies, and browser-to-UHID interoperability remain incomplete.
+- Keep PR #45 DRAFT and unmerged. The 0.5.5 candidate remains unselected and unapproved; 0.6.3 remains incompatible with the current Rust 1.88 MSRV. The B0 gate remains closed. No SyntraKey prototype, custom CTAP/cryptography, service, packaging, or production integration is authorized.
+- Before pushing this checkpoint, re-read the exact remote feature-branch head and use a force-with-lease against e3b18d17e226e67a0954f183ed730bb437e4e743. Verify remote SHA, PR base/head, and draft state. Require fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions after push.
+
+
+## Incremental checkpoint — 2026-12-14: exact webauthn-rs 0.5.5 API and client-data parser review
+
+### Exact source and isolated parser test
+
+- The 0.5.5 crates were downloaded by the isolated scratch dependency resolution; review used the exact local registry sources for webauthn-rs 0.5.5, webauthn-rs-core 0.5.5, and webauthn-rs-proto 0.5.5.
+- The candidate lockfile resolves serde_json 1.0.157. A separate scratch parser probe pinned webauthn-rs-proto exactly to 0.5.5 and serde_json to the same resolved 1.0.157; it compiled and ran without depending on OpenSSL.
+- Parser results: a unique unknown top-level field was accepted; duplicate recognized fields type and challenge were rejected; a duplicate unknown top-level field was accepted and the last value was retained in the flattened unknown_keys map. This is a concrete failure against Guardian's blanket duplicate-key rejection requirement.
+- Source inspection found that the RP core retains the original clientDataJSON bytes and computes the client-data hash over those original bytes. Exact-byte hashing is therefore present in this version's source path; it does not fix the duplicate-unknown-key acceptance.
+- SHA-256 of parser probe log: b843e3fdca8b25ac12b7bcae11de8fb1886ca3f5c8d3d7dd134e91fea34d0cf2.
+- SHA-256 of parser probe Cargo.lock: 751f68c669e92ebc303b3cd5829f5789f9228b05aac846e6ecc141660484c8e5.
+- SHA-256 of parser probe source: 797798dae8e282c6b4b61fb231ac5aeb6f2678473f95eb95146b630fec60c30f.
+
+### Required-UV API distinction
+
+- The generic high-level start_passkey_registration path sets UserVerificationPolicy::Required, authenticator_attachment(None), and require_resident_key(false). The corresponding start_passkey_authentication path also requests Required. The source documentation describes passkeys as supporting any cryptographic authenticator, including security keys. This is a plausible high-level route for a future external FIDO2 authenticator without forcing platform attachment or resident keys, but real virtual-USB behavior remains untested.
+- The specialized start_securitykey_registration and start_securitykey_authentication paths set UserVerificationPolicy::Preferred by default; only the opt-in dangerous user-presence-only feature changes that to Discouraged_DO_NOT_USE. The source documentation says security-key UV is not guaranteed. Do not use these helpers for Guardian's mandatory-UV single-ceremony authorization design without a separately proven enforcement strategy.
+- No source, dependency, or API implementation was changed. These are evaluation findings only.
+
+### Environment and next gate
+
+- Read-only inspection found no Docker, Podman, nerdctl, Distrobox, systemd-nspawn, or debootstrap executable. There is no discovered local disposable Debian 13 container path on this rig.
+- APT lists libssl-dev 3.0.13-0ubuntu3.18 as available, but it remains uninstalled. cargo-audit remains unavailable. No system package or tool was installed.
+- B0 remains PARTIAL / BLOCKED. Before 0.5.5 can be considered, Guardian needs a strict bounded duplicate-key pre-validation strategy, full dependency advisory scan, a reproducible Rust 1.88 build, and exact Debian 13/browser and authenticator interoperability evidence. The generic passkey helper path and security-key helper limitation must be covered by named tests if the candidate proceeds.
+- Keep PR #45 DRAFT and unmerged. No candidate dependency is selected, no parser implementation is authorized, and no Slice B/SyntraKey implementation is authorized by this checkpoint.
+
+
+## Incremental checkpoint — 2026-12-14: local rig and GitHub state reconciliation
+
+### Connection and preservation
+
+- Desktop Commander device `local workstation` (device identifier redacted) reconnected and accepted read-only inspection commands.
+- The primary checkout remains `~/syntra_guardian`, branch `docs/g3-4-installation-packaging`, HEAD `188cb7107de1345e62d4669d26aaa6775ba0ad69`. Its configured upstream is `origin/main` (SHA `19c1bed9b2a1f3f70e47ab12cf902efed9cb21e2`); after a non-pruning `git fetch origin`, it remains 13 commits ahead and 46 behind that mainline reference. The same local HEAD is also present at `origin/docs/g3-4-installation-packaging`; the local branch's upstream configuration was not changed.
+- Six pre-existing untracked G3 evidence paths remain untouched: `.g3-resource-repeat-current`, `g3-incomplete-input-20261206-060317/`, `g3-live-reviews-20261206-054250/`, `g3-patch-budget-20261206-063220/`, `g3-repeat-20261206-055544/`, and `g3-resource-repeat-20261206-074514/`.
+- The primary checkout was not switched, rebased, reset, cleaned, committed, or otherwise modified. No untracked evidence was moved or deleted.
+- The earlier statement that `/tmp/syntra-guardian-pr45-rebased` was absent was incorrect: Git worktrees use a `.git` file, not necessarily a `.git` directory. The worktree exists and is registered; no replacement worktree was created.
+
+### Ordered Slice B worktree and GitHub reconciliation
+
+- PR-specific worktrees #42–#45 all exist, are clean, and have exact local HEAD = configured remote feature-branch SHA:
+  - PR #42: `be0ec7be7f77a96cbd7734b5a80b7084a85f6213`.
+  - PR #43: `d120686592c24997896a0747ae73d58e9e7464a2`.
+  - PR #44: `1d8d80781265ff60ee3be35f101aba4a10951646`.
+  - PR #45: `9b990ab68fc86455c3b35fa88563486fe4f90a20`.
+- PR #45's exact base is PR #44 head `1d8d80781265ff60ee3be35f101aba4a10951646`; the local merge-base equals that SHA. The remote feature branch and local PR #45 worktree were unchanged during reconciliation.
+- GitHub confirms PRs #42–#45 remain open, draft, unmerged, and mergeable. Their unique diffs are documentation-only. Exact-head Guardian CI and CodeQL runs completed successfully for all four PRs: #42 runs #374/#95; #43 #375/#96; #44 #376/#97; #45 #381/#102. No unresolved review threads were returned for these PRs.
+- PR #45's three changed files remain `docs/DEVELOPMENT_CHECKPOINTS.md`, `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`, and `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`. No PR, branch, or worktree was merged, rebased, or rewritten during this reconciliation.
+- Later repository history was checked rather than conflated with the B0 stack: PR #73 is merged; PR #74 and #75 are merged; PR #72 is closed without merge. Their separate documentation worktrees/branches were left untouched. The active B0 handoff remains PR #45 atop the exact PR #44 plan.
+
+### Current read-only host observations
+
+- Host remains Linux Mint 22.3 Zena, x86_64, kernel `7.0.0-44-generic`; this is not the Debian 13 Trixie release target.
+- Host Rust and Cargo are `1.99.1`; Firefox is `162.0`; Google Chrome is `159.0.8154.58`.
+- `cargo audit` is unavailable. `libssl-dev` is not installed; `pkg-config` cannot find OpenSSL and `/usr/include/openssl/ssl.h` is not readable. The previously recorded isolated candidate build blocker therefore remains.
+- `/dev/uhid` exists as a character device owned by `root:root`, mode `0600`. No device permissions or kernel configuration were changed.
+- The existing B0 evidence directory and parser probe outputs remain present. Browser profile contents were not inspected or copied; no credentials or private browser data were included in this checkpoint.
+
+### B0 decision and next gate
+
+- The exact `webauthn-rs 0.5.5` parser finding remains blocking: duplicate unknown top-level client-data keys are accepted. No candidate dependency is selected or approved; no parser implementation, SyntraKey prototype, or Slice B implementation is authorized.
+- B0 remains **PARTIAL / BLOCKED** pending a bounded strict duplicate-key pre-validation strategy, reproducible Rust 1.88 verification, a complete dependency advisory scan, Debian 13/browser matrix, and actual browser-to-UHID/UP/UV interoperability evidence.
+- No system package was installed, no device permission was changed, and no system service/container runtime was installed. Before installing `libssl-dev` or `cargo-audit`, inspect the package transaction and obtain explicit confirmation for those system-level changes. Do not install additional packages or broaden device access without separate approval.
+- PR #45 remains **DRAFT** and unmerged. This checkpoint is documentation-only; it authorizes no dependency adoption, implementation, release, or production-security claim.
+
+
+## Incremental checkpoint — 2026-12-14: RustSec audit and local tooling progress
+
+### Local audit tooling
+
+- The rig connection remained available. The user-level install `cargo install --locked cargo-audit --version 0.23.0` completed successfully; installed binary reports `cargo-audit-audit 0.23.0` at `~/.cargo/bin/cargo-audit`. No system package, privilege escalation, or Rust toolchain was installed or changed by this operation.
+- The first `cargo audit --no-fetch` attempt was intentionally non-networked and could not run because the advisory database had not yet been initialized. It did not produce an audit result. The subsequent normal `cargo audit` fetched the official RustSec advisory database and completed successfully.
+- RustSec advisory database revision: `7cd1422bbafa6933e799b7fe817d744cbf946ead`; database working tree was clean. The database reported 1,645 loaded security advisories at scan time.
+
+### Candidate dependency audit
+
+- Audited the isolated `webauthn-rs 0.5.5` evaluation lockfile at `~/.syntra-guardian/b0-preflight-20261214/webauthn-rs-0.5.5-resolution/Cargo.lock`; no Guardian source, manifest, lockfile, or runtime configuration was changed.
+- `cargo audit` completed with exit code 0 and scanned 118 crate dependencies. Machine-readable output reports `vulnerabilities.count = 0`, `vulnerabilities.found = false`, and an empty vulnerability list; warnings are empty. This is a clean RustSec advisory result for this exact lockfile against the recorded advisory database revision, not a general security approval or substitute for source review, licence review, or compatibility testing.
+- SHA-256: candidate Cargo.toml `9470f2e445627e7a3a84e8652d69845b27fc414687183c77aad53badec05d567`.
+- SHA-256: candidate Cargo.lock `611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9`.
+- SHA-256: cargo-audit text log `46316c9293a1cf96f799d47ecdb3b418a595d9443c15637a4f7cf334c13b22bc`.
+- SHA-256: cargo-audit JSON report `c86ce36bd4b8cee762322805ccdece075f50435756c8ff96b3899e3e69821a0f`.
+
+### Build prerequisite and remaining blocker
+
+- A fresh read-only privilege check confirmed `sudo -n true` is unavailable, `libssl-dev` remains uninstalled, and `cargo-audit` was absent before the user-level installation.
+- APT simulation for the exact candidate `libssl-dev=3.0.13-0ubuntu3.18` showed one new package, zero upgrades, and zero removals. No package was installed because an interactive privilege prompt is required and no such authorization was given. Do not bypass the prompt or install it without the user's explicit approval through the host confirmation flow.
+- The isolated candidate build remains BLOCKED at `openssl-sys` because OpenSSL development headers and `openssl.pc` are unavailable. This is not evidence of a Rust source compilation defect. The prior parser finding remains independently blocking: duplicate unknown top-level client-data keys are accepted by the candidate parser.
+- B0 remains **PARTIAL / BLOCKED**. The RustSec scan is now VERIFIED clean for the exact candidate lockfile and recorded advisory DB revision, but the candidate has not passed a complete build, reproducible Rust 1.88 build, strict duplicate-key validation, Debian 13/browser matrix, or actual browser/UHID/UP/UV interoperability testing. No dependency is selected or approved.
+
+### Scope and disposition
+
+- This is a documentation-only checkpoint. No Guardian source, tests, dependencies, lockfiles, system packages, kernel modules, device permissions, services, credentials, GitHub permissions, rulesets, or branch protection were changed.
+- PR #45 remains **DRAFT** and unmerged. No SyntraKey or Slice B implementation, prototype, package, or production integration is authorized by this checkpoint.
+
+
+## Incremental checkpoint — 2026-12-14: OpenSSL prerequisite and WebAuthn candidate build
+
+### Approved system prerequisite — VERIFIED
+
+- The user explicitly approved the exact APT transaction through the Desktop Commander review panel and entered the administrator password locally. The command was `sudo apt-get install -y libssl-dev=3.0.13-0ubuntu3.18`.
+- APT installed exactly one new package: `libssl-dev:amd64 3.0.13-0ubuntu3.18`; zero upgrades, zero removals, 29 packages left not upgraded. Download size 2,410 kB; reported additional disk use 13.3 MB.
+- The command completed with exit code 0. Independent verification: `dpkg-query` reports `install ok installed 3.0.13-0ubuntu3.18`; `pkg-config --modversion openssl` reports `3.0.13`; `/usr/include/openssl/ssl.h` exists.
+- This checkpoint supersedes the earlier historical statement that libssl-dev was absent. No other package, service, kernel module, device permission, or system configuration was changed by this installation.
+- Installation evidence: `~/.syntra-guardian/b0-preflight-20261214/libssl-dev-install-20261214.log`; SHA-256 `334b5a6221fbdcda4dbf7e029f2779d6168fb6e72a9e4cfef4da9c6d59774c72`.
+
+### Isolated WebAuthn candidate build — VERIFIED on local stable toolchain
+
+- Re-ran the isolated evaluation project at `~/.syntra-guardian/b0-preflight-20261214/webauthn-rs-0.5.5-resolution` with `CARGO_BUILD_JOBS=2 cargo check --locked`.
+- Build completed successfully with exit code 0; Cargo reported `Finished dev profile` in 3m 08s. The build compiled/check-compiled `webauthn-rs 0.5.5`, `webauthn-rs-core 0.5.5`, `webauthn-rs-proto 0.5.5`, OpenSSL bindings, and the evaluation crate. No compiler warnings or errors appeared in the captured log.
+- Toolchain used: Rust/Cargo `1.99.1`. This proves the isolated candidate builds on the current local stable toolchain only. It does **not** prove a Rust 1.88 build of this separate candidate; Guardian's hosted Rust 1.88 workflow tests only the Guardian PR tree, not this isolated evaluation project.
+- Candidate manifest SHA-256 remains `9470f2e445627e7a3a84e8652d69845b27fc414687183c77aad53badec05d567`; lockfile SHA-256 remains `611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9`. No candidate manifest or lockfile was changed.
+- Build log: `~/.syntra-guardian/b0-preflight-20261214/webauthn-rs-0.5.5-cargo-check-after-openssl.log`; SHA-256 `f1cdc8e6c7725d47b68cd6dbb3477a4a1ac2aa4ce40a23b9bd7096b133fc7018` (103 lines).
+
+### Exact-head hosted checks — VERIFIED
+
+- PR #45 exact head at this checkpoint: `b636494f936df61dd5767036dab93910bc764a8f`; base remains `1d8d80781265ff60ee3be35f101aba4a10951646`.
+- Guardian CI run #383 (ID `49428334419`): stable format/check/test/Clippy **success**; Rust 1.88 MSRV check/test **success**.
+- CodeQL run #105 (ID `49428334329`): CodeQL Actions **success** and CodeQL Rust **success**.
+- These results apply to the exact documentation-only PR #45 head, not the isolated candidate build.
+
+### Remaining B0 blockers and disposition
+
+- The duplicate-unknown-top-level-field acceptance finding in `webauthn-rs-proto 0.5.5` remains unresolved and independently blocks adoption. The prior exact parser probe still stands; no parser mitigation or implementation was added.
+- A reproducible Rust 1.88 build of the isolated candidate, Debian 13 compatibility, browser-to-UHID interoperability, actual authenticator registration/authentication, and UP/UV enforcement tests remain outstanding.
+- The RustSec result remains clean for the exact candidate lockfile and recorded advisory database revision only; it is not a general security approval.
+- B0 remains **PARTIAL / BLOCKED**. No dependency is selected or approved. No parser implementation, SyntraKey prototype, or Slice B implementation is authorized.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. This checkpoint is documentation-only; no Guardian source, tests, dependencies, lockfiles, CI configuration, GitHub permissions, branch protection, or runtime behavior changed.
+
+
+## Incremental checkpoint — 2026-12-14: isolated strict JSON duplicate-key validator prototype
+
+### Prototype scope and location
+
+- Implemented only in the private local evaluation directory `~/.syntra-guardian/b0-preflight-20261214/strict-json-validator/`; it is not in the Guardian Git repository and is not wired into Guardian or WebAuthn runtime.
+- User explicitly authorized an isolated prototype and adversarial testing. No production implementation, dependency adoption, or integration was authorized.
+- The prototype uses a streaming `serde_json::Deserializer` custom `Visitor` / `MapAccess`; it does not first materialize an object/map. It decodes keys through serde_json and keeps a per-object `HashSet<String>`, rejecting duplicates before the candidate RP parser is called.
+- The API validates the original byte slice without modifying it. A future integration must validate and then pass that exact same immutable byte slice to the WebAuthn parser to preserve raw clientDataJSON bytes.
+- Requires an object root and end-of-input; error messages do not echo input content. It uses decoded JSON string equality and deliberately does not perform Unicode normalization.
+
+### Explicit bounds
+
+- Maximum input: 65,536 bytes.
+- Maximum nested value depth: 32 (root object depth 0).
+- Maximum JSON values: 8,192, including root.
+- Maximum decoded object-key size: 1,024 UTF-8 bytes.
+- Aggregate input bound limits total key/string storage; per-object sets are dropped after each object is traversed.
+
+### Adversarial regression results — VERIFIED
+
+- **29 tests passed, 0 failed**, including recognized/unknown duplicate keys, nested objects, objects inside arrays, sibling object scope, ASCII escapes, surrogate-pair Unicode, escaped slash/quote/backslash/control keys, malformed/trailing input, non-object roots, exact and over-limit byte/key/depth/value budgets, multibyte key byte lengths, and non-disclosure of submitted content in errors.
+- Most important integration regression: `serde_json::from_slice::<webauthn_rs_proto::CollectedClientData>` accepts a duplicate unknown top-level key in the same test fixture that the strict guard rejects with `duplicate JSON object key`. A unique client-data fixture passes the guard and deserializes successfully.
+- The regression test demonstrates a viable pre-validation strategy for this specific parser behavior. It does not prove complete WebAuthn security or production suitability.
+
+### Local quality and dependency checks — VERIFIED
+
+- Rust/Cargo used: `1.99.1`. Installed toolchains are stable 1.99.1 and 1.85.0; Rust 1.88 is not installed.
+- `cargo fmt -- --check`: passed.
+- `CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --all-targets -- -D warnings`: passed.
+- `CARGO_BUILD_JOBS=2 cargo test --locked --offline`: passed, 29/29.
+- `CARGO_BUILD_JOBS=2 cargo check --locked --offline`: passed.
+- `cargo audit --no-fetch`: exit 0; 45 crate dependencies scanned; zero vulnerabilities, no warnings or informational advisories in the JSON report. RustSec database revision `7cd1422bbafa6933e799b7fe817d744cbf946ead` (1,645 advisories; database worktree clean).
+- This audit result is limited to the prototype's exact lockfile and recorded advisory database revision.
+
+### Evidence hashes
+
+- `Cargo.toml`: `cb8bcc8469aa6c0cae571754d2977cd4a232c6d2b59980cbbe8c17d4a1bd7fc4`.
+- `Cargo.lock`: `6d8e0418ccf17d04dadc7b6cab74fa5e54a6d2e11a824e24e0ff53741e07cbba`.
+- `src/lib.rs`: `9036bf3aaca0ad8be2aa69653a8fffc1f9028fcecd2127ccc08f78bcba6b2329`.
+- `README.md`: `cffa93e4ff3c353d67fc8715a069a9db3391412212132a892ef2c681db8cf190`.
+- Final verification log: `beac6ed4d26da4b43baa62cdbd4c6f7420b86ea4daf0f385e9e567e92cc3bcda`.
+- RustSec JSON report: `499ac3e80e032f05d648f144f7f1f7a311c7628d2a9cc65630e5272f1818c488`.
+- Full local checkpoint transcript: `~/.syntra-guardian/b0-preflight-20261214/strict-json-validator-checkpoint.log`.
+
+### Remaining limitations / disposition
+
+- Rust 1.88 compilation of the prototype remains unverified; no toolchain was installed.
+- No fuzzing campaign, Miri, formal review, performance benchmark, browser/UHID integration, real WebAuthn ceremony, or UP/UV verification has been performed.
+- No Guardian source, tests, dependencies, lockfiles, runtime behavior, GitHub settings, permissions, or branch protections changed.
+- B0 remains **PARTIAL / BLOCKED** pending independent review, Rust 1.88 and target-platform validation, and end-to-end security tests. The candidate dependency remains unselected and unapproved.
+- PR #45 remains documentation-only, **OPEN / DRAFT / UNMERGED**. This checkpoint does not authorize production integration, dependency adoption, or merge.
+
+
+## Incremental checkpoint — 2026-12-14: deterministic mutation campaign and candidate build
+
+### Strict JSON guard adversarial campaign — VERIFIED
+
+- Added standalone private harness `src/bin/campaign.rs`; no production/Guardian code.
+- Fixed PRNG seed: `0x5eedcafed00df00d`.
+- 100,000 cases: 10,000 grammar-generated valid JSON; 30,000 injected root/nested/array-contained duplicate-key cases; 50,000 seeded byte mutations; 10,000 arbitrary binary inputs.
+- Six resource-boundary checks cover exact/over input size, exact/over depth, overlong decoded key, and over-budget values. Invalid UTF-8 is included as a seed.
+- Each mutated/arbitrary input is checked for panic via `catch_unwind`; accepted inputs must also parse as JSON with object roots. All injected duplicate cases must reject.
+- Result: **100,000 cases**; all 10,000 generated valid documents accepted; all 30,000 injected duplicate-key documents rejected; zero panics across 60,000 mutation/arbitrary-byte cases; accepted mutations also parsed as JSON objects; all six resource checks passed. Runtime approximately 2.4 seconds.
+- This is deterministic mutation-based fuzzing, not coverage-guided fuzzing. No libFuzzer/`cargo-fuzz`, AFL, coverage instrumentation, corpus minimization, or sanitizer campaign has been performed.
+
+### Final validator quality gate — VERIFIED
+
+- `cargo fmt -- --check`: pass.
+- `cargo clippy --locked --offline --all-targets -- -D warnings`: pass.
+- `cargo test --locked --offline`: 29 passed, 0 failed.
+- `cargo check --locked --offline`: pass.
+- Mutation campaign: pass, 100,000 cases.
+- `cargo audit --no-fetch --json`: valid JSON; 45 crate dependencies scanned; zero vulnerabilities; no warnings/informational advisories.
+- Evidence is preserved in `~/.syntra-guardian/b0-preflight-20261214/`; full source/evidence hashes are recorded in `strict-json-validator-checkpoint.log`.
+
+### OpenSSL prerequisite and candidate build — VERIFIED
+
+- Previously approved package is installed: `libssl-dev 3.0.13-0ubuntu3.18`. `dpkg-query` confirms installed status; `pkg-config` reports OpenSSL 3.0.13.
+- APT history records the exact install command and one package added only, with no upgrades/removals in that transaction.
+- Isolated candidate `webauthn-rs = 0.5.5` now passes `CARGO_BUILD_JOBS=2 cargo check --locked`.
+- `CARGO_BUILD_JOBS=2 cargo test --locked` compiled the full candidate graph, including `webauthn-rs-proto`, `webauthn-rs-core`, and `webauthn-rs` 0.5.5. It reports zero project tests; no tests are defined in that isolated package.
+- `CARGO_BUILD_JOBS=2 cargo clippy --locked --all-targets -- -D warnings`: pass.
+- Candidate lockfile remains unchanged (SHA-256 `611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9`). Candidate build used local Rust 1.99.1; Rust 1.88 is not installed and MSRV compatibility remains unverified.
+
+### Remaining limitations / disposition
+
+- No coverage-guided fuzzing, Miri, sanitizers, performance benchmark, independent review, browser/UHID integration, actual WebAuthn ceremony, or UP/UV verification.
+- No Debian 13 target matrix; local host is Linux Mint 22.3.
+- Guard remains isolated and unintegrated. No Guardian source/tests/dependencies/lockfiles/runtime changed.
+- B0 remains **PARTIAL / BLOCKED**. Candidate dependency remains unselected and unapproved. No production integration or merge is authorized.
+
+
+## Incremental checkpoint — 2026-12-15: coverage-guided fuzzing — VERIFIED
+
+### Isolated harness
+
+- Separate fuzz workspace: `~/.syntra-guardian/b0-preflight-20261214/strict-json-fuzz/`, importing the already-isolated validator by local path. No code or dependencies added to Guardian or the production runtime.
+- User-local tools: `cargo-fuzz 0.13.2`; Rust `1.102.0-nightly (995a63205, 2026-12-14)`, minimal profile. Stable remains default at Rust 1.99.1.
+- Target passes arbitrary bytes to the validator. If accepted, it independently parses the same bytes and asserts a JSON object root. AddressSanitizer enabled. Seed corpus covers normal client data, duplicate recognized/unknown/escaped/nested keys, invalid UTF-8, trailing data and excessive nesting; 15-token dictionary.
+
+### Bounded coverage-guided run — VERIFIED
+
+- Actual runtime approximately 126 seconds (120-second configured budget plus worker shutdown overhead).
+- **2,031,612 executions**, **1,146 instrumented coverage counters**, **3,744 feature edges**.
+- Final reported corpus 1,045 entries; retained on-disk corpus 1,060 files (including 10 initial seeds), approximately 4.3 MiB.
+- **Zero crashes, zero timeouts, zero OOM events, zero crash artifacts.**
+- Two workers; maximum input 65,537 bytes; 5-second per-input timeout; 1 GiB RSS limit.
+- Coverage counters are not a source-line coverage percentage. This bounded initial run is not exhaustive verification or a security guarantee.
+
+Reproduction command (from the fuzz workspace):
+
+```sh
+cargo +nightly fuzz run --fuzz-dir fuzz -j 2 --sanitizer address \
+  validate_client_data_json fuzz/corpus/validate_client_data_json -- \
+  -max_total_time=120 -timeout=5 -rss_limit_mb=1024 -max_len=65537 \
+  -dict=fuzz/dictionaries/client_data.dict -print_final_stats=1
+```
+
+### Post-fuzz verification — VERIFIED
+
+- Validator fmt, Clippy (`-D warnings`), offline check: pass.
+- Validator tests: **29 passed, 0 failed**.
+- Root and fuzz target formatting: pass.
+- Isolated fuzz lockfile audit: **57 dependencies, zero vulnerabilities, zero warnings/informational advisories**.
+- RustSec database revision: `7cd1422bbafa6933e799b7fe817d744cbf946ead` (1,645 advisories loaded).
+
+### Evidence and boundaries
+
+- Fuzz source, manifest, dictionary, lockfile, README, corpus and run logs are preserved in the private evaluation directory. SHA-256 hashes and the exact run output are recorded in `strict-json-validator-checkpoint.log`.
+- No Guardian source/tests/dependencies/lockfiles/workflows/settings/permissions/runtime changed. Main checkout and untracked G3 evidence remain untouched.
+- B0 remains **PARTIAL / BLOCKED**. Remaining gates include longer fuzzing, Miri, independent review, Rust 1.88 validation of the candidate, Debian 13/browser/UHID integration, real WebAuthn ceremony and UP/UV verification.
+- No dependency selection, production integration, or merge is authorized.
+
+
+## Incremental checkpoint — 2026-12-15: Miri and extended validator fuzzing — VERIFIED
+
+### Isolated validator Miri run
+
+- Installed Miri and rust-src components for the existing user-local Rust 1.102.0-nightly toolchain. Stable remains the default.
+- Exact command in the private validator workspace: `CARGO_BUILD_JOBS=2 cargo +nightly miri test --locked --offline`.
+- Result: **29 passed, 0 failed**; binary and doc-test targets contained zero tests; Miri test execution took 55 seconds; process exit code 0.
+- No Miri-detected undefined-behavior or interpreter error occurred in this test suite. This is not a formal proof and does not cover untested paths.
+
+### Extended AddressSanitizer-backed libFuzzer campaign
+
+- Reused the retained corpus and dictionary; no harness/source/dependency changes.
+- Configured 300 seconds; libFuzzer reported **303 seconds**, exit code 0.
+- Executions: **4,270,786**.
+- Final instrumented coverage counters: **1,258**; feature edges: **4,423**.
+- Final libFuzzer corpus: 1,024 entries; retained on-disk corpus: 1,258 files.
+- Crashes: **0**; timeouts: **0**; OOM events: **0**; crash artifacts: **0**.
+- Two workers; max input 65,537 bytes; per-input timeout 5 seconds; 1 GiB RSS limit.
+- This is a bounded campaign, not exhaustive verification. Coverage counters are not source-line coverage percentages and do not prove absence of vulnerabilities.
+- Exact run transcript SHA-256: `854761f53ded9734cdbac3fe41ca042ea72185f50863aa90be45d1703b76d81b`.
+
+### Post-campaign verification
+
+- Validator formatting: **PASS**.
+- Validator Clippy with warnings denied: **PASS**.
+- Validator offline tests: **29 passed, 0 failed**.
+- Validator offline check: **PASS**.
+- Fuzz workspace formatting with stable rustfmt: **PASS**.
+- Exact fuzz lockfile audit: **57 dependencies, zero vulnerabilities, zero warnings, zero informational advisories**; 1,645 advisories loaded.
+- Fuzz lockfile SHA-256 unchanged: `069ba5d5d0a506b2f6bb33a61c38632e50a7172a0ba857c6c7eef45e1101f27a`.
+- Audit JSON SHA-256: `a71dd04dd52b35bf9954bdad3fa24583d776a21aa7e5def718e8a1c5617a476c`.
+- Post-campaign verification log SHA-256: `f969b1d0fc096c8bff7fb2803f60a38fea78e7e72668dac26dde087f9801c289`.
+
+### Candidate build prerequisite and limits
+
+- `libssl-dev 3.0.13-0ubuntu3.18` is installed; OpenSSL pkg-config reports 3.0.13.
+- Isolated `webauthn-rs 0.5.5` candidate project passes `CARGO_BUILD_JOBS=2 cargo +stable check --locked --offline` on local Rust 1.99.1.
+- This does **not** verify the isolated candidate under Rust 1.88. The hosted Rust 1.88 job verifies Guardian's repository baseline, not this separate private candidate project.
+- No candidate dependency selection or production adoption is approved.
+
+### Scope and disposition
+
+- Private evaluation source, corpus, logs, audit reports and Miri build artifacts remain outside the Guardian repository.
+- This PR remains documentation-only. No Guardian source, tests, dependencies, lockfiles, workflow, runtime, GitHub permissions, or branch protection changed.
+- B0 remains **PARTIAL / BLOCKED** pending independent review, Rust 1.88 candidate validation, Debian 13/browser/UHID/real-ceremony and UP/UV gates.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. No production integration, dependency adoption, or merge is authorized.
+- Previous exact head `bc74c848563fa2b9baa8fa10b6cbded731f959a0` completed Guardian CI (stable format/check/test/Clippy and Rust 1.88 MSRV) and CodeQL Rust/Actions successfully. This documentation follow-up will require fresh exact-head hosted checks; do not reuse prior-head results as verification of the new commit.
+
+
+## Incremental checkpoint — 2026-12-15: duplicate-key fuzz oracle strengthened — VERIFIED
+
+### Review finding and harness correction
+
+- A source review found the earlier fuzz adapter only asserted that validator-accepted inputs were valid JSON objects. It did not independently assert the duplicate-key rejection invariant. The validator's deterministic tests did cover duplicate keys, but the fuzz adapter needed this additional property.
+- The private adapter now uses a separate recursive reference visitor with its own per-object decoded-key sets. It uses the same serde_json parser library but independent visitor/key-tracking code.
+- For every parseable object, the reference visitor detects duplicate decoded keys at root and nested object levels, including objects inside arrays and escaped-equivalent key spellings.
+- The fuzz property asserts that any parseable object containing duplicate decoded keys must be rejected by the validator. Any validator-accepted input must parse as a duplicate-free JSON object with no trailing data.
+- This is not an independent JSON parser. Shared serde_json parser defects are outside the reference visitor's coverage.
+- Four adapter unit tests cover root/nested/escaped duplicates, sibling-object key scope, and accepted/rejected examples.
+
+### Adapter verification
+
+- Adapter unit tests: **4 passed, 0 failed**.
+- Adapter Clippy with warnings denied: **PASS**.
+- Adapter/fuzz package locked offline check and formatting: **PASS**.
+- Miri on the adapter/reference visitor: **4 passed, 0 failed**, exit 0; 0.94-second test execution.
+- Miri log SHA-256: `e1e83ff25a79b293b4eb83234ccd8ca5233545cc8b537777abf2d3112d34a71f`.
+- Root workspace audit: 46 dependencies, zero vulnerabilities, zero warnings, zero informational advisories.
+- Exact fuzz lockfile audit: 57 dependencies, zero vulnerabilities, zero warnings, zero informational advisories.
+- Root audit JSON SHA-256: `7ab66b4a66f47eed3851307522141fbc67af8de8c0ba824ba41bc99edd347d2b`.
+- Fuzz audit JSON SHA-256: `a71dd04dd52b35bf9954bdad3fa24583d776a21aa7e5def718e8a1c5617a476c`.
+- Adapter source SHA-256: `b99531816b0baa8c3a6931cbb3c725df0cf6064996e1b7a1f0d40e8b5891ac27`.
+- Adapter manifest SHA-256: `bc03e2b58d6debfdf41ca134ea95103fd8e95645497a4b81cc6d414e6d010247`.
+- Root lockfile SHA-256: `3cccd7a70aa625d7f2fb747275ff6f29de14e05ef1c67ed9f8876c3e99cd31f3`.
+- Fuzz lockfile SHA-256: `897fc92db95d212bd68f707a6ba45b96a7bfdb5fd3b1ffad291a620d8db306bb`.
+
+### AddressSanitizer-backed campaign with duplicate-key oracle
+
+- Configured 300 seconds; libFuzzer reported **300 seconds**, exit code 0.
+- Executions: **3,132,746**.
+- Final instrumented coverage counters: **1,460**; feature edges: **5,766**.
+- Final libFuzzer corpus: 1,085 entries; retained on-disk corpus: **1,529 files**.
+- Crashes: **0**; timeouts: **0**; OOM events: **0**; crash artifacts: **0**.
+- Two workers; max input 65,537 bytes; per-input timeout 5 seconds; 1 GiB RSS limit.
+- Run log SHA-256: `3e96f066e9371e29eb6b84b4a1d3dfdecc789210202e61a55ddbac6f496ffc20`.
+- Post-fuzz verification log SHA-256: `d182a9efe1bc071aabbc973da8ded667ea313c15f632d63027637b4c4e36994f`.
+- This is bounded fuzz evidence, not exhaustive verification. The reference visitor shares serde_json's parser and is not an independent parser implementation.
+
+### Scope and disposition
+
+- All harness/source/corpus/log/audit changes are private and outside the Guardian repository.
+- No Guardian source, tests, dependencies, lockfiles, workflows, settings, permissions, runtime or main checkout changed.
+- The validator remains an isolated evaluation prototype; no production integration or dependency selection is authorized.
+- B0 remains **PARTIAL / BLOCKED** pending independent review, Rust 1.88 candidate validation, Debian 13/browser/UHID/real-ceremony and UP/UV gates.
+- The immediately preceding documentation commit `5f9432365482d62ce0b5e903f713c5b2ccb73b59` passed all four hosted checks: Guardian format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Actions and CodeQL Rust. This follow-up requires fresh exact-head hosted checks.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. No dependency adoption, production integration or merge is authorized.
+
+
+## Incremental checkpoint — 2026-12-15: isolated WebAuthn candidate Rust 1.88 validation — VERIFIED (dependency graph only)
+
+### User-authorized toolchain installation — VERIFIED
+
+- User explicitly authorized a separate user-local Rust 1.88.0 toolchain. Installed with `rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy`.
+- Exact compiler: `rustc 1.88.0 (6b00bc388 2025-06-23)`; Cargo 1.88.0; rustfmt 1.8.0; Clippy 0.1.88.
+- Existing stable 1.99.1, nightly 1.102.0-nightly, and 1.85.0 remain installed. Default remains stable 1.99.1; no default override, sudo, or system configuration change was made by this toolchain installation.
+- The previously approved `libssl-dev 3.0.13-0ubuntu3.18` prerequisite is now verified installed; pkg-config reports OpenSSL 3.0.13. Previously pending PID 416571 is no longer running.
+
+### Exact candidate Rust 1.88 checks — VERIFIED
+
+- Isolated project: `~/.syntra-guardian/b0-preflight-20261214/webauthn-rs-0.5.5-resolution`.
+- Manifest pins `webauthn-rs = "=0.5.5"`, enables its default feature set (including `attestation`), and declares Rust 1.88.
+- `CARGO_BUILD_JOBS=2 cargo +1.88.0 check --locked --offline`: **PASS**, full dependency graph compiled, including `webauthn-rs`, `webauthn-rs-core`, `webauthn-rs-proto`, OpenSSL and `openssl-sys`.
+- `CARGO_BUILD_JOBS=2 cargo +1.88.0 check --locked --offline --all-targets`: **PASS**.
+- `CARGO_BUILD_JOBS=2 cargo +1.88.0 test --locked --offline`: command **PASS**, but reports **0 tests**. The evaluation project's entry point is only `fn main() {}`; there are no application, API, or behavior tests. Do not interpret this as authenticator integration test coverage.
+- `CARGO_BUILD_JOBS=2 cargo +1.88.0 clippy --locked --offline --all-targets -- -D warnings`: **PASS**, with the same limitation: the evaluation binary is empty and no application integration is linted.
+- `cargo +1.88.0 fmt --all -- --check`: **PASS**.
+- `cargo +1.88.0 metadata --locked --offline --format-version 1 --no-deps`: **PASS**.
+- All commands used `--locked --offline`; no lockfile update or dependency fetch was permitted.
+- Manifest SHA-256 remains `9470f2e445627e7a3a84e8652d69845b27fc414687183c77aad53badec05d567`; lockfile SHA-256 remains `611005c86b1b628df302c93d13abc65c57bfda55ff18e0dfc21c79a86ee303b9`, both matching the pre-install baseline.
+- Verification log SHA-256: `855c427023ba8dc7dc1c0c71249f253ea5920db6f994331b709a1c46ee408958`.
+- Toolchain/preflight log SHA-256: `2ff00632e0b3d1cc4a64ff3afc16dfad06539904f990e4c3b4a0653edf043171`.
+
+### Exact candidate lockfile audit — VERIFIED
+
+- `cargo audit --no-fetch --file Cargo.lock`: exit 0; 118 dependencies; zero vulnerabilities, warnings, and informational advisories.
+- RustSec advisory DB revision: `7cd1422bbafa6933e799b7fe817d744cbf946ead` (1,645 advisories loaded).
+- Audit JSON SHA-256: `c86ce36bd4b8cee762322805ccdece075f50435756c8ff96b3899e3e69821a0f`.
+- This is a result for this exact lockfile and DB revision, not a general security or licence approval.
+
+### Scope, interpretation and remaining gates
+
+- **VERIFIED:** the pinned `webauthn-rs 0.5.5` dependency graph compiles under Rust 1.88.0 on Linux Mint 22.3 x86_64 with default attestation feature enabled.
+- **NOT VERIFIED:** application/API integration, browser-to-UHID interoperability, Debian 13 target behavior, real authenticator registration/authentication, UP/UV enforcement, or production readiness.
+- The duplicate-unknown-top-level-client-data-key parser finding remains unresolved. The isolated strict JSON validator is not integrated.
+- No Guardian source, tests, dependencies, lockfiles, workflows, runtime configuration, GitHub settings, permissions, or branch protections changed. Main checkout and untracked G3 evidence remain untouched.
+- No dependency selection, production integration, release, or merge is authorized. PR #45 remains **OPEN / DRAFT / UNMERGED**.
+- B0 remains **PARTIAL / BLOCKED** pending independent security review, parser mitigation/integration design, Debian 13/browser/UHID/real-ceremony testing, and UP/UV validation.
+- Previous exact PR #45 head `72e3eb44ad532f30e4fcd154ad39f44092d4d208` passed all four hosted checks. This documentation-only follow-up requires fresh exact-head CI and CodeQL checks.
+
+## Latest checkpoint — 2026-12-15: Rust 1.88 strict JSON parser-gate evaluation
+
+- The separate local strict-JSON validator evaluation now includes `tests/webauthn_parser_gate.rs`; it remains outside the Guardian repository and is not wired into Guardian or production WebAuthn runtime.
+- The valid-input integration test validates first, then deserializes the exact same immutable byte slice into `webauthn_rs_proto::CollectedClientData`. It verifies the input pointer, length, and byte contents are unchanged; no re-encoding or normalization occurs.
+- The duplicate-unknown-key integration test confirms `webauthn-rs-proto 0.5.5` accepts the duplicate when called directly, while the guard rejects it before the parser is invoked.
+- Exact Rust/Cargo 1.88.0 local verification, all commands `--locked --offline`: format check **PASS**; validator unit tests **29/29 PASS**; parser-gate integration tests **2/2 PASS**; all-targets `cargo check` **PASS**; all-targets Clippy with `-D warnings` **PASS**.
+- Evaluation `Cargo.toml` and `Cargo.lock` SHA-256 hashes are unchanged: `cb8bcc8469aa6c0cae571754d2977cd4a232c6d2b59980cbbe8c17d4a1bd7fc4` and `6d8e0418ccf17d04dadc7b6cab74fa5e54a6d2e11a824e24e0ff53741e07cbba`.
+- Final local verification log: `~/.syntra-guardian/b0-preflight-20261214/webauthn-parser-gate-rust-1.88-final-verification.log`; SHA-256 `7a4bba7b5ea6aa0d9ef96dbfd4b6119c40877fef4fc071f0b319228e899e0275`.
+- These results validate only the isolated parser-gate call sequence and its Rust 1.88 compatibility. They do not establish browser-to-UHID behavior, a real authenticator ceremony, UP/UV semantics, Debian 13 behavior, independent security approval, or production readiness.
+- No Guardian source, tests, dependency declarations, lockfiles, CI, or runtime behavior changed. No dependency selection, production integration, release, or merge is authorized. PR #45 remains **OPEN / DRAFT / UNMERGED**.
+
+## Latest checkpoint — 2026-12-16: hosted CI complete; Miri parser-gate evaluation
+
+- Exact PR #45 head `29a9acf8b2ba98d51cd37bd10863ba61e9514dd8` completed all four hosted jobs successfully: Guardian stable CI (format/check/test/Clippy), Guardian Rust 1.88 MSRV (check/test), CodeQL Rust, and CodeQL Actions. Workflow runs: Guardian CI `49685282049`; CodeQL `49685281975`.
+- The isolated strict-JSON evaluation's two parser-gate integration tests passed under Miri 1.102.0-nightly default mode: 2 passed, 0 failed. They cover duplicate unknown-key rejection before WebAuthn deserialization and the valid-data same-immutable-slice parser path.
+- Miri scope is deliberately reported as **PARTIAL**. A full 29-test Miri run was not completed: the first run's optional symbolic-alignment mode flagged a `memchr` SSE2 alignment path through `serde_json` and explicitly warned of possible false positives; the normal-mode full run passed the earlier tests but was stopped after 194.88 seconds in `rejects_value_count_over_budget` to bound compute. Do not interpret this as a full Miri pass. The resource-stress test remains covered by native tests and the bounded fuzz campaign.
+- Miri targeted log: `~/.syntra-guardian/b0-preflight-20261214/strict-json-miri-parser-gate-tests.log`, SHA-256 `314d31272ebd380c3364ee0d77936106f03887c63823f634e90b2539c6914b35`.
+- The isolated evaluation manifest/lockfile/source/test hashes are unchanged. No Guardian production code, dependencies, or runtime behavior changed. PR #45 remains **OPEN / DRAFT / UNMERGED**.
+
+
+## Latest checkpoint — 2026-12-16: exact-head hosted verification and required UP/UV acceptance matrix
+
+- Exact PR #45 head `dda790aefcbbca01a3f4900de37b1cef6da1ee52`: Guardian CI run `49686680291` completed both jobs successfully (stable format/check/test/Clippy; Rust 1.88 MSRV check/test). CodeQL run `49686680038` completed both jobs successfully (CodeQL Rust; CodeQL Actions). All four jobs are **PASS** for this exact head.
+- Added `docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md`, a design-only security acceptance contract. It defines mandatory UP+UV checks at registration and every assertion, required RP and verifier policy, no grandfathering for credentials enrolled without verified UV, fail-closed library/configuration behavior, SyntraKey UP/UV conformance, physical-key control testing, exact browser/platform evidence, and negative cases.
+- Added a cross-reference to §19 of `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`. These are documentation-only changes; no Rust source, tests, dependencies, lockfiles, features, runtime, OS permissions, UHID configuration, or GitHub settings changed.
+- The matrix is a proposed acceptance contract, not proof of enforcement. The source-level observation remains: `webauthn-rs 0.5.5` security-key convenience helpers request UV **Preferred**, while the generic passkey authentication helper requests **Required**. No API path or dependency is selected.
+- **VERIFIED:** exact-head hosted checks all green; matrix and plan cross-reference authored.
+- **UNVERIFIED / BLOCKED:** matrix review/approval, independent security review, safe adapter enforcement, physical-key interactive ceremonies, Debian 13 browser matrix, SyntraKey UHID/CTAP2 interoperability, and real UP/UV ceremonies.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. No implementation, dependency adoption, release, or merge is authorized. Main checkout and six untracked G3 evidence directories remain untouched.
+
+
+### UP/UV matrix precision correction — attestation:none
+
+- A standards cross-check against W3C WebAuthn Level 4 §5.4.7, §7.1 and §8.7 identified an important wording distinction: the parent plan sets registration attestation conveyance to `none`; the None attestation statement is empty and supplies no authenticator attestation signature or trust path.
+- The matrix now distinguishes registration from assertion. Registration still checks the returned attestation object's UP/UV flags because the RP requires UV, but those flags are not cryptographically attested under `attestation: none`. Every approval-time assertion must carry UP=1 and UV=1 in authenticator data covered by a verified assertion signature.
+- No hardware/model/provenance assurance is inferred from registration flags. The physical-key and SyntraKey real-ceremony gates remain unverified.
+- Updated the matrix and implementation-plan §19 cross-reference before treating the design as stable. Sources are linked in the matrix.
+
+
+- Follow-up wording precision: credential state records the registration request as Required and the observed UV=1 registration flag, explicitly labeled as browser-delivered under `attestation: none`, not as cryptographic authenticator attestation. Legacy records lacking that request/observation are not grandfathered.
+
+
+## Incremental checkpoint — WebAuthn UP/UV standards precision review
+
+- PR #45 branch `architecture/syntrakey-foundation-b0-amendment` was rechecked before editing: exact remote head `679e33727fdc2e894a5a8042702a4260e8be82f1`; base branch `architecture/phase-b-slice-b-implementation-plan` exact SHA `1d8d80781265ff60ee3be35f101aba4a10951646`. PR #45 remains **OPEN / DRAFT / UNMERGED**.
+- Read-only standards cross-check confirmed WebAuthn Level 3 is the W3C Recommendation dated 25 August 2026; WebAuthn Level 4 is a First Public Working Draft dated 15 September 2026. The matrix now cites Level 3 as its normative baseline and identifies Level 4 as draft-only supplemental material.
+- Corrected the distinct API option locations: registration uses `authenticatorSelection.userVerification = "required"`; assertion uses `PublicKeyCredentialRequestOptions.userVerification = "required"`.
+- Made the project's registration UP policy explicit: this approval-enrollment flow must not use conditional mediation; it requires UP=1 and UV=1 at registration. The W3C Level 3 reference now states its conditional-mediation exception accurately.
+- This is a documentation precision review, not an independent external security review. The outstanding independent security review remains **UNVERIFIED / BLOCKED**.
+- Local PR worktree: `/tmp/syntra-guardian-pr45-rebased`; branch `review/pr45-rebased-checkpoint`; pre-change HEAD exactly matched the remote PR head. Only the UP/UV matrix and this append-only checkpoint record are intended to change.
+- No Guardian Rust source, tests, dependency declarations, lockfiles, CI, runtime configuration, credentials, OS permissions, UHID configuration, GitHub settings, or main checkout changed. No dependency selection, production integration, release, or merge is authorized.
+- Local `git diff --check` passed after the matrix edit. Fresh exact-head hosted checks are required after the documentation commit/push.
+
+## Incremental checkpoint — safe passkey API source review and adapter test-oracle refinement
+
+- Before this checkpoint, PR #45 exact head `3b42956a46835b5374f24e786b10ebb017012b87` completed all four required hosted jobs successfully: Guardian stable format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, and CodeQL Actions. Workflow runs: Guardian CI `49695469152`; CodeQL `49695469157`.
+- A further read-only source review of the exact locally resolved `webauthn-rs 0.5.5` candidate identified a generic passkey API path that requests Required for both registration and assertion. The registration builder maps policy to `authenticatorSelection.userVerification`; the assertion builder maps it to `PublicKeyCredentialRequestOptions.userVerification`.
+- The high-level assertion path rejects missing UP and missing UV under Required, verifies the signature, then constructs `AuthenticationResult`. Its public `user_verified()` getter is derived from the successfully verified authenticator data. This may let a future adapter explicitly enforce UV without exposing raw authenticator data to application code, subject to exact API tests and source pinning.
+- The core library does not expose a public UP result getter; UP is enforced internally. A future adapter test must prove UP=0 returns `UserNotPresent`, UV=0 returns `UserNotVerified`, and neither produces a verified result or state transition.
+- The library's credential-ID uniqueness check is commented out. Guardian must enforce global uniqueness in its host-owned credential store before activation.
+- The security-key convenience helpers still use Preferred and remain unacceptable. The generic passkey path is only a candidate for further evaluation, not selected or approved.
+- Updated the foundation assessment and UP/UV matrix to capture these source observations and sharpen the adapter test oracle. These changes remain documentation-only.
+- This is an internal source review, not an independent external security review. Independent review, API-level tests, Debian 13/browser/physical-key/UHID ceremonies, and actual UP/UV enforcement remain **UNVERIFIED / BLOCKED**.
+- No Guardian source, tests, dependencies, lockfiles, runtime, credentials, OS permissions, UHID configuration, GitHub settings, or main checkout changed. No dependency selection, production integration, release, or merge is authorized.
+
+
+### Public checkpoint privacy correction
+
+- Host-specific workstation names, absolute home-directory paths, and the remote desktop device identifier in earlier entries are redacted in this public copy.
+- Repository refs, commit IDs, verification outcomes, and preservation decisions are retained; the private local audit record remains the source for host-specific operational evidence.
+- This correction changes documentation only and does not alter the local checkout, evidence directories, credentials, or project runtime.
+
+
+## Incremental checkpoint — 2026-12-19: PR #45 SyntraKey B0 assessment rebased onto verified PR #44
+
+### Parent and rebase provenance
+
+- PR #44 is fully verified and remains **OPEN / DRAFT** at head `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`, based on PR #43 `060bd3502bb4a51c6c01b6376ee34d3a8fc9572d`. Exact-head Guardian CI format/check/test/Clippy, Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, and third-party license policy all **PASS**.
+- PR #45 original remote head was `51c50936fe3684422331556879858cb6a5fe231c`, with old parent PR #44 head `7193531d9e457f547e4dfd33b656cdfd2fe0e353`. The remote branch was read before rebase; the original remote branch and earlier worktrees were preserved.
+- Replayed all 29 PR-specific commits from the exact old parent `7193531...` onto verified PR #44 head `7c6b2f3...`. The rebase completed all 29 commits. Two content conflicts were resolved without dropping history: (1) the shared Slice B plan kept PR #44's refreshed 2026-12-19 Rust/MSRV/crate evidence while merging SyntraKey authenticator-role and reference material; (2) append-only checkpoint conflicts retained both current PR #44 and historical PR #45 entries.
+- Rebased local head after the 29 original commits: `84ea0bd77bf649321bf8613fb2503787df6f2995`; exact merge base is PR #44 `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`; 29 PR-specific commits are present.
+- Unique PR #45 patch remains documentation-only across five files: `docs/B0_SECURITY_REVIEW_PACKAGE.md`, `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`, `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`, `docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md`, and this append-only checkpoint log.
+
+### SyntraKey and B0 evidence state
+
+- SyntraKey remains an optional, separate authenticator-side FIDO2/CTAP2 component. Guardian remains the WebAuthn relying party; the browser remains the WebAuthn client. SyntraKey does not own Guardian's RP challenge, document-digest binding, approval decision, or grants.
+- The foundation assessment now points to the verified PR #44 head and refreshes its relying-party package observation to 2026-12-19. The exact published `webauthn-rs` 0.6.3 crate manifest declares Rust 1.89/MPL-2.0; the exact 0.5.5 manifest declares Rust 1.88/MPL-2.0. 0.6.3 is not compatible with the current Guardian Rust 1.88 MSRV. 0.5.5 remains B0 evaluation-only. Neither is selected or approved; no dependency, lockfile, or MSRV change is made.
+- `soft-fido2` remains the closest functional UHID/CTAP2 ClientPIN reference but is AGPL-3.0 and not approved as a dependency. `passkey-rs` remains permissively licensed but its reviewed Linux implementation is HIDRAW client-side and does not supply the required UHID virtual-device/CTAP2 ClientPIN service path. No SyntraKey crate, source, service, package, key provider, or prototype is created.
+- The Required UP/UV matrix remains a proposed security acceptance contract. Registration UP/UV flags under `attestation: none` are browser-delivered and not cryptographically attested; every approval-time assertion must still carry signed UP=1 and UV=1 after successful verification. No real assertion ceremony has established enforcement.
+- **B0 remains PARTIAL / BLOCKED.** No independent third-party security review; no production parser integration; no API-level serialized Required-option regression tests; no interactive Debian 13 browser ceremony; no physical FIDO2 key control ceremony; no SyntraKey UHID/CTAP2/ClientPIN browser ceremony; no production credential lifecycle; and no BE/BS policy decision. The documented host evidence remains Linux Mint 22.3, not the first-release Debian 13 target. The headless localhost probe did not invoke registration/assertion or authenticator discovery.
+- The isolated strict duplicate-key JSON guard and its Rust 1.88 native/Miri/fuzz results remain outside the Guardian repository. They are not integrated into Guardian and are not independent security assurance. The full Miri suite remained incomplete as documented. No existing B0 limitation is represented as closed by this rebase.
+- `docs/B0_SECURITY_REVIEW_PACKAGE.md` now points to PR #44 exact base `7c6b2f3...`; its `As of: 2026-12-16` and evidence status are retained to avoid implying a new external review or a new ceremony.
+- All older PR #45 chronological checkpoints remain appended as historical evidence. This checkpoint supersedes their prior parent/base/head pointers, not their dated test or host observations.
+
+### Scope and validation
+
+- No Guardian Rust source/tests, dependencies, Cargo manifests/lockfiles, workflows, runtime configuration, credentials, authenticator, device permissions, UHID kernel state, GitHub permissions/rulesets, production integration, or repository operations were changed.
+- The PR #44 implementation plan remains documentation/design and does not authorize Slice B implementation. B0 remains read-only/assessment-only; SyntraKey prototype work and all production use require separate explicit approval.
+- Markdown/link validation — **PASS**: 58 links scanned across the four substantive B0/design documents; all relative links resolve.
+- Document structure — **PASS**: 1,138 lines and 46 level-two sections across the four substantive B0/design documents.
+- `cargo fmt --all -- --check` — **PASS** (no Rust source files changed).
+- `git diff --check` — **PASS**.
+- No Rust `cargo check`/test/Clippy rerun is needed for this docs-only rebase; all source/test gates are inherited from exact verified parent PR #44 `7c6b2f3...`, and PR #45 adds no Rust source/tests.
+
+### Remote handoff
+
+- PR #45 remains local only at this checkpoint. Before pushing, verify its remote branch still points to exact old head `51c50936fe3684422331556879858cb6a5fe231c`; update with an explicit `--force-with-lease` against that SHA and read back both remote head and PR base.
+- Keep PR #45 **OPEN / DRAFT / UNMERGED** and preserve B0's **PARTIAL / BLOCKED** status. Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license-policy checks must pass before considering any later action.
+
+
+## Final checkpoint — 2026-12-19: PR #45 rebased, pushed, and exact-head verification complete
+
+### Final remote identity
+
+- PR #45 head: `5c5196a8cf355d1785f96a908d4c4da0d5824f71`.
+- Parent PR #44 base: `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`.
+- The remote branch `architecture/syntrakey-foundation-b0-amendment` was read back as the exact head above; GitHub PR metadata independently reports the same head/base pair.
+- PR #45 is **OPEN / DRAFT / UNMERGED** and GitHub reports it as mergeable. It has not been marked ready or merged.
+- The original remote pre-rebase head `51c50936fe3684422331556879858cb6a5fe231c` and original worktrees were preserved. The new branch contains 29 replayed PR-specific commits plus the final lineage/evidence checkpoint commit.
+
+### Final exact-head hosted verification
+
+All required checks completed successfully for exact head `5c5196a8cf355d1785f96a908d4c4da0d5824f71`:
+
+- Guardian CI — Format, check, test, Clippy: **PASS** (run `50448083667`).
+- Guardian Rust 1.88 MSRV: **PASS** (run `50448083667`).
+- CodeQL Rust: **PASS** (run `50448083600`).
+- CodeQL Actions: **PASS** (run `50448083600`).
+- Third-party license policy — Deny unapproved licenses and preserve attributions: **PASS** (run `50448083738`).
+- Aggregate CodeQL status: **PASS**.
+
+These hosted jobs verify the Guardian repository baseline at this exact commit. They do not transform the separate local B0 candidate tests into production assurance or prove a real authenticator ceremony.
+
+### Final local documentation verification
+
+- Four substantive B0/design documents scanned: `docs/B0_SECURITY_REVIEW_PACKAGE.md`, `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`, `docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md`, and `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`.
+- Markdown links: **58 scanned; zero broken relative links**.
+- Literal escaped-newline/hyphen artifact scan: **zero matches**.
+- Document structure: **PASS** — 1,138 lines and 46 level-two sections across the four substantive documents.
+- `cargo fmt --all -- --check`: **PASS**.
+- `git diff --check` against exact PR #44 base: **PASS**.
+- PR #45 unique changes remain documentation-only. No Rust source/tests, dependencies, Cargo manifests/lockfiles, workflow, runtime, credentials, host permissions, UHID configuration, or GitHub repository settings changed.
+
+### Final security / decision status
+
+- **B0 remains PARTIAL / BLOCKED.** The strict duplicate-key validator remains isolated and is not integrated into Guardian. Independent third-party security review is not complete. API-level serialized Required-option tests are outstanding. No real interactive Debian 13 browser ceremony, physical FIDO2 control ceremony, SyntraKey UHID/CTAP2/ClientPIN browser ceremony, production credential lifecycle, or formal BE/BS policy decision has been completed.
+- The exact `webauthn-rs` 0.6.3 archive declares Rust 1.89/MPL-2.0 and is incompatible with Guardian's current Rust 1.88 MSRV. Version 0.5.5 declares Rust 1.88/MPL-2.0 but remains evaluation-only; neither is selected or approved. No dependency or MSRV change was made.
+- SyntraKey remains an optional separate authenticator-side component. `soft-fido2` remains an AGPL-3.0 reference, not an approved dependency; `passkey-rs` retains the documented Linux HIDRAW-client/UHID-server and ClientPIN feature gap. No SyntraKey source, repository, service, package, or prototype was created.
+- This final checkpoint supersedes only the prior December 19 remote-handoff instruction that said PR #45 was local-only. Earlier dated B0 observations remain historical evidence and are not rewritten as current test results.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. No dependency adoption, implementation, production integration, release, or merge is authorized by this checkpoint.
+
+## Incremental checkpoint — 2026-12-20: PR #45 SyntraKey assessment aligned to verified PR #44
+
+### Parent verification and rebase provenance
+
+- PR #44 exact head `7083de33a674ec92689132df8cbf142cbf1f56cf` was revalidated before this rebase. Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party License Policy all completed successfully on that exact head. PR #44 remains **OPEN / DRAFT / UNMERGED**.
+- PR #45 remote branch was verified at exact pre-rebase head `865c24a60946d86641b87664cc3490d1df81ace9`; its GitHub base was PR #44 exact head `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`. The isolated local worktree was clean before mutation.
+- PR #45 had exact old merge base `7c6b2f3952645fc6412fb4c8697e5207d727f1b2`. Replayed all 32 PR-specific commits onto PR #44 exact head `7083de33...`; final local rebased head before this checkpoint is `aac3a2d68e29a7d20d807caaba11bb52f691b4be`, with exact merge base `7083de33...`.
+- Resolved two documentation conflicts without deleting history: (1) preserved both PR #44's December 20 parent-stack checkpoint and PR #45's historical December 14 checkpoint in the append-only log; (2) reconciled the shared implementation-plan header to identify PR #44 `7083de3...` as the immediate parent and PR #43 `1f9086e...` as the amended design parent. The replayed PR #45 feature material was retained.
+- Updated the current parent pointers in `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`, `docs/B0_SECURITY_REVIEW_PACKAGE.md`, and `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` to PR #44 exact head `7083de33...`; the design parent pointer remains PR #43 exact head `1f9086e...`. Earlier dated checkpoint entries are historical and remain unchanged.
+
+### Scope and B0 status
+
+- PR #45 remains documentation-only across five files: `docs/B0_SECURITY_REVIEW_PACKAGE.md`, `docs/DEVELOPMENT_CHECKPOINTS.md`, `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md`, `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`, and `docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md`.
+- No Rust source/tests, dependencies, lockfiles, credentials, workflows, packages, UI, service, IPC, runtime behavior, UHID configuration, device permissions, production authorization, or SyntraKey prototype changed.
+- SyntraKey remains a separate optional authenticator-side design, not an approved implementation or dependency. `soft-fido2` and `passkey-rs` remain references with the documented licensing/feature constraints; neither is selected or approved.
+- B0 remains **PARTIAL / BLOCKED**. Independent third-party security review, API-level Required-UP/UV regression tests, real Debian 13 browser/key ceremonies, SyntraKey UHID/CTAP2/ClientPIN interoperability, production credential lifecycle, and final BE/BS policy decision remain outstanding. Linux Mint 22.3 host observations are not represented as Debian 13 evidence.
+- No implementation, dependency adoption, credential handling, production integration, grant issuance, merge, release, or SOC 2 certification claim is authorized by this documentation rebase.
+
+### Validation and remote handoff
+
+- Pre-rebase local document validation passed for all four substantive design/B0 documents; after parent metadata synchronization, all relative Markdown links and structural checks must be rerun.
+- `git diff --check`, no-conflict-marker scan, exact parent merge-base check, and private-machine-identity publication guard must pass before push.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. Its new exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party License Policy checks are required after push; old-head checks do not count.
+
+## Incremental checkpoint — 2026-12-20: PR #45 rebased onto cookie-safe PR #44
+
+### Parent verification and rebase provenance
+
+- PR #44 corrected head `ccc059b1e413a867c1d9e37185878f3c56b192e9` passed its exact-head hosted workflows before this rebase: Guardian CI, CodeQL (Rust and Actions), and third-party License Policy all **PASS**. PR #44 remains **OPEN / DRAFT / UNMERGED**, based on PR #43 `1f9086e5227e9e3c35ccb339001f66c5cf19d3cc`.
+- PR #45 remote branch was re-read at exact old head `9857918ce1674d43ea66a0a862b1504710614998`; GitHub PR base was old PR #44 head `7083de33a674ec92689132df8cbf142cbf1f56cf`. The isolated local worktree was clean before rebase.
+- Replayed all 33 PR #45-specific commits from old parent `7083de33...` onto corrected PR #44 head `ccc059b...`. The exact new merge base is `ccc059b1e413a867c1d9e37185878f3c56b192e9`; 33 PR-specific commits are present.
+- The only rebase conflict was append-only `docs/DEVELOPMENT_CHECKPOINTS.md`; retained PR #44's new localhost cookie-session correction and PR #45's historical December 14 checkpoint without deleting either. The embedded `docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md` already inherited the no-cookie rule from corrected PR #44.
+- Updated the current parent pointers in the SyntraKey foundation assessment, B0 security review package, and embedded implementation-plan header to PR #44 exact head `ccc059b...`. The amended design parent remains PR #43 exact head `1f9086e...`. Earlier dated parent references in historical checkpoint records remain unchanged.
+- Local rebased head before this final metadata/checkpoint commit: `447c5472defc6e9778730d572d0fd4e5461b9805`.
+
+### Scope and B0 status
+
+- PR #45 remains documentation-only across five files: the B0 review package, append-only checkpoint log, embedded Slice B plan, SyntraKey foundation assessment, and required UP/UV matrix.
+- The implementation plan now carries the explicit localhost no-cookie rule: do not set or accept cookies as approval-session credentials; the non-ambient Authorization-header proof remains an unselected candidate and the HTTP approval surface stays disabled/non-authorizing if a safe mechanism cannot be demonstrated.
+- No Rust source/tests, dependencies, lockfiles, credentials, workflows, packages, UI, service, IPC, UHID configuration, device permissions, runtime behavior, production authorization, or SyntraKey prototype changed.
+- SyntraKey remains an optional separate authenticator-side concept; neither `soft-fido2` nor `passkey-rs` is selected or approved. Guardian RP candidates `webauthn-rs` 0.5.5/0.6.3 remain unselected; current Rust 1.88 policy and license concerns remain as documented.
+- B0 remains **PARTIAL / BLOCKED**: independent third-party security review, API-level Required-UP/UV regression tests, interactive Debian 13 browser ceremony, physical FIDO2 control ceremony, SyntraKey UHID/CTAP2/ClientPIN interoperability, production credential lifecycle, and BE/BS policy decision remain outstanding.
+- No implementation, dependency adoption, credential handling, production integration, merge, release, or SOC 2 certification claim is authorized by this rebase.
+
+### Validation and remote handoff
+
+- Re-run structure/relative-link validation on the four substantive documents; require `git diff --check`, no conflict markers, exact merge-base verification, clean worktree, and private-machine-identity guard before push.
+- PR #45 remains **OPEN / DRAFT / UNMERGED**. Its new exact-head Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party License Policy checks are mandatory after push; previous-head checks do not count.
+
+## Incremental checkpoint — 2026-12-22: local FIDO2 tooling availability — VERIFIED (host tooling only)
+
+- The connected development host reports Linux Mint 22.3 (Zena); this is not the Debian 13 first-release target and must not be counted as Debian 13 acceptance evidence.
+- Package verification confirms `fido2-tools`, `libfido2-1`, `libfido2-dev`, and `libfido2-doc` are installed at `1.14.0-1build3`; `pkg-config --modversion libfido2` reports `1.14.0`.
+- The command-line tools `fido2-token`, `fido2-cred`, and `fido2-assert` resolve in PATH. The system includes `/usr/lib/udev/rules.d/60-fido-id.rules`, and the user belongs to `plugdev`.
+- Read-only enumeration using `fido2-token -L` exited successfully but returned no authenticator. The current USB inventory contains no identifiable FIDO security key. Two HIDRAW nodes exist, but this observation does not identify them as authenticators.
+- No authenticator was enrolled, reset, provisioned, or modified; no PIN was requested or entered. No udev rule, device permission, credential, repository dependency, runtime, or source code was changed.
+- This verifies local FIDO2 tooling availability only. It does not establish physical authenticator support, WebAuthn registration/assertion, UP/UV behavior, ClientPIN behavior, browser interoperability, SyntraKey UHID/CTAP2 operation, or the Debian 13 acceptance matrix. B0 remains **PARTIAL / BLOCKED**.
+- Next evidence gate: connect an actual FIDO2-capable authenticator and perform an explicitly approved, read-only discovery/metadata inspection first. Any credential creation, PIN operation, reset, or enrollment requires a separate explicit approval and a defined disposable/test RP.
+
+
+## PR #45 current-parent rebase and physical/virtual authenticator decision — 2026-12-22
+
+- PR #44's final pushed head at this checkpoint was a52fac284fcb922d8cfa06414987caabefeddeef. PR #45's historical unique chain contained 35 commits from old base ccc059b1e413a867c1d9e37185878f3c56b192e9; its remote head before this rebase was a07c475fa062f1f9082bd737a98ffa7c1dfe4f46.
+- Rebased all 35 PR-specific commits onto exact PR #44 head a52fac284fcb922d8cfa06414987caabefeddeef. Append-only checkpoint conflicts were resolved by retaining both the complete current-parent evidence and the historical PR #45 records. Parent metadata and the Debian 13 vs Mint environment statement were reconciled to the current PR #44 plan.
+- Unique feature diff remained five documentation files: docs/B0_SECURITY_REVIEW_PACKAGE.md, docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md, docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md, docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md, and append-only docs/DEVELOPMENT_CHECKPOINTS.md. No source, tests, dependencies, lockfile, credentials, workflows, package configuration, device permissions, kernel settings, or runtime behavior changed.
+- Parent metadata in the assessment, security-review package, and implementation plan pointed to exact PR #44 head a52fac284fcb922d8cfa06414987caabefeddeef. The docs.rs version-list recheck was recorded in the plan: webauthn-rs 0.6.3 required Rust 1.89/MPL-2.0; 0.5.5 declared Rust 1.88/MPL-2.0 and remained an unselected B0 evaluation candidate. Soft-fido2's AGPL-3.0 license and passkey-rs's UHID/ClientPIN gaps remained explicit. No dependency was selected or approved.
+- **Physical/virtual decision:** validate a dedicated physical FIDO2 security key first as the control authenticator, on the frozen Debian 13 Trixie/browser matrix. The key must itself support CTAP2 and the required authenticator-controlled UV method. Its private credential key is generated and retained inside the authenticator; do not copy key material or credentials onto an ordinary USB storage drive. A generic USB flash drive is not a FIDO2 authenticator. SyntraKey Virtual is a separate later software-authenticator track over Linux UHID, useful for controlled development/testing but not equivalent to tamper-resistant hardware or physical touch.
+- **Read-only host refresh 2026-12-22:** Linux Mint 22.3 Zena, kernel 7.0.0-44-generic; Firefox 162.0.1; Chrome 159.0.8154.112. fido2-token, fido2-assert, and fido2-cred were installed at /usr/bin/; ykman was unavailable. fido2-token -L returned no authenticators. USB enumeration showed no recognizable FIDO2 key. /dev/hidraw0 and /dev/hidraw1 were root-owned mode 0600; /dev/uhid remained root:root mode 0600. No device permission/group/udev/kernel changes were made. No registration/assertion, ClientPIN, actual UP/UV, UHID, or Debian 13 test was performed.
+- B0_SECURITY_REVIEW_PACKAGE.md was refreshed through 2026-12-22 but still stated independent review NOT YET PERFORMED. B0 remained PARTIAL / BLOCKED. Hardware absence, no interactive ceremony, no Debian 13, no SyntraKey prototype, no independent security review, and all approval/durability gates remained open.
+- Documentation-only validation was recorded as required: git diff --check, feature-document relative Markdown link check, no conflict markers, exact merge-base verification, and private-machine-identity publication guard. Rust fmt/check/test/Clippy were not rerun because Rust/Cargo files did not change.
+- Fresh exact-head hosted Guardian CI, Rust 1.88 MSRV, CodeQL Rust/Actions, and third-party license-policy checks were still PENDING / UNVERIFIED until PR #45 was pushed and read back.
+
+## PR #45 selected Yubico control-key model — manufacturer specification only; hardware BLOCKED — 2026-12-22
+
+- The maintainer selected the Yubico Security Key C NFC as the intended external FIDO2 control authenticator. This is a model selection only; the key is not yet connected, enumerated, or tested. It does not select or approve a SyntraKey implementation, a Guardian RP library, or production credentials.
+- Yubico's official specification lists USB-C 2.0, NFC (ISO 14443-3 Type A), FIDO HID, FIDO2 Level 2, CTAP 2.1, FIDO U2F, and 100 FIDO2 passkey slots. The product is FIDO-only and does not provide PIV, OpenPGP, OATH, Yubico OTP, or challenge-response. Manufacturer-declared capabilities are not local device evidence.
+- The installed fido2-token(1) manual documents -L as authenticator enumeration and -I DEVICE as retrieving device information. It documents -S as set/configuration, -C as PIN change, and -R as reset without a confirmation prompt. The first hardware stage is read-only fido2-token -L then fido2-token -I DEVICE; do not run write/destructive operations or create/delete credentials during discovery.
+- Any PIN setup/change or disposable credential creation requires separate explicit approval, a dedicated test RP, and local PIN entry by the maintainer. Never transmit or log a PIN. The required-UV acceptance oracle remains a signature-verified assertion with authenticator-data UP=1 and UV=1.
+- USB-C is the first desktop transport test. NFC requires a compatible reader/client and is a separate acceptance result. Linux Mint results do not satisfy Debian 13 Trixie acceptance.
+- No authenticator was enrolled, reset, provisioned, or modified. No device permission, udev rule, kernel setting, repository dependency, or runtime behavior changed. Hardware capability, ClientPIN/UV, browser registration/assertion, and Debian 13 support remain UNVERIFIED / BLOCKED.
+
+
+## PR #45 rebased onto green PR #44 head — 2026-12-22
+
+- PR #44 exact head fcf54f3e9622137e280e4777635f00d183482ab0 passed all required exact-head checks: Guardian CI (format/check/test/Clippy), Rust 1.88 MSRV, CodeQL Rust, CodeQL Actions, aggregate CodeQL, and Third-party License Policy.
+- Rebased the 36-commit PR #45 feature chain from old base a52fac284fcb922d8cfa06414987caabefeddeef onto exact PR #44 head fcf54f3e9622137e280e4777635f00d183482ab0. The final rebased feature tree before this checkpoint append was d33b537069019e03a667934a5339ca9bfab0e382.
+- The rebase conflict in docs/DEVELOPMENT_CHECKPOINTS.md was resolved append-only: retained PR #44's B8 display-integrity checkpoint and PR #45's historical SyntraKey checkpoint. No dated evidence was discarded.
+- The exact PR #45 feature diff against the new base is five documentation files: docs/B0_SECURITY_REVIEW_PACKAGE.md, docs/DEVELOPMENT_CHECKPOINTS.md, docs/PHASE_B_SLICE_B_IMPLEMENTATION_PLAN.md, docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md, and docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md. No Rust source, tests, Cargo files, dependencies, workflows, permissions, credentials, or runtime behavior changed.
+- Current parent metadata in the B0 package, implementation plan, and foundation assessment now points to fcf54f3e9622137e280e4777635f00d183482ab0. Older dated checkpoint entries retain their historical parent SHAs.
+- The physical control model remains the Yubico Security Key C NFC, selected by the maintainer but not yet connected or tested. Read-only fido2-token -L / -I DEVICE discovery is the first hardware step. PIN setup/change, reset, and credential write operations require separate explicit approval. B0 remains PARTIAL / BLOCKED.
+- Local documentation validation after rebase: git diff --check PASS; all five changed files are Markdown-only; relative Markdown link check PASS; conflict-marker scan PASS; exact merge-base PASS. No Rust tests rerun because no Rust/Cargo files changed.
+- The original remote PR #45 branch head was a07c475fa062f1f9082bd737a98ffa7c1dfe4f46 and the post-rebase checkpoint push was performed with a lease. Fresh hosted CI/MSRV/CodeQL/license checks on the final amended head remain mandatory; earlier PR #45 checks do not carry forward.
+
+
+## PR #45 model-selection consistency review — 2026-12-22
+
+- Second-pass review found older passages and the UV matrix still described the Yubico Security Key C NFC as a proposed candidate, although the maintainer has selected this exact model.
+- Updated the foundation recommendation and UV-SK-00/UV-SK-01 acceptance rows to state the selected model consistently. The wording continues to distinguish manufacturer-declared features from local evidence, makes USB-C the initial transport, and keeps NFC as a separate reader/client test.
+- This does not claim that the key is purchased, connected, enumerated, or validated. No actual CTAP discovery or WebAuthn ceremony has occurred; no credential/PIN/reset operation is authorized.
+- Documentation-only changes; no Rust source, tests, dependencies, runtime, device settings, or credentials changed. B0 remains PARTIAL / BLOCKED pending physical hardware, signed UP/UV validation, exact browser/RP tests, Debian 13 acceptance, and independent review.
+
+
+## Final PR #45 parent synchronization to expanded PR #44 acceptance plan — 2026-12-23
+
+- Starting PR #45 head 852d35d1c215df31a02e66f7464070c6f9ee86a2; synchronized PR #44 parent head cb2810f3a5c8515dc8954c483dbee3af13ba5a75, whose design parent remains PR #43 exact head be0a0e17b5340e90895461a0b924e2db562be0e2.
+- Used a normal merge commit; no force-push or history rewrite. Preserved the PR #45 checkpoint suffix and its two prior privacy-redaction edits while incorporating PR #44's expanded acceptance checkpoint.
+- Updated current parent metadata to PR #44 exact head cb2810f3a5c8515dc8954c483dbee3af13ba5a75 in the implementation plan, SyntraKey foundation assessment, and B0 security review package.
+- The embedded plan now carries PR #44's explicit acceptance tests for inconsistent/rollback-suspect trusted time, crossOrigin true/non-boolean, any topOrigin, iframe attempts, localhost cross-port cookie isolation, and absent/stale/wrong-session/request/principal/document Authorization proofs.
+- Reconfirmed physical FIDO2 status: intended control-test path, not validated or supported. Exact Debian 13/browser/key registration and assertion with required UV remain necessary before support can be claimed.
+- No physical key, USB media, PIN, credential, kernel permission, UHID device, dependency, source, or runtime was modified. B0 remains PARTIAL / BLOCKED; independent review and real ceremonies remain outstanding.
+- Fresh exact-head hosted checks and Codex review are required for this final parent-synchronized head. No merge, dependency adoption, implementation, or production use is authorized.
+
+
+
 ## Incremental checkpoint — 2026-12-23: PR #44 session-proof lifecycle acceptance
 
 - The exact-head Codex review of PR #44 commit cb2810f3a5c8515dc8954c483dbee3af13ba5a75 cleared the prior clock, origin/embedding, and localhost cookie/session-proof rejection gaps, and identified one remaining lifecycle-coverage omission.
@@ -1133,6 +1941,16 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Documentation-only update; exact-head CI, CodeQL, license policy, and Codex review must be rerun after push.
 
 
+## Incremental checkpoint — 2026-12-23: PR #45 parent advanced to PR #44 lifecycle checkpoint
+
+- PR #44 current exact head is `cc9abbde9240a06de94ffd3197bc2c40084edd55`, which adds the session-proof lifecycle/secrecy acceptance row to the Slice B plan. The prior PR #45 base was `cb2810f3a5c8515dc8954c483dbee3af13ba5a75`.
+- The PR #45 worktree incorporates the current PR #44 branch through a normal merge commit. No force-push or history rewrite is used; the previous PR #45 checkpoint history and PR #44 lifecycle checkpoint are both retained.
+- Updated the current-parent metadata in the Slice B implementation plan, SyntraKey foundation assessment, and B0 security review package to the exact PR #44 head above.
+- PR #45 remains DRAFT / OPEN / UNMERGED. This is parent synchronization only; SyntraKey remains PARTIAL / BLOCKED and no authenticator implementation, dependency adoption, credential ceremony, service, or production integration is authorized.
+- Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL, license-policy, and review results are required after the synchronized head is pushed.
+
+
+
 ## Incremental checkpoint — 2026-12-23: PR #44 session-proof scope/trust invalidation
 
 - The exact-head Codex review of PR #44 commit cc9abbde9240a06de94ffd3197bc2c40084edd55 identified one remaining lifecycle omission: a session proof itself must be revoked when approval scope/document digest or trust epoch changes while the browser session is still open, not merely rely on challenge invalidation.
@@ -1140,3 +1958,21 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - The required outcome explicitly revokes the old proof; it must be unusable and yield no verified result after either transition.
 - Documentation-only. No session token, browser service, credential, source, dependency, or runtime behavior is implemented.
 - Fresh exact-head CI, CodeQL, license policy, and Codex review are required after this follow-up.
+
+
+## Incremental checkpoint — 2026-12-23: PR #45 parent advanced to PR #44 scope/trust invalidation checkpoint
+
+- PR #44 current exact head is `e2dbde2224774801dd8a8e3c002bc4e581ab6bca`; it adds mandatory session-proof invalidation when the authorization scope/document digest or trust epoch changes during an open browser session. Its prior head was `cc9abbde9240a06de94ffd3197bc2c40084edd55`.
+- PR #45 incorporates the current parent through a normal merge commit. Previous PR #45 history and both PR #44 lifecycle checkpoints are preserved; no force-push or history rewrite is used.
+- Updated current-parent metadata in the Slice B implementation plan, SyntraKey foundation assessment, and B0 security review package to `e2dbde2224774801dd8a8e3c002bc4e581ab6bca`.
+- PR #45 remains DRAFT / OPEN / UNMERGED. SyntraKey remains PARTIAL / BLOCKED; no authenticator implementation, dependency adoption, credential ceremony, service, or production integration is authorized.
+- Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL, license-policy, and review results are required after push.
+
+
+## Incremental checkpoint — 2026-12-23: clarify remaining selected-key validation step
+
+- Codex reviewed PR #45 head b56417ee419983fd5d6fc418b8add0baea51e171 and asked to distinguish the already selected Yubico Security Key C NFC model from the remaining validation task.
+- Replaced the ambiguous instruction to "identify" a dedicated key with the accurate next step: freeze the exact Debian 13/browser/key matrix, then obtain and validate the already selected Yubico Security Key C NFC for CTAP2 and required UV on that matrix.
+- The wording explicitly preserves the fact that the model is selected but not yet connected, enumerated, or validated. No purchase, device setup, PIN, credential, USB storage, permission, UHID, dependency, or runtime action occurred.
+- Documentation-only correction; SyntraKey remains PARTIAL / BLOCKED, and support is not claimed until the real compatibility ceremony passes.
+- Fresh exact-head workflows and Codex review are required after push.

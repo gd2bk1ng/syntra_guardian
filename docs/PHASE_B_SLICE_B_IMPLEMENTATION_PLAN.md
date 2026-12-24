@@ -1,9 +1,10 @@
 # Phase B Slice B: Authenticator and Approval Ingress Implementation Plan
 
 **Status:** Proposed implementation plan; documentation-only; approval required before implementation
+**Parent implementation plan:** PR #44, `e2dbde2224774801dd8a8e3c002bc4e581ab6bca`
 **Parent design:** PR #42, amended by PR #43 at `be0a0e17b5340e90895461a0b924e2db562be0e2`
-**Plan branch base:** `architecture/phase-b-slice-b-design-review-amendments`
-**Exact base commit:** `be0a0e17b5340e90895461a0b924e2db562be0e2`
+**Plan branch base:** `architecture/phase-b-slice-b-implementation-plan`
+**Exact base commit:** `e2dbde2224774801dd8a8e3c002bc4e581ab6bca`
 **Scope:** Host-controlled WebAuthn enrollment and approval ingress, trusted local presentation, and process-local challenge lifecycle
 **Explicit boundary:** No production grant issuance, durable storage, repository operations, or autonomous engineering authority
 
@@ -11,11 +12,13 @@
 
 Implement Slice B as a narrowly scoped host-side approval ingress around the existing private Slice A `AuthorizationDocument`. The first authenticator protocol is WebAuthn with required user verification. A trusted, host-installed approval client presents the complete immutable document, obtains an explicit maintainer gesture, and completes a fresh WebAuthn ceremony.
 
+The three roles are deliberately separate: Guardian is the WebAuthn relying party (RP); Firefox or another tested browser is the WebAuthn client; SyntraKey is a separate FIDO2/CTAP2 authenticator. SyntraKey is intended as a reusable Syntra component for Guardian, Syntra OS, and other Linux applications. It is not the RP library, browser, or approval authority. The Linux UHID virtual-USB route is a candidate integration path, not a verified platform claim. The authenticator assertion is bound to the immutable document only because Guardian binds its fresh challenge to that exact document digest and verifies the response; SyntraKey does not itself sign or understand the full authorization document.
+
 A successful ceremony may produce only a crate-private, non-serializable `VerifiedAuthorization` value. That value is evidence that the host ingress verified one credential ceremony against one exact document digest. It is **not** a capability handle, does not authorize an operation by itself, and remains disconnected from the capability coordinator.
 
 Slice B uses process-local challenge and credential state for deterministic development and tests only. It does not claim restart-safe or cross-process replay resistance. Slice C must supply durable state and atomic transactions; Slice D must separately connect verified authorization to durable grant issuance.
 
-The first release target is Debian 13 Trixie. The current development host is not accepted as evidence of Debian 13 compatibility unless the tests are run on a Debian 13 Trixie environment. Browser support is not inferred from the operating system or user-agent string: exact browser builds and authenticator combinations must be tested and recorded before the platform is declared supported.
+The first release target is Debian 13 Trixie. The connected development host observed during the 2026-12-14 B0 preflight is Linux Mint 22.3; it is not accepted as evidence of Debian 13 compatibility. The Debian 13 package/browser/runtime matrix therefore remains a separate, unverified target until tests run on Debian 13 Trixie. Browser support is not inferred from the operating system or user-agent string: exact browser builds and authenticator combinations must be tested and recorded before the platform is declared supported.
 
 ## 2. Frozen scope and exclusions
 
@@ -110,6 +113,8 @@ The implementation plan does not assert a browser support matrix yet. Before imp
 
 For each exact build, test `window.isSecureContext`, `PublicKeyCredential` availability, registration, assertion, required user verification, credential cancellation, and restart/session behavior. Test both supported loopback address families and the exact configured origin/RP ID. A browser failing any required ceremony is unsupported; there is no insecure-origin fallback.
 
+If SyntraKey is used as the authenticator, separately verify that the exact browser build discovers the Linux UHID device, classifies it as an external/roaming USB authenticator, completes CTAP HID/CTAP2 registration and assertion, and honours required user verification. Do not request or advertise platform attachment for a virtual USB device. A dedicated physical FIDO2 key is an intended control-test path, but it is not yet validated or claimed as supported for this project. Do not rely on it as an approved fallback until the exact Debian 13/browser/key combination passes end-to-end registration and assertion with required user verification. A read-only headless local probe on 2026-12-14 observed Firefox 162.0 (firefox package 162.0+linuxmint1) and Google Chrome 159.0.8154.58 (google-chrome-stable package 159.0.8154.58-1) on Linux Mint 22.3. Both exposed the WebAuthn APIs and treated http://127.0.0.1 as a secure context. In these headless runs, isUserVerifyingPlatformAuthenticatorAvailable() resolved to false; this is not evidence about platform-authenticator availability in a normal interactive desktop session. This was an API-availability probe only: no navigator.credentials.create() or .get() call, credential creation, registration, assertion, or authenticator discovery occurred. The first-release Debian 13 package/browser matrix remains untested, and local UHID interoperability remains unverified.
+
 ## 5. WebAuthn library and cryptographic policy
 
 ### 5.1 Candidate assessment
@@ -118,7 +123,7 @@ The initial high-level relying-party candidate remains `webauthn-rs`, but versio
 
 Version 0.5.5 is therefore a compatibility candidate for B0 evaluation only; it is not automatically approved or selected. B0 must compare its complete dependency tree, cryptographic backend, API behavior, security advisories, license obligations, and exact-byte/parser compatibility against the 0.6.3 line. If those results do not support 0.5.5, the alternative is a separate, explicit maintainer decision to raise Guardian's MSRV to at least 1.89 and update CI/toolchain policy before adopting 0.6.3. Do not silently raise the MSRV or add either release. These registry and artifact observations are a 2026-12-19 preflight snapshot, not a completed dependency approval or proof that either release meets every Guardian-specific requirement.
 
-A newer, less-established pure-Rust crate also appeared in discovery. It is not preferred over the established high-level candidate without a comparative security and compatibility review. Do not implement WebAuthn cryptography manually and do not depend directly on the low-level `webauthn-rs-core` API.
+SyntraKey's authenticator-side candidates are separate and are assessed in `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`. They are not alternatives to Guardian's relying-party library. Do not implement WebAuthn cryptography manually and do not depend directly on the low-level `webauthn-rs-core` API.
 
 Before adding any dependency, the implementation PR must record:
 - Exact crate version and license review.
@@ -152,6 +157,21 @@ The implementation must not parse into a generic map that silently discards dupl
 - Retains the original raw bytes and passes those exact bytes into the library's cryptographic verification path.
 
 A preflight parser must not become an alternate WebAuthn verifier. The selected library remains responsible for protocol and cryptographic validation. Before selecting it, prove that the adapter can apply the stricter Guardian parser policy without reconstructing or changing the signed bytes. If the library API does not expose a safe way to preserve and verify the original bytes, stop and reassess the library rather than bypassing its safe API.
+
+### 5.4 SyntraKey authenticator boundary (separate component; not selected)
+
+SyntraKey is the proposed reusable Syntra-side FIDO2/CTAP2 authenticator. It is distinct from the WebAuthn RP library selected by Guardian and is not a dependency of the Guardian approval service in this slice.
+
+- The initial Linux integration candidate is a separate Rust service that exposes a virtual external/roaming FIDO2 authenticator through Linux UHID and standard CTAP HID. The browser remains an ordinary WebAuthn client; no browser fork or custom extension is required by this design.
+- The service must not host Guardian's RP endpoints, create Guardian challenges, choose authorization scope, approve Guardian tasks, or decide whether an assertion authorizes an operation. Guardian alone owns the RP challenge, exact origin/RP ID, challenge-to-document-digest binding, credential-to-principal mapping, signature verification, challenge consumption, and authorization decision.
+- A virtual USB authenticator must not advertise itself as a platform authenticator. Do not require `authenticatorAttachment: platform`, set the CTAP platform flag, or claim a physical security-key touch. Browser-visible attachment and transport values must be established by exact Firefox and Chromium tests.
+- Guardian's trusted UI continues to render the full immutable Slice A document and obtain the explicit approval gesture. The SyntraKey assertion is bound to that display only through Guardian's one-time challenge-to-document-digest relationship; the authenticator does not independently inspect the complete document.
+- SyntraKey must enforce actual user verification and user presence for the requested operation. The current leading candidate path is CTAP2 ClientPIN plus a separately defined explicit local-presence interaction. Never copy an example that auto-accepts UP or UV, and never advertise UV when the chosen mechanism has not actually verified the user. A software-generated UP response is not equivalent to a physical button.
+- The `/dev/uhid` device node must be controlled by a dedicated service identity. Do not grant the agent or every desktop user broad write access to the device node or management IPC. The exact service identity, udev/ACL rule, IPC protocol, and service sandbox remain B0/independent SyntraKey design gates.
+- Credential key generation/signing, credential metadata storage, PIN state, and persistence require separate reviewed boundaries. A key-provider interface does not prove TPM support. Do not claim TPM-backed or hardware-backed keys until a real provider and the exact supported hardware path are implemented and tested.
+- A dedicated physical FIDO2 security key is the intended external/roaming control-test path, but it is not yet validated or claimed as supported for this project. Do not describe it as an acceptable fallback until the exact Debian 13/browser/key combination passes end-to-end registration and assertion with required user verification. SyntraKey remains a separate optional future authenticator, not a prerequisite for Guardian's WebAuthn design.
+
+The read-only candidate comparison is recorded in `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`. It found `soft-fido2` to be the closest functional UHID/ClientPIN reference but AGPL-3.0-licensed and not approved for production adoption; `passkey-rs` is permissively licensed but currently lacks the needed virtual UHID transport and CTAP2 ClientPIN support. No SyntraKey crate, source, or dependency is selected by this plan. A separate explicit approval is required before creating a SyntraKey repository or prototype.
 
 ## 6. Internal interfaces and data ownership
 
@@ -347,7 +367,10 @@ The implementation PR must follow these ordered stages. Each stage has a stop co
 - Test candidate origin/RP behavior using a browser virtual authenticator.
 - Revalidate the current `webauthn-rs` release, declared Rust MSRV, license, advisory status, parser behavior, algorithm support, and complete transitive dependency tree.
 - Resolve the current MSRV incompatibility explicitly: evaluate the Rust-1.88-compatible 0.5.5 line without assuming approval, or obtain separate approval to raise Guardian's MSRV to at least 1.89 before considering 0.6.3.
-- Freeze origin, RP ID, port, service audience, library version, and algorithm allowlist.
+- Complete the read-only SyntraKey candidate/role review recorded in `docs/SYNTRAKEY_FOUNDATION_ASSESSMENT.md`; do not add an authenticator dependency or begin a SyntraKey prototype in B0.
+- Test the exact browser build's interaction with a virtual UHID FIDO2 device if available; classify virtual USB as external/roaming, verify CTAP2 ClientPIN/required UV and real user-presence behaviour, and retain a physical FIDO2 key as a comparison.
+- Record the SyntraKey licence decision as unresolved until AGPL compatibility or a permissive foundation is explicitly reviewed and approved.
+- Freeze origin, RP ID, port, service audience, RP library version, and algorithm allowlist.
 
 **Gate:** written evidence and explicit approval of all frozen values. No source/dependency changes before this gate.
 
@@ -400,8 +423,9 @@ The implementation PR must follow these ordered stages. Each stage has a stop co
 
 - Map every PR #43 acceptance row to named tests.
 - Run all existing project gates plus the new targeted suites.
-- Run virtual-authenticator browser tests on the exact supported Debian/browser builds.
-- Review dependency tree, licenses, advisories, binary/package contents, and logs for sensitive data.
+- Run RP-side virtual-authenticator browser tests on the exact supported Debian/browser builds, using a test-only virtual authenticator or the separately approved SyntraKey prototype if one exists.
+- Verify the virtual device does not claim platform attachment, and prove no UP/UV auto-approval or insecure fallback is possible.
+- Review dependency tree, licences, advisories, binary/package contents, and logs for sensitive data.
 
 **Gate:** all required cases pass or are explicitly listed as blocked; no unsupported platform claim.
 
@@ -442,7 +466,10 @@ Slice B completion does not close Slice C/D/E, authorize real repository operati
 Before Slice B implementation begins, the maintainer must explicitly approve:
 - [ ] Exact Debian and browser support matrix, with exact build identifiers.
 - [ ] Exact origin, RP ID, listener addresses, fixed port, Host policy, and service audience.
-- [ ] Selected WebAuthn crate/version, license, advisory review, API review, parser strategy, and dependency tree.
+- [ ] Selected WebAuthn RP crate/version, licence, advisory review, API review, parser strategy, and dependency tree.
+- [ ] Explicit separation between Guardian's RP role and SyntraKey's authenticator role; SyntraKey remains optional and separately approved.
+- [ ] Exact browser-to-UHID interoperability and external/roaming attachment classification, or explicit deferral, with a physical FIDO2 key recorded only as an intended but unvalidated control-test path until the exact Debian 13/browser/key ceremony passes.
+- [ ] SyntraKey licence/foundation decision and real UP/UV/key-protection model; no TPM, biometric, hardware, or certification claim without evidence.
 - [ ] Exact COSE algorithm allowlist and attestation policy.
 - [ ] Service account, helper identity, Unix socket path/ownership/mode, peer-credential checks, and bootstrap protocol.
 - [ ] Approval UI packaging/update-integrity boundary and full-document rendering contract.
@@ -463,12 +490,18 @@ The following remain intentionally unresolved until B0 evidence is collected: ex
 - [Chromium: Origins that support WebAuthn](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/webauth/origins.md) — Chromium's documented localhost WebAuthn origin handling.
 - [webauthn-rs 0.6.3 documentation](https://docs.rs/webauthn-rs/0.6.3/webauthn_rs/), [normalized crate manifest](https://docs.rs/crate/webauthn-rs/0.6.3/source/Cargo.toml), and [crates.io version page](https://crates.io/crates/webauthn-rs/0.6.3) — latest published stable candidate rechecked on docs.rs 2026-12-22 (0.6.3 published 2026-12-10); exact published archive inspected 2026-12-19 declares Rust 1.89 and MPL-2.0, so it does not satisfy Guardian's current Rust 1.88 MSRV.
 - [webauthn-rs 0.5.5 manifest](https://docs.rs/crate/webauthn-rs/0.5.5/source/Cargo.toml) and [crates.io version page](https://crates.io/crates/webauthn-rs/0.5.5) — exact published archive declares Rust 1.88 and MPL-2.0; B0 evaluation candidate only, not selected or approved.
+- [SyntraKey foundation assessment](SYNTRAKEY_FOUNDATION_ASSESSMENT.md) — read-only role separation, candidate comparison, licensing, functional gaps, and independent implementation gates.
+- [soft-fido2](https://github.com/pando85/soft-fido2) — CTAP2 authenticator, Linux UHID, ClientPIN, and key-provider reference; not an approved dependency.
+- [1Password passkey-rs](https://github.com/1Password/passkey-rs) — permissively licensed authenticator-side library; its current Linux transport is HIDRAW client-side, not a UHID virtual authenticator.
+- [Linux UHID documentation](https://docs.kernel.org/hid/uhid.html) — kernel userspace HID interface underlying the proposed virtual-device path.
 - [Debian 13 Trixie release notes](https://www.debian.org/releases/trixie/release-notes) — Debian browser support context; exact installed package versions still require local verification.
 
 ## 17. Design acceptance criteria
 
 The plan is ready for implementation approval only when:
 - Architecture preserves the one-maintainer model and host-only authorization provenance.
+- The WebAuthn RP, browser client, and FIDO2 authenticator roles are distinct; Guardian retains the RP challenge/document binding and authorization decision.
+- A virtual UHID authenticator is external/roaming, does not claim platform or hardware assurance, and requires tested UP/UV behaviour.
 - WebAuthn is delegated to a reviewed safe library; no custom cryptographic implementation is proposed.
 - Exact signed client-data bytes, duplicate-key rejection, origin rules, required UV, and passkey semantics are testable.
 - The trusted UI presents the exact immutable Slice A document and cannot load repository-controlled code.
@@ -478,3 +511,83 @@ The plan is ready for implementation approval only when:
 - Every adversarial acceptance case maps to a test.
 - Process-local limitations and Slice C/D/E dependencies remain explicit.
 - No implementation, production authority, merge, or release permission is inferred from plan acceptance.
+
+
+## 18. B0 compatibility preflight evidence snapshot — 2026-12-14
+
+**Status: PARTIAL / BLOCKED.** This is a read-only compatibility and dependency preflight, not implementation approval or dependency selection.
+
+### 18.1 Host and exact browser builds
+
+- The connected development rig is Linux Mint 22.3 Zena (Ubuntu Noble base), x86_64, kernel 7.0.0-44-generic. This is not Debian 13 Trixie. Debian 13 remains the intended first-release target; its package/browser matrix has not been exercised on this host.
+- Host rustc/cargo are 1.99.1. Installed rustup toolchains are stable (1.99.1) and 1.85.0; Rust 1.88 is not installed locally. The host toolchain therefore cannot independently establish the Guardian Rust 1.88 MSRV build.
+- Firefox is /usr/bin/firefox, version 162.0, package firefox version 162.0+linuxmint1, sourced from the Linux Mint Zena upstream repository.
+- Google Chrome is version 159.0.8154.58, package google-chrome-stable version 159.0.8154.58-1, sourced from Google's stable APT repository.
+
+### 18.2 No-secret localhost WebAuthn API probe
+
+A temporary static page was served only on 127.0.0.1:18765; the page did not contain a challenge, account, credential, or secret. Firefox 162.0 and Chrome 159.0.8154.58 both reported:
+
+- window.isSecureContext === true for http://127.0.0.1.
+- PublicKeyCredential is available.
+- navigator.credentials is available, with create and get methods.
+- PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() is available and resolved to false in both headless runs. This headless-only result does not establish platform-authenticator availability or unavailability in a normal interactive desktop session.
+
+This confirms secure-context treatment and API exposure only. It does not prove registration/assertion success, required-UV enforcement, RP/origin validation, browser-to-authenticator transport, or support for any particular authenticator. No create()/get() ceremony was invoked and no credential was created. The same result was observed in both browsers using a Chrome DOM capture and a Firefox headless screenshot.
+
+### 18.3 Linux UHID readiness
+
+- /dev/uhid exists as character device 10:239 with owner/group root:root and mode 0600.
+- The running kernel configuration reports CONFIG_UHID=m and CONFIG_HIDRAW=y; modinfo uhid finds the installed uhid.ko.zst module. /sys/module/uhid and /sys/class/misc/uhid were absent during inspection, so the UHID module was not loaded at that time.
+- /dev/hidraw0 and /dev/hidraw1 are also root-only (0600).
+- No geckodriver, chromedriver, Selenium, or Playwright installation was found. No UHID virtual authenticator was created or exposed during this inspection; no browser-to-UHID test was attempted.
+
+**Result:** browser discovery, external/roaming classification, CTAP HID/CTAP2 exchange, ClientPIN, real UP/UV, cancellation, and physical-key comparison remain untested. Do not relax device permissions or load/configure UHID as part of this read-only checkpoint.
+
+### 18.4 webauthn-rs 0.5.5 isolated dependency evaluation
+
+- An isolated scratch manifest pinned webauthn-rs = 0.5.5; it did not modify Guardian's Cargo.toml, Cargo.lock, source, CI, or configuration.
+- Cargo resolved 101 dependency packages for x86_64-unknown-linux-gnu with incompatible-rust-versions = fallback. No resolved package that declares rust-version declared a version above 1.88; 13 packages omit rust-version, so their MSRV remains unverified from metadata. The webauthn-rs and webauthn-rs-core 0.5.5 crates declare Rust 1.88 and MPL-2.0.
+- The normal dependency tree includes webauthn-rs-core 0.5.5, which uses OpenSSL (openssl 0.10.82, openssl-sys 0.9.118) alongside parser, randomness, serialization, and X.509 dependencies. This creates a native OpenSSL development dependency for a Linux build.
+- A host cargo check --locked attempt using Rust 1.99.1 stopped in openssl-sys: the host has OpenSSL runtime 3.0.13 but no libssl-dev package and no openssl.pc for pkg-config. This is an environment prerequisite failure, not evidence that the crate's Rust code fails to compile. No package was installed and no retry was made.
+- cargo-audit is not installed. A full RustSec audit of the resolved dependency graph was therefore NOT performed. No Docker, Podman, nerdctl, Distrobox, systemd-nspawn, or debootstrap executable was found, so this host has no discovered local disposable Debian 13 container path. APT reports libssl-dev 3.0.13-0ubuntu3.18 as available, but it was not installed. The reviewed upstream advisory GHSA-22w3-693w-x895 affects webauthn-rs-core/webauthn-authenticator-rs through 0.5.4 and is patched in 0.5.5; its documented origin-suffix issue is relevant when subdomain-origin allowance is enabled (disabled by default). This one advisory check is not a substitute for a full graph audit.
+- License metadata was present for all 101 resolved packages, but automated metadata presence is not a legal compatibility review. No SBOM approval or licence decision is made.
+- Exact 0.5.5 high-level API source review found an important distinction: generic start_passkey_registration uses UserVerificationPolicy::Required, authenticator_attachment(None), and require_resident_key(false); start_passkey_authentication also requests Required. The source describes this passkey path as usable by any cryptographic authenticator, including security keys. By contrast, start_securitykey_registration and start_securitykey_authentication use Preferred by default (or Discouraged_DO_NOT_USE when the dangerous user-presence-only feature is enabled); the library documentation explicitly says UV is not guaranteed for security-key credentials. A future Guardian integration must not assume the security-key convenience API enforces mandatory UV. The generic passkey API is a plausible route for an external authenticator, but actual virtual-USB discovery, classification, browser UX, and UV behavior remain untested.
+- Exact parser behavior was tested against webauthn-rs-proto 0.5.5 using serde_json 1.0.157, the same serde_json version resolved in the candidate lockfile. The test accepted a normal unknown field, rejected duplicate recognized fields type and challenge, but accepted a duplicate unknown top-level field and retained the last value in CollectedClientData.unknown_keys. Source inspection confirms the core retains the original clientDataJSON byte vector and hashes those exact bytes, so exact-byte hashing is preserved; however, strict rejection of every duplicate JSON key is NOT provided by this parser path. Guardian's duplicate-key acceptance requirement therefore needs a strict bounded pre-validation layer before the RP library, or a different verified parser strategy. No such layer has been implemented.
+
+### 18.5 Evidence, decision, and remaining gates
+
+- Evidence is retained under ~/.syntra-guardian/b0-preflight-20261214/, including the probe HTML, Chrome DOM output, Firefox screenshot, isolated manifest and lockfile, Cargo metadata, dependency tree, and failed build log. SHA-256 digests were recorded during the run.
+- The isolated candidate resolution is useful evidence, but the build, exact Rust 1.88 verification, full advisory scan, Debian 13 matrix, actual registration/assertion, and UHID interoperability remain incomplete. The 0.5.5 API and parser source review is now partially complete: raw-byte hashing is retained, generic passkey helpers request required UV, security-key helpers default to preferred UV, and duplicate unknown top-level client-data keys are accepted.
+- webauthn-rs 0.5.5 remains an evaluation candidate only. It is not selected or approved. Version 0.6.3 remains incompatible with the current Rust 1.88 MSRV unless a separate MSRV decision is made.
+- No Guardian source, tests, dependencies, lockfiles, package files, runtime behavior, credentials, device permissions, kernel state, or GitHub settings changed. No SyntraKey prototype, CTAP implementation, or production integration was created.
+
+**B0 gate remains closed.** To continue beyond this read-only snapshot, the remaining environment blockers must be addressed explicitly: a Debian 13 test environment, a reproducible Rust 1.88 build environment, OpenSSL development headers for the candidate build, and a full dependency advisory scan. UHID/browser tests require an independently reviewed test authenticator and a deliberate device-access design; do not broaden /dev/uhid permissions to make the test pass.
+
+
+## 19. Required UP/UV acceptance contract
+
+The normative registration/assertion user-presence and user-verification policy, negative-case matrix, library-adapter gates, SyntraKey-specific conformance requirements, and per-platform evidence requirements are maintained in `docs/SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md`.
+
+This matrix is a design-only acceptance contract. It does not select `webauthn-rs`, approve a security-key or passkey helper, approve SyntraKey, or authorize implementation. In particular, a helper that requests UV `Preferred` is not acceptable for the mandatory-UV approval path. The RP must request UV `Required`. During registration, it must check UP/UV in the returned attestation object's authenticator data while recognizing that the plan's `attestation: none` setting provides no authenticator attestation signature or trust path; these registration flags are not cryptographically attested. On every assertion, the RP must verify the signature and require both UP and UV in the signed authenticator data. Historical enrollment without the required request/flags is not grandfathered. See the matrix for the complete negative and interoperability tests.
+
+B0 remains **PARTIAL / BLOCKED** until a safe adapter and real supported-platform ceremonies demonstrate the contract, with independent security review.
+
+
+## 20. B0 preflight evidence update — 2026-12-16
+
+Section 18 is retained as a historical snapshot of the 2026-12-14 state. This update supersedes its statements that Rust 1.88 was unavailable, OpenSSL development headers were absent, a full dependency audit was outstanding, and no duplicate-key guard evaluation existed.
+
+Verified since that snapshot:
+
+- The isolated webauthn-rs 0.5.5 evaluation passed Rust 1.88.0 locked all-targets check, Clippy (`-D warnings`), rustfmt, metadata/lock validation, and cargo audit. The evaluation executable has no tests; no API behavior is inferred. The local audit reported zero known vulnerabilities in that locked graph.
+- The exact OpenSSL development package prerequisite was installed and independently verified on the development host. No Guardian manifest, lockfile, source, runtime, or service configuration was changed.
+- An isolated, non-production strict JSON duplicate-key guard prototype passed 29 unit tests and two parser-gate integration tests on Rust 1.88.0, plus format/check/Clippy. It rejects duplicate unknown JSON keys before the candidate WebAuthn parser and preserves the original input slice for the valid parse path.
+- The deterministic 100,000-case mutation campaign and extended 303-second coverage-guided fuzz campaign completed without observed crash, timeout, OOM, or crash artifact. The extended campaign recorded 4,270,786 executions, 1,258 coverage counters, and 4,423 feature edges. This is bounded evidence, not exhaustive testing.
+- Targeted Miri parser-gate tests passed 2/2. The full Miri unit suite remains incomplete; do not describe it as passing.
+
+The exact evidence inventory, hashes, caveats, and independent reviewer scope are in [B0_SECURITY_REVIEW_PACKAGE.md](B0_SECURITY_REVIEW_PACKAGE.md). The detailed source findings remain in [SYNTRAKEY_FOUNDATION_ASSESSMENT.md](SYNTRAKEY_FOUNDATION_ASSESSMENT.md) and the normative [SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md](SYNTRAKEY_REQUIRED_UV_ACCEPTANCE_MATRIX.md).
+
+Unchanged blockers: no independent third-party security review; no API-level serialized Required-option regression tests; no production parser integration; no Debian 13 interactive ceremony; no physical FIDO2 control ceremony; no SyntraKey UHID/CTAP2/ClientPIN ceremony; no production credential lifecycle implementation; and no formal BE/BS policy decision. The current host remains Linux Mint 22.3. The 0.5.5 candidate remains unselected, and B0 remains **PARTIAL / BLOCKED**.
+
+This update is documentation-only. It does not authorize a dependency, source integration, credential handling, device permissions, production runtime, release, or merge.
