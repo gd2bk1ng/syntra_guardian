@@ -1,0 +1,20 @@
+name: Dashboard Static Safety
+
+on:
+  pull_request:
+    paths:
+      - "docs/dashboard/**"
+      - "scripts/check-dashboard-static.sh"
+      - ".github/workflows/dashboard-static.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  dashboard-static:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Check JavaScript syntax and static read-only boundary
+        run: sh scripts/check-dashboard-static.sh
