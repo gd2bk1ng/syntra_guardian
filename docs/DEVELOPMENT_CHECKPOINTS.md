@@ -1976,3 +1976,46 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - The wording explicitly preserves the fact that the model is selected but not yet connected, enumerated, or validated. No purchase, device setup, PIN, credential, USB storage, permission, UHID, dependency, or runtime action occurred.
 - Documentation-only correction; SyntraKey remains PARTIAL / BLOCKED, and support is not claimed until the real compatibility ceremony passes.
 - Fresh exact-head workflows and Codex review are required after push.
+
+
+
+## Durable dispatch/revocation linearization second-pass review — 2026-12-22
+
+- Reviewed the existing cross-slice docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md against the newer Slice B approval design, technical acceptance register, and test-only capability coordinator semantics. No duplicate Slice C document was created.
+- Found an ambiguity: the durable plan serialized reservation and revocation but did not make clear whether a previously reserved/prepared operation could still be dispatched after revocation. Reservation is only a budget hold; it must not be treated as authority to invoke a real side-effect adapter.
+- Added a distinct durable Prepared-to-DispatchStarted linearization transaction immediately before any adapter call. It revalidates grant generation/state, expiry, revocation version, trust epoch, request/scope digest, idempotency key, cancellation, and reservation state; appends required evidence; and returns a one-use dispatch permit only after commit.
+- Defined the race: revoke/expiry/cancel wins first -> no dispatch permit and no adapter call; dispatch-start commits first -> that one attempt is in-flight, and later revocation blocks future work but cannot retract it. Crash after start with no definitive result becomes OutcomeUnknown; no blind retry/refund. ProvenNotStarted requires trusted adapter proof, never an agent/caller-selected enum or generic exception.
+- Added required durable schema, crash/recovery, race, duplicate-start, stale-generation, mismatch, and idempotent-reconciliation test gates, plus an acceptance-register finding. The existing capability coordinator remains test-only simulation; this does not authorize production side effects.
+- Local change scope is documentation-only. No source/tests, dependency, Cargo file, SQLite store, credentials, permissions, workflow, or runtime behavior changed. All new implementation/test gates remain NOT IMPLEMENTED / UNVERIFIED.
+
+
+## Dispatch permit ownership contract review — 2026-12-23
+
+- A second-pass API review found that the durable dispatch plan described a crate-private "one-use" permit but did not spell out the Rust type/ownership constraints that future implementation must enforce.
+- Tightened the required contract: the permit is opaque and must not implement `Clone`, `Copy`, `Serialize`, or `Deserialize`; the sole host-owned adapter entry point consumes it by value and returns only a receipt/outcome, never the permit.
+- Added an API-level compile-fail/trait-bound acceptance gate to prove non-duplication and non-reuse after move. This is a future implementation requirement, not evidence that the mechanism already exists.
+- Documentation-only change. No source, tests, dependencies, credentials, permissions, database, workflow, adapter, or runtime behavior changed. Guardian PR #106 remains a draft; all implementation gates remain NOT IMPLEMENTED / UNVERIFIED.
+
+
+## Incremental checkpoint — 2026-12-23: PR #106 synchronized to latest SyntraKey/B0 parent
+
+- PR #45 exact current parent is `b56417ee419983fd5d6fc418b8add0baea51e171`, which itself includes PR #44 exact head `e2dbde2224774801dd8a8e3c002bc4e581ab6bca`.
+- PR #106 incorporates the updated PR #45 branch through a normal merge commit. The full parent checkpoint history, including PR #45's prior redactions and the two PR #44 session-proof lifecycle updates, is preserved. The two PR #106 dispatch-design checkpoints are retained after the parent history; no force-push or history rewrite is used.
+- The unique PR #106 changes remain documentation-only: `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md`, `docs/PHASE_B_TECHNICAL_ACCEPTANCE_REGISTER.md`, and this append-only checkpoint log. No source change is unique to PR #106; the inherited canonical-document Unicode validation remains part of the parent PR #45 diff.
+- Dispatch remains design-only. Prepared is a budget hold, begin_dispatch is the durable linearization point, the opaque permit is consumed by the host adapter, and uncertain outcomes remain OutcomeUnknown. No production adapter, SQLite implementation, credential, permission, or real side effect is authorized.
+- PR #106 remains OPEN / DRAFT / UNMERGED. B0 remains PARTIAL / BLOCKED. Fresh exact-head hosted checks and review are required after push.
+
+
+## Incremental checkpoint — 2026-12-23: PR #106 synchronized to PR #45 physical-key wording clarification
+
+- PR #45 advanced to exact head `e2d8f9d34d6d39c497ac84ac3f82c61dec635075` with a documentation-only clarification that the Yubico Security Key C NFC is the intended model for future compatibility testing, while CTAP2/required-UV support remains unvalidated until tested on the exact Debian 13/browser matrix.
+- This parent update is incorporated by a normal merge commit. Prior PR #106 and PR #45 histories are preserved; no rebase or force-push.
+- No dispatch source or production adapter is added. PR #106 remains OPEN / DRAFT / UNMERGED, and all dispatch implementation gates remain in force.
+
+
+## Incremental checkpoint — 2026-12-23: denied pre-dispatch reservations receive a distinct terminal state
+
+- Codex review of PR #106 identified that the design required Prepared reservations to be cancelled/released when revocation, expiry, cancellation, or scope invalidation wins before `begin_dispatch`, but the listed states had no distinct cancellation state. `ProvenNotStarted` cannot represent this path because the adapter is never called.
+- The durable plan now defines `Cancelled` as terminal and reachable only from `Prepared`. Cancellation, evidence append, and exact-once reserved-budget release are one immediate transaction; reserved decreases, spent remains unchanged. CAS row-count mismatch or evidence/accounting failure aborts the state change and blocks the coordinator for reconciliation.
+- Updated the reservation state list, dispatch/revocation rules, and acceptance criteria; added register section 25 with required denial, accounting, replay, race, and fault tests.
+- Design-only checkpoint. No code, schema migration, credential flow, adapter, runtime dispatch, or side-effect path was added. PR #106 remains OPEN / DRAFT / UNMERGED.

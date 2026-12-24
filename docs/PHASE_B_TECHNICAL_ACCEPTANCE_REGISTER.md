@@ -569,3 +569,64 @@ Passing CI, CodeQL, and dependency policy proves only that the proposed snapshot
 - The test-only isolation and source-boundary restrictions in §21 remain in force. No production side-effect adapter, privileged helper, credential, authorization state, or security boundary was added or changed in this checkpoint.
 
 Checkpoint disposition: PR #99 is MERGED / VERIFIED ON MAIN. Guardian main at 4259ba0 has green CI, CodeQL, and third-party license-policy checks. PRs #36–#45 remain OPEN / DRAFT / STACKED. B0 remains PARTIAL / BLOCKED; no production acceptance is implied.
+
+## 23. Second-pass durable dispatch/revocation linearization review — 2026-12-22
+
+### Finding: reservation was not distinguished clearly enough from permission to dispatch
+
+The cross-slice durable plan already required reservations and revocation to share a serialization boundary, and separately required operation records to move through prepared/dispatched/completed/unknown states. However, it did not define the transaction that changes a prepared reservation into permission to invoke a real external adapter. The sentence that a reservation committed before revocation is "in flight" could be read as permitting an operation reserved earlier to be dispatched after revocation. That is materially ambiguous for real side effects.
+
+This is not a defect in the current shipped product path: the capability coordinator remains a test-only simulated prototype and has no production side-effect adapter. Its reservation permit semantics must not be promoted as a real dispatch authorization contract.
+
+### Design correction
+
+The durable plan now distinguishes:
+
+- **Prepared:** immutable operation request and budget are reserved; no adapter may be invoked and no dispatch permission exists.
+- **DispatchStarted:** a one-time, durable pre-dispatch transaction revalidates grant state/generation, expiry, revocation version, trust epoch, request/scope digest, idempotency key, cancellation state, and reservation status; it atomically appends evidence and commits before returning a crate-private one-use dispatch permit.
+- **Completed:** a definitive trusted adapter receipt is persisted.
+- **ProvenNotStarted:** permitted only when the trusted adapter can establish that the external-effect boundary was not crossed. Agent/caller-selected state, generic error, timeout, or process restart is not proof.
+- **OutcomeUnknown:** used after an ambiguous result or crash after dispatch authorization without a definitive receipt; no implicit budget refund or blind retry.
+
+The serialization order between revocation and the Prepared-to-DispatchStarted transaction is the linearization point. If revocation/expiry/cancellation/scope invalidation wins, dispatch is denied and the adapter is not invoked. If dispatch-start commits first, that one attempt is already authorized/in-flight; later revocation blocks future work but cannot retract it. A crash after dispatch-start and before a definitive result is OutcomeUnknown, with explicit remote reconciliation/idempotency requirements.
+
+### Required implementation gates
+
+- Database compare-and-set/conditional update permits one Prepared-to-DispatchStarted transition only, with one unique dispatch-attempt ID and evidence event.
+- The adapter receives the one-use permit only after the durable transaction commits; grant/reservation handles alone do not authorize side effects.
+- Fault/race tests cover revoke-before-start, start-before-revoke, concurrent start/revoke, duplicate start, stale grant generation, scope/idempotency mismatch, crash after start-before-send, send-before-result, proven-not-started evidence, and idempotent remote reconciliation.
+- The current in-memory prototype remains simulation-only. This documentation does not authorize a production adapter, durable store implementation, SQLite dependency, or real side effect.
+
+**Disposition:** design clarification added; implementation and all associated race/fault tests remain **NOT IMPLEMENTED / UNVERIFIED**. No code, dependencies, database, credential, permission, workflow, or runtime behavior changed.
+
+
+### Second-pass dispatch-permit ownership review — 2026-12-23
+
+The durable dispatch design already called the permit "one-use" and crate-private, but did not explicitly define the Rust ownership properties that make accidental duplication/reuse difficult to express in safe code. Before any production adapter is implemented, the permit must be opaque and non-`Clone`, non-`Copy`, non-`Serialize`, and non-`Deserialize`. The sole host-owned adapter boundary must consume it by value and return only a receipt/outcome, never the permit. Add compile-time/API tests that prove these constraints and prevent reuse after the move.
+
+This is a design/acceptance clarification only. The current coordinator remains a test-only simulation; no production permit type or side-effect adapter is implemented or authorized.
+
+
+## 25. Denied pre-dispatch reservation terminal accounting — 2026-12-23
+
+### Finding: denied Prepared reservations could retain budget indefinitely
+
+The dispatch/revocation design required a pre-dispatch denial to cancel or release a `Prepared` reservation, but the enumerated state machine did not contain a distinct durable cancellation state. `ProvenNotStarted` is reserved for a trusted adapter's proof that an invoked operation did not cross the external-effect boundary; it cannot represent a denial for which the adapter was never called.
+
+### Design correction
+
+- Add `Cancelled` as a distinct, terminal reservation state reachable only from `Prepared` and only before `DispatchStarted`.
+- When revocation, expiry, explicit task cancellation, or scope invalidation wins the serialization race, one immediate transaction conditionally changes the reservation from `Prepared` to `Cancelled`, appends a sanitized `reservation_cancelled` evidence event, and releases reserved budget exactly once. Reserved accounting decreases; spent accounting is unchanged.
+- The state transition uses a compare-and-set and a single transaction boundary. Duplicate cancellation, late `begin_dispatch`, later settlement, replay, or attempts to reopen/reuse a cancelled reservation cannot release budget again or produce a permit.
+- This is not `ProvenNotStarted`: the adapter was never called and therefore supplied no proof. A later operation requires fresh host validation and a new reservation; changed scope or grant authority requires a new approval.
+- If the cancellation/evidence/accounting transaction fails, the enclosing state change aborts and the coordinator remains blocked pending reconciliation. No adapter invocation or dispatch permit is allowed on the failed path.
+
+### Required acceptance tests
+
+- Revocation-before-dispatch, expiry-before-dispatch, explicit cancellation, and scope invalidation each produce exactly one `Cancelled` transition and one evidence event with no adapter call.
+- Reserved budget is released exactly once and spent budget is unchanged; repeated cancellation or retry cannot double-release.
+- A cancelled reservation cannot transition to DispatchStarted, Completed, ProvenNotStarted, or OutcomeUnknown and cannot be reopened or reused.
+- A concurrent begin_dispatch/revocation race has only two outcomes: Cancelled with no permit, or DispatchStarted with one permit.
+- Injected evidence/accounting failure aborts the state transition and leaves authorization unavailable until recovery/reconciliation.
+
+**Disposition:** documentation/acceptance clarification only. No runtime code, database migration, credential path, adapter, or external side effect is implemented or authorized by this checkpoint.
