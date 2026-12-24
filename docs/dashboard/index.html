@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="A static, read-only snapshot of Syntra project development and verification status.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Syntra Project Health</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand-lockup">
+      <div class="brand-mark" aria-hidden="true">S</div>
+      <div>
+        <p class="eyebrow">SYNTRA ECOSYSTEM</p>
+        <h1>Project Health</h1>
+      </div>
+    </div>
+    <div class="snapshot-label">
+      <span class="status-dot" aria-hidden="true"></span>
+      Static snapshot · read-only
+    </div>
+  </header>
+
+  <main class="page-shell">
+    <section class="intro">
+      <div>
+        <p class="eyebrow">DEVELOPMENT CONTROL CENTRE</p>
+        <h2>One place to see the work.</h2>
+        <p class="intro-copy">A transparent view of pull requests, exact commit checkpoints, hosted verification, and remaining security gates across Syntra Guardian and SyntraLang.</p>
+      </div>
+      <div class="snapshot-meta">
+        <span class="meta-label">Snapshot captured</span>
+        <strong id="snapshot-date">—</strong>
+        <span class="meta-note">This page does not refresh itself.</span>
+      </div>
+    </section>
+
+    <section class="summary-grid" aria-label="Snapshot summary">
+      <article class="summary-card">
+        <span class="summary-label">Tracked pull requests</span>
+        <strong id="pr-count">—</strong>
+        <span class="summary-foot">Across two repositories</span>
+      </article>
+      <article class="summary-card">
+        <span class="summary-label">Checks passed</span>
+        <strong id="passed-count">—</strong>
+        <span class="summary-foot">On the captured commit heads</span>
+      </article>
+      <article class="summary-card">
+        <span class="summary-label">Checks in progress</span>
+        <strong id="running-count">—</strong>
+        <span class="summary-foot">Not counted as passed</span>
+      </article>
+      <article class="summary-card summary-card-warning">
+        <span class="summary-label">Open security gates</span>
+        <strong id="gate-count">—</strong>
+        <span class="summary-foot">Must not be bypassed</span>
+      </article>
+    </section>
+
+    <section class="section-heading">
+      <div>
+        <p class="eyebrow">TRACKED-WORK SNAPSHOT</p>
+        <h2>Pull requests</h2>
+      </div>
+      <label class="filter-control">
+        <span>Repository</span>
+        <select id="repo-filter">
+          <option value="all">All projects</option>
+          <option value="guardian">Syntra Guardian</option>
+          <option value="lang">SyntraLang</option>
+        </select>
+      </label>
+    </section>
+    <section id="pull-requests" class="pr-grid" aria-live="polite"></section>
+
+    <section class="section-heading gate-heading">
+      <div>
+        <p class="eyebrow">RELEASE AND TRUST BOUNDARIES</p>
+        <h2>Security gates</h2>
+      </div>
+    </section>
+    <section id="security-gates" class="gate-grid"></section>
+
+    <section class="notes-panel">
+      <div class="notes-icon" aria-hidden="true">i</div>
+      <div>
+        <h2>What this dashboard does — and does not do</h2>
+        <p>This first version is a local static snapshot. It makes no network requests, stores no credentials, reads no browser storage, and exposes no approval, merge, release, or deployment controls. A green check means only that the named hosted check passed for the exact SHA shown; it does not close a separate security gate.</p>
+        <p>To refresh the display, update the reviewed data in <code>dashboard.js</code> from current GitHub state and record the new capture date. Do not present stale snapshot data as live status.</p>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <span>Syntra Guardian · SyntraLang</span>
+      <span>Read-only foundation · no credentials · no write actions</span>
+    </footer>
+  </main>
+</body>
+</html>

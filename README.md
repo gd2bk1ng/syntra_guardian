@@ -62,3 +62,8 @@ Syntra Guardian is currently distributed as source; prebuilt binary downloads an
     cargo clippy --all-targets --all-features -- -D warnings
 
 See [Product Vision](docs/PRODUCT_VISION.md), [Architecture](docs/ARCHITECTURE.md), [Security Model](docs/SECURITY_MODEL.md), [AI/Agent/Retrieval Threat Model](docs/AI_THREAT_MODEL.md), [Repository Hardening Baseline](docs/REPOSITORY_HARDENING.md), and [Roadmap](docs/ROADMAP.md) in the docs directory.
+
+
+## Read-only project dashboard
+
+A local static dashboard prototype is available at [docs/dashboard](docs/dashboard/). Open `docs/dashboard/index.html` in a browser. It displays a dated snapshot only; it does not connect to GitHub, store credentials, or perform repository actions. See its [read-only security contract](docs/dashboard/README.md) before refreshing snapshot data.
