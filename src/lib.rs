@@ -14,6 +14,10 @@ pub mod review;
 #[allow(dead_code)]
 mod authorization_document;
 
+// Static, read-only B8 presentation renderer; not an approval or authority surface.
+#[allow(dead_code)]
+mod authorization_presentation;
+
 // Test-only prototype: intentionally absent from production builds and CLI paths.
 #[cfg(test)]
 #[allow(dead_code)]
