@@ -888,12 +888,13 @@ mod tests {
     fn evidence_append_rejects_capacity_boundary_before_insert() {
         let directory = TestDir::new();
         let store = Store::open(&directory.0).unwrap();
+        let seeded_head_digest = [0_u8; 32];
         {
             let connection = store.connection.lock().unwrap();
             connection
                 .execute(
                     "UPDATE store_metadata SET last_evidence_sequence = ?1, evidence_head_digest = ?2 WHERE singleton = 1",
-                    params![MAX_EVIDENCE_EVENTS as i64, vec![0_u8; 32]],
+                    params![MAX_EVIDENCE_EVENTS as i64, seeded_head_digest.as_slice()],
                 )
                 .unwrap();
         }
@@ -914,11 +915,104 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
+        let head_digest: Option<Vec<u8>> = connection
+            .query_row(
+                "SELECT evidence_head_digest FROM store_metadata WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(event_count, 0, "capacity rejection must not insert an event");
         assert_eq!(
-            event_count, 0,
-            "capacity rejection must not insert an event"
+            last_sequence, MAX_EVIDENCE_EVENTS as i64,
+            "capacity rejection must not advance the sequence"
         );
-        assert_eq!(last_sequence, MAX_EVIDENCE_EVENTS as i64);
+        assert_eq!(
+            head_digest,
+            Some(seeded_head_digest.to_vec()),
+            "capacity rejection must preserve the evidence-head digest"
+        );
+    }
+
+    #[test]
+    fn concurrent_writers_cannot_exceed_the_evidence_capacity() {
+        let directory = TestDir::new();
+        // Open both independent connections while the store is still valid.
+        let first = Store::open(&directory.0).unwrap();
+        let second = Store::open(&directory.0).unwrap();
+
+        // Seed a synthetic near-capacity state after both connections have
+        // passed startup integrity checks. This isolates serialization at the
+        // last available sequence without inserting 99,999 setup records.
+        let seeded_head_digest = [0_u8; 32];
+        first
+            .connection
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE store_metadata SET last_evidence_sequence = ?1, evidence_head_digest = ?2 WHERE singleton = 1",
+                params![(MAX_EVIDENCE_EVENTS - 1) as i64, seeded_head_digest.as_slice()],
+            )
+            .unwrap();
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let first_barrier = std::sync::Arc::clone(&barrier);
+        let first_worker = std::thread::spawn(move || {
+            first_barrier.wait();
+            let result =
+                first.append_evidence(input(EvidenceKind::StoreIntegrityChecked, None));
+            (first, result)
+        });
+        let second_barrier = std::sync::Arc::clone(&barrier);
+        let second_worker = std::thread::spawn(move || {
+            second_barrier.wait();
+            let result =
+                second.append_evidence(input(EvidenceKind::StoreIntegrityChecked, None));
+            (second, result)
+        });
+
+        barrier.wait();
+        let (first, first_result) = first_worker.join().expect("first writer completes");
+        let (_second, second_result) = second_worker.join().expect("second writer completes");
+
+        let first_won = matches!(
+            &first_result,
+            Ok(record) if record.sequence == MAX_EVIDENCE_EVENTS
+        );
+        let second_won = matches!(
+            &second_result,
+            Ok(record) if record.sequence == MAX_EVIDENCE_EVENTS
+        );
+        assert_ne!(
+            first_won, second_won,
+            "exactly one writer may consume the final evidence slot"
+        );
+        assert!(
+            matches!(
+                &first_result,
+                Ok(_) | Err(StoreError::EvidenceCapacityExhausted)
+            ) && matches!(
+                &second_result,
+                Ok(_) | Err(StoreError::EvidenceCapacityExhausted)
+            ),
+            "the losing writer must observe the capacity limit"
+        );
+
+        let winning_digest = match (&first_result, &second_result) {
+            (Ok(record), Err(StoreError::EvidenceCapacityExhausted))
+            | (Err(StoreError::EvidenceCapacityExhausted), Ok(record)) => record.event_digest,
+            _ => panic!("exactly one writer must commit the final evidence sequence"),
+        };
+        let metadata = first.metadata().unwrap();
+        assert_eq!(metadata.last_evidence_sequence, MAX_EVIDENCE_EVENTS);
+        assert_eq!(metadata.evidence_head_digest, Some(winning_digest));
+
+        assert!(matches!(
+            first.append_evidence(input(EvidenceKind::StoreIntegrityChecked, None)),
+            Err(StoreError::EvidenceCapacityExhausted)
+        ));
+        assert_eq!(first.metadata().unwrap(), metadata);
     }
 
     #[test]
