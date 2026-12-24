@@ -1114,6 +1114,18 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Exact head, remote read-back, unique diff, and fresh hosted checks/Codex review are recorded after push. No merge authorization follows.
 
 
+## Incremental checkpoint — 2026-12-23: PR #44 exact-head Codex acceptance follow-up
+
+- Codex reviewed PR #44 head 896bc160a05c8135a4de9b4a7d69bf8196c9f027 and reported three P2 acceptance gaps: trusted-time inconsistency/rollback was not explicitly enumerated; origin/embedding rejection vectors from PR #43 were missing from the implementation matrix; and localhost cross-port cookie plus missing/stale/wrong-session proof rejection cases were not explicit.
+- Expanded the B7 matrix to cover unavailable, uncertain, inconsistent, and rollback-suspect trusted UTC at admission, post-assertion serialization, durable grant issuance, and later operation use. All must fail closed with no result, grant, evidence, or handle as applicable.
+- Added an Origin/embedding row for crossOrigin=true, non-boolean crossOrigin values, any topOrigin member, iframe/embedded-client attempts, and origin near-misses.
+- Expanded Session/CSRF acceptance to cover cookies sent from a second localhost port regardless of attributes, ambient cookies without an explicit proof, missing/stale/expired/wrong-session/wrong-request/wrong-principal/wrong-document Authorization proofs, and cross-origin form/navigation without the explicit Authorization header.
+- These are deterministic implementation acceptance requirements; they do not claim that the session proof, approval service, trusted clock, or WebAuthn implementation exists. Documentation-only; no source, dependencies, credentials, or runtime behavior changed.
+- Fresh exact-head CI, CodeQL, license policy, and Codex review are required after this follow-up.
+
+
+
+
 ## Incremental checkpoint — 2026-12-14: PR #45 SyntraKey foundation assessment rebased onto current Slice B plan
 
 ### Parent and branch reconciliation
@@ -1906,3 +1918,14 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Updated the foundation recommendation and UV-SK-00/UV-SK-01 acceptance rows to state the selected model consistently. The wording continues to distinguish manufacturer-declared features from local evidence, makes USB-C the initial transport, and keeps NFC as a separate reader/client test.
 - This does not claim that the key is purchased, connected, enumerated, or validated. No actual CTAP discovery or WebAuthn ceremony has occurred; no credential/PIN/reset operation is authorized.
 - Documentation-only changes; no Rust source, tests, dependencies, runtime, device settings, or credentials changed. B0 remains PARTIAL / BLOCKED pending physical hardware, signed UP/UV validation, exact browser/RP tests, Debian 13 acceptance, and independent review.
+
+
+## Final PR #45 parent synchronization to expanded PR #44 acceptance plan — 2026-12-23
+
+- Starting PR #45 head 852d35d1c215df31a02e66f7464070c6f9ee86a2; synchronized PR #44 parent head cb2810f3a5c8515dc8954c483dbee3af13ba5a75, whose design parent remains PR #43 exact head be0a0e17b5340e90895461a0b924e2db562be0e2.
+- Used a normal merge commit; no force-push or history rewrite. Preserved the PR #45 checkpoint suffix and its two prior privacy-redaction edits while incorporating PR #44's expanded acceptance checkpoint.
+- Updated current parent metadata to PR #44 exact head cb2810f3a5c8515dc8954c483dbee3af13ba5a75 in the implementation plan, SyntraKey foundation assessment, and B0 security review package.
+- The embedded plan now carries PR #44's explicit acceptance tests for inconsistent/rollback-suspect trusted time, crossOrigin true/non-boolean, any topOrigin, iframe attempts, localhost cross-port cookie isolation, and absent/stale/wrong-session/request/principal/document Authorization proofs.
+- Reconfirmed physical FIDO2 status: intended control-test path, not validated or supported. Exact Debian 13/browser/key registration and assertion with required UV remain necessary before support can be claimed.
+- No physical key, USB media, PIN, credential, kernel permission, UHID device, dependency, source, or runtime was modified. B0 remains PARTIAL / BLOCKED; independent review and real ceremonies remain outstanding.
+- Fresh exact-head hosted checks and Codex review are required for this final parent-synchronized head. No merge, dependency adoption, implementation, or production use is authorized.
