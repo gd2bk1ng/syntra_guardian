@@ -474,12 +474,31 @@ fn prepare_database_file(path: &Path) -> Result<(), StoreError> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             let mut options = OpenOptions::new();
             options.write(true).create_new(true).mode(0o600);
-            let created = options.open(path)?;
-            created.sync_all()?;
-            if let Some(parent) = path.parent() {
-                File::open(parent)?.sync_all()?;
+            match options.open(path) {
+                Ok(created) => {
+                    created.sync_all()?;
+                    if let Some(parent) = path.parent() {
+                        File::open(parent)?.sync_all()?;
+                    }
+                    verify_private_regular_file(path)
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    // Another trusted opener won the create_new race. Revalidate
+                    // its file rather than treating the successful creation as
+                    // a failed Store::open.
+                    verify_private_regular_file(path)?;
+                    OpenOptions::new()
+                        .read(true)
+                        .write(true)
+                        .open(path)?
+                        .sync_all()?;
+                    if let Some(parent) = path.parent() {
+                        File::open(parent)?.sync_all()?;
+                    }
+                    verify_private_regular_file(path)
+                }
+                Err(error) => Err(StoreError::Io(error)),
             }
-            verify_private_regular_file(path)
         }
         Err(error) => Err(StoreError::Io(error)),
     }
@@ -549,15 +568,19 @@ fn enforce_private_sidecar(path: &Path) -> Result<(), StoreError> {
 }
 
 fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
+    // Serialize first-open migrations. The version and application ID must be
+    // re-read after this IMMEDIATE lock is acquired because another opener may
+    // have completed schema creation while this connection was waiting.
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let application_id: i64 =
-        connection.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+        transaction.query_row("PRAGMA application_id", [], |row| row.get(0))?;
     if application_id != 0 && application_id != APPLICATION_ID {
         return Err(StoreError::WrongApplicationId(application_id));
     }
-    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let version: i64 = transaction.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     match version {
         0 => {
-            let table_count: i64 = connection.query_row(
+            let table_count: i64 = transaction.query_row(
                 "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
                 [],
                 |row| row.get(0),
@@ -565,8 +588,6 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
             if table_count != 0 {
                 return Err(StoreError::UnexpectedExistingSchema);
             }
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             transaction.execute_batch(include_str!("../migrations/0001_initial.sql"))?;
             transaction.execute(
                 "INSERT INTO store_metadata (singleton, schema_version, trust_epoch, last_trusted_time_ms, last_evidence_sequence, evidence_head_digest, created_at_ms) VALUES (1, ?1, 0, NULL, 0, NULL, ?2)",
@@ -574,12 +595,11 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
             )?;
             transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
             transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            transaction.commit()?;
         }
         SCHEMA_VERSION => {}
         other => return Err(StoreError::UnsupportedSchemaVersion(other)),
     }
-    let stored_version: i64 = connection.query_row(
+    let stored_version: i64 = transaction.query_row(
         "SELECT schema_version FROM store_metadata WHERE singleton = 1",
         [],
         |row| row.get(0),
@@ -587,6 +607,7 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     if stored_version != SCHEMA_VERSION {
         return Err(StoreError::UnsupportedSchemaVersion(stored_version));
     }
+    transaction.commit()?;
     Ok(())
 }
 
@@ -1014,6 +1035,77 @@ mod tests {
             Err(StoreError::EvidenceCapacityExhausted)
         ));
         assert_eq!(first.metadata().unwrap(), metadata);
+    }
+
+    #[test]
+    fn concurrent_first_openers_share_one_database_creation() {
+        let directory = TestDir::new();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let mut workers = Vec::new();
+
+        for _ in 0..2 {
+            let path = directory.0.clone();
+            let worker_barrier = std::sync::Arc::clone(&barrier);
+            workers.push(std::thread::spawn(move || {
+                worker_barrier.wait();
+                Store::open(&path).expect("both first openers share the created database")
+            }));
+        }
+
+        barrier.wait();
+        let stores = workers
+            .into_iter()
+            .map(|worker| worker.join().expect("first opener thread completes"))
+            .collect::<Vec<_>>();
+        for store in &stores {
+            assert_eq!(store.metadata().unwrap().schema_version, SCHEMA_VERSION as u32);
+            store.verify_integrity().unwrap();
+        }
+        drop(stores);
+
+        let reopened = Store::open(&directory.0).expect("concurrently initialized store reopens");
+        assert_eq!(reopened.metadata().unwrap().schema_version, SCHEMA_VERSION as u32);
+        reopened.verify_integrity().unwrap();
+    }
+
+    #[test]
+    fn concurrent_migrators_recheck_schema_after_acquiring_write_lock() {
+        let directory = TestDir::new();
+        let database = directory.0.join(DATABASE_FILE);
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true).mode(0o600);
+        options
+            .open(&database)
+            .expect("pre-create an empty private database file")
+            .sync_all()
+            .unwrap();
+        File::open(&directory.0).unwrap().sync_all().unwrap();
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let mut workers = Vec::new();
+        for _ in 0..2 {
+            let path = directory.0.clone();
+            let worker_barrier = std::sync::Arc::clone(&barrier);
+            workers.push(std::thread::spawn(move || {
+                worker_barrier.wait();
+                Store::open(&path).expect("second migrator observes the first committed schema")
+            }));
+        }
+
+        barrier.wait();
+        let stores = workers
+            .into_iter()
+            .map(|worker| worker.join().expect("migration thread completes"))
+            .collect::<Vec<_>>();
+        for store in &stores {
+            assert_eq!(store.metadata().unwrap().schema_version, SCHEMA_VERSION as u32);
+            store.verify_integrity().unwrap();
+        }
+        drop(stores);
+
+        let reopened = Store::open(&directory.0).expect("concurrently migrated store reopens");
+        assert_eq!(reopened.metadata().unwrap().schema_version, SCHEMA_VERSION as u32);
+        reopened.verify_integrity().unwrap();
     }
 
     #[test]
