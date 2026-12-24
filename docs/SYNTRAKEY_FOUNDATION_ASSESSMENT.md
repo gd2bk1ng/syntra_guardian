@@ -269,7 +269,7 @@ Read-only recheck on 2026-12-22:
 - `/dev/uhid` exists as `root:root` mode `0600`; no permissions, ownership, groups, udev rules, modules, or kernel settings were changed.
 - No registration/assertion ceremony, CTAP2 ClientPIN, UP/UV test, authenticator discovery, UHID virtual-device test, or Debian 13 browser test was performed. The newly available command-line tools improve diagnostic capability but do not prove that hardware is connected or that WebAuthn works end to end.
 
-**B0 remains PARTIAL / BLOCKED.** The immediate next physical step is not to select a random USB stick: it is to freeze the supported Debian 13/browser/security-key matrix and identify a dedicated CTAP2 key with the required UV behavior. SyntraKey Virtual remains a separate future implementation track, not a substitute for the physical control test.
+**B0 remains PARTIAL / BLOCKED.** The immediate next physical step is not to select a random USB stick: it is to freeze the target Debian 13/browser/security-key compatibility matrix, then obtain and validate the already selected Yubico Security Key C NFC for CTAP2 operation and required UV on that exact matrix. The selected model is not yet connected, enumerated, or validated for this project. SyntraKey Virtual remains a separate future implementation track, not a substitute for the physical control test.
 
 ### Selected physical control model — manufacturer specification only; not yet connected
 
