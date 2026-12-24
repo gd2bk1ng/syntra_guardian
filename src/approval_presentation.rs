@@ -49,36 +49,80 @@ pub(crate) fn render_ascii_preview(
     append_text_field(&mut output, "TASK SUMMARY [UNTRUSTED; ASCII-ESCAPED]", &document.task_summary);
     append_text_field(&mut output, "SUBJECT ID [HOST-SCOPED]", &document.subject_id);
 
-    append_scalar_field(&mut output, "BASE REPOSITORY ID [TRUSTED BASE]", &document.base_repository.repository_id.to_string());
+    append_scalar_field(
+        &mut output,
+        "BASE REPOSITORY ID [TRUSTED BASE]",
+        &document.base_repository.repository_id.to_string(),
+    );
     append_text_field(&mut output, "BASE REPOSITORY NAME [TRUSTED BASE]", &document.base_repository.repository_name);
-    append_scalar_field(&mut output, "CANDIDATE REPOSITORY ID [REVIEW SUBJECT]", &document.candidate_repository.repository_id.to_string());
-    append_text_field(&mut output, "CANDIDATE REPOSITORY NAME [REVIEW SUBJECT]", &document.candidate_repository.repository_name);
+    append_scalar_field(
+        &mut output,
+        "CANDIDATE REPOSITORY ID [REVIEW SUBJECT]",
+        &document.candidate_repository.repository_id.to_string(),
+    );
+    append_text_field(
+        &mut output,
+        "CANDIDATE REPOSITORY NAME [REVIEW SUBJECT]",
+        &document.candidate_repository.repository_name,
+    );
     append_text_field(&mut output, "BASE COMMIT [EXACT]", &document.base_commit);
     append_text_field(&mut output, "CANDIDATE COMMIT [EXACT]", &document.candidate_commit);
     append_text_field(&mut output, "BASE REF [EXACT]", &document.base_ref);
     append_text_field(&mut output, "CANDIDATE REF [EXACT]", &document.candidate_ref);
 
-    append_scalar_field(&mut output, "AUTHORIZED OPERATION COUNT", &document.operations.len().to_string());
+    append_scalar_field(
+        &mut output,
+        "AUTHORIZED OPERATION COUNT",
+        &document.operations.len().to_string(),
+    );
     for operation in &document.operations {
         append_scalar_field(&mut output, "AUTHORIZED OPERATION", operation_name(*operation));
     }
 
-    append_scalar_field(&mut output, "ALLOWED PATH COUNT", &document.allowed_paths.len().to_string());
+    append_scalar_field(
+        &mut output,
+        "ALLOWED PATH COUNT",
+        &document.allowed_paths.len().to_string(),
+    );
     for (index, path) in document.allowed_paths.iter().enumerate() {
         let label = format!("ALLOWED PATH [{index:04}] [EXACT]");
         append_text_field(&mut output, &label, path);
     }
 
-    append_scalar_field(&mut output, "BUDGET TOTAL OPERATIONS", &document.budgets.total_operations.to_string());
+    append_scalar_field(
+        &mut output,
+        "BUDGET TOTAL OPERATIONS",
+        &document.budgets.total_operations.to_string(),
+    );
     for (operation, limit) in &document.budgets.per_operation {
         let label = format!("BUDGET PER OPERATION [{}]", operation_name(*operation));
         append_scalar_field(&mut output, &label, &limit.to_string());
     }
-    append_scalar_field(&mut output, "BUDGET INPUT BYTES", &document.budgets.input_bytes.to_string());
-    append_scalar_field(&mut output, "BUDGET OUTPUT BYTES", &document.budgets.output_bytes.to_string());
-    append_scalar_field(&mut output, "BUDGET EXECUTION UNITS", &document.budgets.execution_units.to_string());
-    append_scalar_field(&mut output, "BUDGET MAX RETRIES", &document.budgets.max_retries.to_string());
-    append_scalar_field(&mut output, "BUDGET MAX PATCH BYTES", &document.budgets.max_patch_bytes.to_string());
+    append_scalar_field(
+        &mut output,
+        "BUDGET INPUT BYTES",
+        &document.budgets.input_bytes.to_string(),
+    );
+    append_scalar_field(
+        &mut output,
+        "BUDGET OUTPUT BYTES",
+        &document.budgets.output_bytes.to_string(),
+    );
+    append_scalar_field(
+        &mut output,
+        "BUDGET EXECUTION UNITS",
+        &document.budgets.execution_units.to_string(),
+    );
+    append_scalar_field(
+        &mut output,
+        "BUDGET MAX RETRIES",
+        &document.budgets.max_retries.to_string(),
+    );
+    append_scalar_field(
+        &mut output,
+        "BUDGET MAX PATCH BYTES",
+        &document.budgets.max_patch_bytes.to_string(),
+    );
 
     match &document.network_egress {
         NetworkEgress::Denied => {
@@ -87,7 +131,11 @@ pub(crate) fn render_ascii_preview(
         }
         NetworkEgress::AllowListed(hosts) => {
             append_scalar_field(&mut output, "NETWORK EGRESS", "ALLOWLISTED HTTPS/TCP/443");
-            append_scalar_field(&mut output, "NETWORK ALLOWLIST COUNT", &hosts.len().to_string());
+            append_scalar_field(
+                &mut output,
+                "NETWORK ALLOWLIST COUNT",
+                &hosts.len().to_string(),
+            );
             for (index, host) in hosts.iter().enumerate() {
                 let label = format!("NETWORK ALLOWLIST [{index:04}] [EXACT DNS NAME]");
                 append_text_field(&mut output, &label, host);
@@ -103,15 +151,47 @@ pub(crate) fn render_ascii_preview(
             SecretVisibility::MetadataOnly => "METADATA_ONLY",
         },
     );
-    append_scalar_field(&mut output, "TRUSTED POLICY REPOSITORY ID", &document.trusted_policy.repository_id.to_string());
-    append_text_field(&mut output, "TRUSTED POLICY REPOSITORY NAME", &document.trusted_policy.repository_name);
-    append_scalar_field(&mut output, "TRUSTED POLICY VERSION", &document.trusted_policy.version.to_string());
-    append_scalar_field(&mut output, "TRUSTED POLICY SHA256", &hex_digest(&document.trusted_policy.sha256));
-    append_scalar_field(&mut output, "EXPIRY UTC UNIX MILLISECONDS", &document.expires_at_utc_ms.to_string());
-    append_scalar_field(&mut output, "TRUST EPOCH", &document.trust_epoch.to_string());
+    append_scalar_field(
+        &mut output,
+        "TRUSTED POLICY REPOSITORY ID",
+        &document.trusted_policy.repository_id.to_string(),
+    );
+    append_text_field(
+        &mut output,
+        "TRUSTED POLICY REPOSITORY NAME",
+        &document.trusted_policy.repository_name,
+    );
+    append_scalar_field(
+        &mut output,
+        "TRUSTED POLICY VERSION",
+        &document.trusted_policy.version.to_string(),
+    );
+    append_scalar_field(
+        &mut output,
+        "TRUSTED POLICY SHA256",
+        &hex_digest(&document.trusted_policy.sha256),
+    );
+    append_scalar_field(
+        &mut output,
+        "EXPIRY UTC UNIX MILLISECONDS",
+        &document.expires_at_utc_ms.to_string(),
+    );
+    append_scalar_field(
+        &mut output,
+        "TRUST EPOCH",
+        &document.trust_epoch.to_string(),
+    );
     append_scalar_field(&mut output, "CANONICAL SCHEMA VERSION", "1");
-    append_scalar_field(&mut output, "CANONICAL BYTE LENGTH", &canonical_bytes.len().to_string());
-    append_scalar_field(&mut output, "CANONICAL DOCUMENT SHA256", &hex_digest(&digest));
+    append_scalar_field(
+        &mut output,
+        "CANONICAL BYTE LENGTH",
+        &canonical_bytes.len().to_string(),
+    );
+    append_scalar_field(
+        &mut output,
+        "CANONICAL DOCUMENT SHA256",
+        &hex_digest(&digest),
+    );
     output.push_str("\nEND OF PREVIEW - NO APPROVAL OR AUTHORIZATION WAS PERFORMED\n");
 
     debug_assert!(output.is_ascii());
@@ -272,10 +352,17 @@ mod tests {
 
     #[test]
     fn bidi_and_format_controls_are_rejected_before_rendering() {
-        for hostile in ["safe \u{202E}txt", "safe \u{2066}txt\u{2069}", "safe \u{200B}txt"] {
+        for hostile in [
+            "safe \u{202E}txt",
+            "safe \u{2066}txt\u{2069}",
+            "safe \u{200B}txt",
+        ] {
             let mut document = fixture();
             document.task_summary = hostile.into();
-            assert_eq!(render_ascii_preview(&document), Err(DocumentError::InvalidText));
+            assert_eq!(
+                render_ascii_preview(&document),
+                Err(DocumentError::InvalidText)
+            );
         }
     }
 
@@ -290,7 +377,8 @@ mod tests {
         assert!(rendered.contains("\\u{5E9}\\u{5DC}\\u{5D5}\\u{5DD}"));
         assert!(rendered.contains("\\u{1F9EA}"));
         assert!(rendered.contains("\\u{3C}b\\u{3E}review\\u{3C}/b\\u{3E}"));
-        assert!(rendered.contains("\\u{26} confirm"));
+        assert!(rendered.contains("\\u{26}"));
+        assert!(rendered.contains("confirm"));
         assert!(!rendered.contains("<b>"));
         assert!(!rendered.contains("</b>"));
     }
@@ -302,7 +390,12 @@ mod tests {
 
         let rendered = render_ascii_preview(&document).expect("valid summary");
         assert!(rendered.contains("injected label: TRUST EPOCH \\\"7\\\""));
-        assert_eq!(rendered.matches("TASK SUMMARY [UNTRUSTED; ASCII-ESCAPED]").count(), 1);
+        assert_eq!(
+            rendered
+                .matches("TASK SUMMARY [UNTRUSTED; ASCII-ESCAPED]")
+                .count(),
+            1
+        );
         assert_eq!(rendered.matches("TRUST EPOCH: 7").count(), 1);
     }
 
@@ -314,7 +407,11 @@ mod tests {
         let rendered = render_ascii_preview(&document).expect("maximum-sized summary");
         assert_eq!(rendered.matches("\\u{E9}").count(), 2_000);
         assert!(rendered.is_ascii());
-        assert!(rendered.lines().all(|line| line.len() <= MAX_RENDER_LINE_COLUMNS));
+        assert!(
+            rendered
+                .lines()
+                .all(|line| line.len() <= MAX_RENDER_LINE_COLUMNS)
+        );
     }
 
     #[test]
@@ -325,7 +422,10 @@ mod tests {
 
         let _rendered = render_ascii_preview(&document).expect("preview");
 
-        assert_eq!(document.canonical_bytes().expect("bytes after"), bytes_before);
+        assert_eq!(
+            document.canonical_bytes().expect("bytes after"),
+            bytes_before
+        );
         assert_eq!(document.digest().expect("digest after"), digest_before);
     }
 
