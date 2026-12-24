@@ -20,7 +20,7 @@ expect_backend() {
     version=$1
     expected=$2
     make_rustc "$version" "$tmp/rustc"
-    actual=$(RUSTC="$tmp/rustc" "$selector")
+    actual=$(RUSTC="$tmp/rustc" sh "$selector")
     [ "$actual" = "backend=$expected" ] || {
         printf 'FAIL: %s expected %s, got %s\\n' "$version" "$expected" "$actual" >&2
         exit 1
@@ -30,7 +30,7 @@ expect_backend() {
 expect_rejected() {
     version=$1
     make_rustc "$version" "$tmp/rustc"
-    if RUSTC="$tmp/rustc" "$selector" >/dev/null 2>&1; then
+    if RUSTC="$tmp/rustc" sh "$selector" >/dev/null 2>&1; then
         printf 'FAIL: %s should have been rejected\\n' "$version" >&2
         exit 1
     fi
