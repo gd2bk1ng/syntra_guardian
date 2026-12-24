@@ -12,7 +12,7 @@ This checkpoint adds `src/syntrakey_challenge.rs` as a private, independently te
 - Binds each challenge to the exact session ID, request ID, principal ID, host ID, coordinator audience, purpose, trust epoch, canonical document digest, RP ID, and origin.
 - Uses an injectable monotonic clock for challenge deadlines. The lifetime is explicitly configured and constrained to 1–120 seconds; the caller chooses the intended default (the existing design specifies 120 seconds).
 - Requires explicit capacity limits for total outstanding challenges and per-principal, per-request, and per-host outstanding challenges. No implicit capacity policy is introduced.
-- Serializes expiry check, exact-binding comparison, and one-time removal under one mutex. Concurrent consumers of the same challenge therefore have at most one successful consume.
+- Serializes challenge-map expiry check, exact-binding comparison, and one-time removal under one mutex. Concurrent consumers of the same challenge therefore have at most one successful consume. This mutex does not serialize credential revocation or trusted-UTC document expiry; the eventual coordinator must place those checks and challenge consumption under one shared final-decision boundary.
 - Supports invalidation by session, request, and host trust-epoch change, plus expiry reaping.
 - Treats poisoned state as unavailable and fails closed.
 
@@ -20,7 +20,7 @@ This checkpoint adds `src/syntrakey_challenge.rs` as a private, independently te
 
 1. This state is **process-local only**. Restart loses outstanding challenges. Multiple processes do not share state. No restart-safe or multi-worker replay-resistance claim is made.
 2. The caller must complete WebAuthn cryptographic and semantic verification before calling `consume`. This module is not a WebAuthn verifier.
-3. The caller must recheck canonical authorization-document UTC expiry, credential/principal revocation, and all other final authorization conditions at the same serialization boundary. A monotonic challenge deadline does not extend document expiry.
+3. The caller must recheck canonical authorization-document UTC expiry, credential/principal revocation, and all other final authorization conditions at the same shared serialization boundary as challenge consumption. This prototype does not provide that cross-store boundary. A monotonic challenge deadline does not extend document expiry.
 4. Durable challenge/event consumption and grant creation remain a separate later transaction. This module creates no authorization result, capability, or grant.
 5. This is not a maintained HTTP handler and does not close the handler-integration gate. It is not enabled by any production path.
 
