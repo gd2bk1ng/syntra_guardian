@@ -16,6 +16,12 @@ This checkpoint adds `src/syntrakey_challenge.rs` as a private, independently te
 - Supports invalidation by principal, credential, session, request, and host trust-epoch change, plus expiry reaping.
 - Treats poisoned state as unavailable and fails closed.
 
+## WebAuthn library challenge binding
+
+The module also exposes `bind_library_challenge` for the eventual RP adapter. The adapter must decode the exact 32-byte challenge emitted in the high-level WebAuthn library's browser options and pass those bytes to this method. The store hashes those bytes and binds them to the same full server-side context used by `issue`; it does not generate a replacement challenge. Wrong-length values and duplicate live challenge digests fail closed. Tests cover exact-value consumption, duplicate rejection, and malformed lengths.
+
+This API does not itself parse browser options, validate base64url, or prove that the caller extracted the correct field. Those responsibilities belong to the adapter and require end-to-end tests proving that the browser-visible challenge, verifier challenge, and stored challenge are byte-for-byte identical.
+
 ## Important boundaries
 
 1. This state is **process-local only**. Restart loses outstanding challenges. Multiple processes do not share state. No restart-safe or multi-worker replay-resistance claim is made.
