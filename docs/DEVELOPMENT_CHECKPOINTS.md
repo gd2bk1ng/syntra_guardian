@@ -1131,3 +1131,12 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Added deterministic invalidation cases for cancellation, proof rotation, credential/principal revocation, session replacement, and rejection of proof bound to the wrong host or challenge. Any old/invalid proof must yield no verified result.
 - These are future implementation tests for a still-unselected, unimplemented non-ambient session-proof candidate. No token, HTTP service, browser storage, code, dependency, credential, or runtime behavior was implemented.
 - Documentation-only update; exact-head CI, CodeQL, license policy, and Codex review must be rerun after push.
+
+
+## Incremental checkpoint — 2026-12-23: PR #44 session-proof scope/trust invalidation
+
+- The exact-head Codex review of PR #44 commit cc9abbde9240a06de94ffd3197bc2c40084edd55 identified one remaining lifecycle omission: a session proof itself must be revoked when approval scope/document digest or trust epoch changes while the browser session is still open, not merely rely on challenge invalidation.
+- Expanded the session-proof lifecycle acceptance row with scope/document-digest change and trust-epoch change during an open browser session.
+- The required outcome explicitly revokes the old proof; it must be unusable and yield no verified result after either transition.
+- Documentation-only. No session token, browser service, credential, source, dependency, or runtime behavior is implemented.
+- Fresh exact-head CI, CodeQL, license policy, and Codex review are required after this follow-up.
