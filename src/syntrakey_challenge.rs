@@ -228,22 +228,21 @@ impl<C: MonotonicClock> ChallengeStore<C> {
             .map_err(|_| ChallengeError::Unavailable)?;
         Self::remove_expired(&mut entries, self.clock.now());
 
+        if entries.contains_key(&key) {
+            return Err(ChallengeError::EntropyCollision);
+        }
         if Self::at_capacity(&entries, &binding, self.limits) {
             return Err(ChallengeError::CapacityExceeded);
         }
 
-        match entries.entry(key) {
-            std::collections::hash_map::Entry::Vacant(slot) => {
-                slot.insert(Entry {
-                    binding,
-                    deadline: self.clock.now() + self.lifetime,
-                });
-                Ok(())
-            }
-            std::collections::hash_map::Entry::Occupied(_) => {
-                Err(ChallengeError::EntropyCollision)
-            }
-        }
+        entries.insert(
+            key,
+            Entry {
+                binding,
+                deadline: self.clock.now() + self.lifetime,
+            },
+        );
+        Ok(())
     }
 
     /// Atomically validate the exact binding and consume a live challenge.
