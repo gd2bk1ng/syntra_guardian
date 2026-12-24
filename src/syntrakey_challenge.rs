@@ -43,6 +43,8 @@ pub(crate) struct ChallengeBinding {
     pub host_id: String,
     pub coordinator_audience: String,
     pub purpose: ChallengePurpose,
+    /// SHA-256 digest of the WebAuthn credential ID for assertions; absent at registration.
+    pub credential_id_digest: Option<[u8; 32]>,
     pub trust_epoch: u64,
     pub document_digest: [u8; 32],
     pub rp_id: String,
@@ -58,6 +60,11 @@ impl ChallengeBinding {
             && bounded_field(&self.coordinator_audience, MAX_BINDING_ID_BYTES)
             && bounded_field(&self.rp_id, MAX_RP_ID_BYTES)
             && bounded_field(&self.origin, MAX_ORIGIN_BYTES)
+            && match (self.purpose, self.credential_id_digest) {
+                (ChallengePurpose::Registration, None)
+                | (ChallengePurpose::Authentication, Some(_)) => true,
+                _ => false,
+            }
             && self.trust_epoch > 0
     }
 }
@@ -229,6 +236,24 @@ impl<C: MonotonicClock> ChallengeStore<C> {
         Ok(())
     }
 
+    /// Invalidate every challenge for a principal that has been revoked.
+    pub(crate) fn invalidate_principal(
+        &self,
+        principal_id: &str,
+    ) -> Result<usize, ChallengeError> {
+        self.remove_matching(|entry| entry.binding.principal_id == principal_id)
+    }
+
+    /// Invalidate every challenge bound to a credential that has been revoked.
+    pub(crate) fn invalidate_credential(
+        &self,
+        credential_id_digest: [u8; 32],
+    ) -> Result<usize, ChallengeError> {
+        self.remove_matching(|entry| {
+            entry.binding.credential_id_digest == Some(credential_id_digest)
+        })
+    }
+
     /// Invalidate every challenge created in a replaced approval session.
     pub(crate) fn invalidate_session(&self, session_id: &str) -> Result<usize, ChallengeError> {
         self.remove_matching(|entry| entry.binding.session_id == session_id)
@@ -341,6 +366,7 @@ mod tests {
             host_id: "host-1".into(),
             coordinator_audience: "guardian-local".into(),
             purpose: ChallengePurpose::Authentication,
+            credential_id_digest: Some([0xC3; 32]),
             trust_epoch: 7,
             document_digest: [0xA5; 32],
             rp_id: "localhost".into(),
@@ -413,6 +439,41 @@ mod tests {
         assert_eq!(
             store.consume(&issued.bytes, &binding),
             Err(ChallengeError::Expired)
+        );
+    }
+
+    #[test]
+    fn principal_and_credential_revocation_invalidate_challenges() {
+        let clock = FakeClock::new();
+        let store = store(clock);
+        let binding = binding();
+        let issued = store.issue(binding.clone()).expect("issue");
+        assert_eq!(
+            store.invalidate_credential([0xC3; 32]),
+            Ok(1)
+        );
+        assert_eq!(
+            store.consume(&issued.bytes, &binding),
+            Err(ChallengeError::NotFoundOrConsumed)
+        );
+
+        let issued = store.issue(binding.clone()).expect("reissue");
+        assert_eq!(store.invalidate_principal("maintainer-1"), Ok(1));
+        assert_eq!(
+            store.consume(&issued.bytes, &binding),
+            Err(ChallengeError::NotFoundOrConsumed)
+        );
+    }
+
+    #[test]
+    fn registration_binding_rejects_a_credential_reference() {
+        let clock = FakeClock::new();
+        let store = store(clock);
+        let mut registration = binding();
+        registration.purpose = ChallengePurpose::Registration;
+        assert_eq!(
+            store.issue(registration),
+            Err(ChallengeError::InvalidBinding)
         );
     }
 
