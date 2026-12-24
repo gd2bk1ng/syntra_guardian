@@ -1144,13 +1144,19 @@ mod tests {
             .map(|worker| worker.join().expect("first opener thread completes"))
             .collect::<Vec<_>>();
         for store in &stores {
-            assert_eq!(store.metadata().unwrap().schema_version, SCHEMA_VERSION as u32);
+            assert_eq!(
+                store.metadata().unwrap().schema_version,
+                SCHEMA_VERSION as u32
+            );
             store.verify_integrity().unwrap();
         }
         drop(stores);
 
         let reopened = Store::open(&directory.0).expect("concurrently initialized store reopens");
-        assert_eq!(reopened.metadata().unwrap().schema_version, SCHEMA_VERSION as u32);
+        assert_eq!(
+            reopened.metadata().unwrap().schema_version,
+            SCHEMA_VERSION as u32
+        );
         reopened.verify_integrity().unwrap();
     }
 
