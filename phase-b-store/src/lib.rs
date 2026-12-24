@@ -27,7 +27,7 @@ const DATABASE_FILE: &str = "guardian-auth.sqlite3";
 const MAX_IDENTIFIER_BYTES: usize = 256;
 const MAX_EVIDENCE_EVENTS: u64 = 100_000;
 const MAX_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
-const DEFAULT_BUSY_TIMEOUT: Duration = Duration::from_millis(500);
+const DEFAULT_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
 const BACKUP_PAGES_PER_STEP: i32 = 64;
 const MIN_SQLITE_PAGE_SIZE_BYTES: u64 = 512;
@@ -422,12 +422,13 @@ impl Store {
             if !journal_mode.eq_ignore_ascii_case("delete") {
                 return Err(StoreError::IntegrityCheckFailed);
             }
-            verify_connection_integrity(&mut target)?;
-            let snapshot_store = read_store_metadata(&target)?;
+            // Close the writable copy before reopening it through a separate
+            // read-only connection. Header/schema/integrity checks must reflect
+            // the staged bytes that will actually be published.
             drop(target);
-
             verify_private_regular_file(&snapshot_path)?;
             ensure_snapshot_sidecars_absent(&snapshot_path)?;
+            let snapshot_store = verify_snapshot_read_only(&snapshot_path)?;
             let file = OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -478,6 +479,11 @@ impl Store {
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
+            let current_sequence =
+                u64::try_from(sequence).map_err(|_| StoreError::EvidenceChainInvalid)?;
+            if current_sequence >= MAX_EVIDENCE_EVENTS {
+                return Err(StoreError::EvidenceCapacityExhausted);
+            }
             let next_sequence = sequence.checked_add(1).ok_or(StoreError::EvidenceSequenceExhausted)?;
             let previous_digest = decode_digest(previous)?;
             let event_digest = evidence_digest(
@@ -741,6 +747,26 @@ fn read_store_metadata(connection: &Connection) -> Result<StoreMetadata, StoreEr
             .map_err(|_| StoreError::IntegrityCheckFailed)?,
         evidence_head_digest: decode_digest(head)?,
     })
+}
+
+fn verify_snapshot_read_only(path: &Path) -> Result<StoreMetadata, StoreError> {
+    let mut connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    let application_id: i64 =
+        connection.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+    let user_version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if application_id != APPLICATION_ID || user_version != SCHEMA_VERSION {
+        return Err(StoreError::IntegrityCheckFailed);
+    }
+
+    verify_connection_integrity(&mut connection)?;
+    let metadata = read_store_metadata(&connection)?;
+    if metadata.schema_version != SCHEMA_VERSION as u32 {
+        return Err(StoreError::IntegrityCheckFailed);
+    }
+    Ok(metadata)
 }
 
 fn verify_connection_integrity(connection: &mut Connection) -> Result<(), StoreError> {
@@ -1298,6 +1324,9 @@ mod tests {
         let snapshot = store
             .create_verified_snapshot(&snapshot_path)
             .expect("SQLite online backup creates a verified snapshot");
+        let reopened_metadata = verify_snapshot_read_only(&snapshot_path)
+            .expect("published snapshot passes independent read-only verification");
+        assert_eq!(reopened_metadata, snapshot.store);
 
         assert_eq!(snapshot.store.schema_version, 1);
         assert_eq!(snapshot.store.last_evidence_sequence, 2);
@@ -1328,6 +1357,39 @@ mod tests {
 
         let digest = sha256_file(File::open(&snapshot_path).unwrap()).unwrap();
         assert_eq!(digest, snapshot.file_digest);
+    }
+
+    #[test]
+    fn read_only_snapshot_verifier_rejects_wrong_application_or_schema_header() {
+        let directory = TestDir::new();
+        let path = directory.0.join("unsupported-header.sqlite3");
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(&format!(
+                "PRAGMA application_id = {}; PRAGMA user_version = {};",
+                APPLICATION_ID + 1,
+                SCHEMA_VERSION
+            ))
+            .unwrap();
+        drop(connection);
+        assert!(matches!(
+            verify_snapshot_read_only(&path),
+            Err(StoreError::IntegrityCheckFailed)
+        ));
+
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch(&format!(
+                "PRAGMA application_id = {}; PRAGMA user_version = {};",
+                APPLICATION_ID,
+                SCHEMA_VERSION + 1
+            ))
+            .unwrap();
+        drop(connection);
+        assert!(matches!(
+            verify_snapshot_read_only(&path),
+            Err(StoreError::IntegrityCheckFailed)
+        ));
     }
 
     #[test]
@@ -1451,6 +1513,43 @@ mod tests {
             b"preserve existing file",
             "existing destination remains byte-for-byte unchanged"
         );
+    }
+
+    #[test]
+    fn evidence_append_rejects_capacity_boundary_before_insert() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        {
+            let connection = store.connection.lock().unwrap();
+            connection
+                .execute(
+                    "UPDATE store_metadata SET last_evidence_sequence = ?1, evidence_head_digest = ?2 WHERE singleton = 1",
+                    params![MAX_EVIDENCE_EVENTS as i64, vec![0_u8; 32]],
+                )
+                .unwrap();
+        }
+
+        assert!(matches!(
+            store.append_evidence(input(EvidenceKind::StoreIntegrityChecked, None)),
+            Err(StoreError::EvidenceCapacityExhausted)
+        ));
+
+        let connection = store.connection.lock().unwrap();
+        let event_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
+            .unwrap();
+        let last_sequence: i64 = connection
+            .query_row(
+                "SELECT last_evidence_sequence FROM store_metadata WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            event_count, 0,
+            "capacity rejection must not insert an event"
+        );
+        assert_eq!(last_sequence, MAX_EVIDENCE_EVENTS as i64);
     }
 
     #[test]
