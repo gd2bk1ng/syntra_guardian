@@ -24,7 +24,7 @@ const DATABASE_FILE: &str = "guardian-auth.sqlite3";
 const MAX_IDENTIFIER_BYTES: usize = 256;
 const MAX_EVIDENCE_EVENTS: u64 = 100_000;
 const MAX_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
-const DEFAULT_BUSY_TIMEOUT: Duration = Duration::from_millis(500);
+const DEFAULT_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 const EVIDENCE_DOMAIN: &[u8] = b"syntra-guardian/phase-b/evidence/v1\0";
 
 #[derive(Debug)]
@@ -325,6 +325,11 @@ impl Store {
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
+            let current_sequence =
+                u64::try_from(sequence).map_err(|_| StoreError::EvidenceChainInvalid)?;
+            if current_sequence >= MAX_EVIDENCE_EVENTS {
+                return Err(StoreError::EvidenceCapacityExhausted);
+            }
             let next_sequence = sequence.checked_add(1).ok_or(StoreError::EvidenceSequenceExhausted)?;
             let previous_digest = decode_digest(previous)?;
             let event_digest = evidence_digest(
@@ -877,6 +882,43 @@ mod tests {
         drop(store);
         let reopened = Store::open(&directory.0).expect("schema v1 reopens idempotently");
         assert_eq!(reopened.metadata().unwrap().schema_version, 1);
+    }
+
+    #[test]
+    fn evidence_append_rejects_capacity_boundary_before_insert() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).unwrap();
+        {
+            let connection = store.connection.lock().unwrap();
+            connection
+                .execute(
+                    "UPDATE store_metadata SET last_evidence_sequence = ?1, evidence_head_digest = ?2 WHERE singleton = 1",
+                    params![MAX_EVIDENCE_EVENTS as i64, vec![0_u8; 32]],
+                )
+                .unwrap();
+        }
+
+        assert!(matches!(
+            store.append_evidence(input(EvidenceKind::StoreIntegrityChecked, None)),
+            Err(StoreError::EvidenceCapacityExhausted)
+        ));
+
+        let connection = store.connection.lock().unwrap();
+        let event_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
+            .unwrap();
+        let last_sequence: i64 = connection
+            .query_row(
+                "SELECT last_evidence_sequence FROM store_metadata WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            event_count, 0,
+            "capacity rejection must not insert an event"
+        );
+        assert_eq!(last_sequence, MAX_EVIDENCE_EVENTS as i64);
     }
 
     #[test]
