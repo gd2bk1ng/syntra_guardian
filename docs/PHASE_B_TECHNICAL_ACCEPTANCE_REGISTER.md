@@ -607,6 +607,7 @@ The durable dispatch design already called the permit "one-use" and crate-privat
 This is a design/acceptance clarification only. The current coordinator remains a test-only simulation; no production permit type or side-effect adapter is implemented or authorized.
 
 
+
 ## 24. Slice C durable-store implementation checkpoint — 2026-12-23 (PARTIAL / NOT INTEGRATED)
 
 ### Isolation and dependency decision
@@ -632,9 +633,34 @@ This is a design/acceptance clarification only. The current coordinator remains 
 **Disposition:** Slice C is **IN PROGRESS / PARTIAL**. The isolated storage foundation is implemented and locally tested, but its operational acceptance gates are not all closed. No production-readiness, SOC 2 certification, independent security approval, or authorization to connect real side effects is claimed.
 
 
+
 ### Controlled SQLite storage-failure simulations — 2026-12-23
 
 - `sqlite_page_limit_failure_rolls_back_and_store_recovers` applies a connection-local `PRAGMA max_page_count` limit at the current page count and attempts a large principal insert. SQLite returns the exact `SQLITE_FULL`/`DiskFull` code; the transaction leaves no principal row and no evidence-head change. The store is reopened without the test-only limit, integrity verification passes, and a subsequent evidence append succeeds.
 - `sqlite_query_only_rejection_is_atomic_and_store_recovers` applies `PRAGMA query_only=ON` and attempts an evidence append. SQLite returns the exact `SQLITE_READONLY`/`ReadOnly` code; no evidence event or head update appears. The test removes the test-only setting, closes/reopens the store, verifies integrity, and confirms a subsequent append succeeds.
 - These exercise SQLite-level deterministic failure modes. They do **not** simulate an actually full filesystem, a read-only mount, hardware/media failure, power loss, or arbitrary kernel I/O faults. Those remain separate acceptance gates.
-- Local exact worktree verification at the current checkpoint: Rust 1.89.0 package tests **25 passed, 0 failed**; strict Clippy and final formatting/whitespace checks are still pending at the time of this record. Hosted stable/Rust 1.89 workflow checks are required on the final PR commit.
+- Local exact worktree verification at the combined PR #110 merge tree: Rust 1.89.0 package tests **26 passed, 0 failed**; strict all-target Clippy, formatting check, and `git diff --check` **PASS**. The verification includes the #107 evidence-capacity regression and both #110 deterministic SQLite failure/recovery tests. Hosted stable/Rust 1.89 workflow checks are still required on the published PR head.
+
+## 25. Denied pre-dispatch reservation terminal accounting — 2026-12-23
+
+### Finding: denied Prepared reservations could retain budget indefinitely
+
+The dispatch/revocation design required a pre-dispatch denial to cancel or release a `Prepared` reservation, but the enumerated state machine did not contain a distinct durable cancellation state. `ProvenNotStarted` is reserved for a trusted adapter's proof that an invoked operation did not cross the external-effect boundary; it cannot represent a denial for which the adapter was never called.
+
+### Design correction
+
+- Add `Cancelled` as a distinct, terminal reservation state reachable only from `Prepared` and only before `DispatchStarted`.
+- When revocation, expiry, explicit task cancellation, or scope invalidation wins the serialization race, one immediate transaction conditionally changes the reservation from `Prepared` to `Cancelled`, appends a sanitized `reservation_cancelled` evidence event, and releases reserved budget exactly once. Reserved accounting decreases; spent accounting is unchanged.
+- The state transition uses a compare-and-set and a single transaction boundary. Duplicate cancellation, late `begin_dispatch`, later settlement, replay, or attempts to reopen/reuse a cancelled reservation cannot release budget again or produce a permit.
+- This is not `ProvenNotStarted`: the adapter was never called and therefore supplied no proof. A later operation requires fresh host validation and a new reservation; changed scope or grant authority requires a new approval.
+- If the cancellation/evidence/accounting transaction fails, the enclosing state change aborts and the coordinator remains blocked pending reconciliation. No adapter invocation or dispatch permit is allowed on the failed path.
+
+### Required acceptance tests
+
+- Revocation-before-dispatch, expiry-before-dispatch, explicit cancellation, and scope invalidation each produce exactly one `Cancelled` transition and one evidence event with no adapter call.
+- Reserved budget is released exactly once and spent budget is unchanged; repeated cancellation or retry cannot double-release.
+- A cancelled reservation cannot transition to DispatchStarted, Completed, ProvenNotStarted, or OutcomeUnknown and cannot be reopened or reused.
+- A concurrent begin_dispatch/revocation race has only two outcomes: Cancelled with no permit, or DispatchStarted with one permit.
+- Injected evidence/accounting failure aborts the state transition and leaves authorization unavailable until recovery/reconciliation.
+
+**Disposition:** documentation/acceptance clarification only. No runtime code, database migration, credential path, adapter, or external side effect is implemented or authorized by this checkpoint.
