@@ -1447,11 +1447,9 @@ mod tests {
             staging_cleanup: SnapshotCleanupStatus::Unconfirmed,
         };
 
-        let finalized = finalize_snapshot_cleanup(
-            Ok(snapshot),
-            Err(StoreError::SnapshotCleanupUncertain),
-        )
-        .expect("durable publication must remain a successful snapshot result");
+        let finalized =
+            finalize_snapshot_cleanup(Ok(snapshot), Err(StoreError::SnapshotCleanupUncertain))
+                .expect("durable publication must remain a successful snapshot result");
 
         assert_eq!(finalized.store, metadata);
         assert_eq!(finalized.file_size_bytes, 123);
