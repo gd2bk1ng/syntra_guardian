@@ -414,7 +414,8 @@ mod tests {
         assert!(rendered.contains("\\u{1F9EA}"));
         assert!(rendered.contains("\\u{3C}b\\u{3E}"));
         assert!(rendered.contains("review"));
-        assert!(rendered.contains("\\u{3C}/b\\u{3E}"));
+        assert_eq!(rendered.matches("\\u{3C}").count(), 2);
+        assert_eq!(rendered.matches("\\u{3E}").count(), 2);
         assert!(rendered.contains("\\u{26}"));
         assert!(rendered.contains("confirm"));
         assert!(!rendered.contains("<b>"));
