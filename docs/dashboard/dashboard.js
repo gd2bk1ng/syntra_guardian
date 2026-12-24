@@ -63,12 +63,16 @@ const snapshot = {
           baseSha: "46c5b16636bb24dd60ca4f1f8cebbbca5d8cf57a",
           note: "Design and partial source-workload census. Downstream inventory and semantic-versioning ratification remain open; cycle detection is not implemented by this PR.",
           checks: [
-            ["SyntraLang CI (stable)", "success"],
-            ["SyntraLang CI (Rust 1.95)", "success"],
-            ["CodeQL", "success"],
-            ["CodeQL (rust)", "success"],
-            ["CodeQL (actions)", "success"],
-            ["Dependency advisories, licenses, and sources", "success"]
+            ["SyntraLang CI / Format, check, test, clippy (1.95.0) · 159246763202", "success"],
+            ["SyntraLang CI / Format, check, test, clippy (stable) · 159246762892", "success"],
+            ["CodeQL · 159246574002", "success"],
+            ["CodeQL / rust · 159246362985", "success"],
+            ["CodeQL / actions · 159246362567", "success"],
+            ["SyntraLang CI / Format, check, test, clippy (stable) · 159246362555", "success"],
+            ["SyntraLang CI / Format, check, test, clippy (1.95.0) · 159246362254", "success"],
+            ["Dependency advisories, licenses, and sources · 159246362217", "success"],
+            ["SyntraLang CI / Format, check, test, clippy (1.95.0) · 159246284731", "success"],
+            ["SyntraLang CI / Format, check, test, clippy (stable) · 159246284128", "success"]
           ]
         },
         {
