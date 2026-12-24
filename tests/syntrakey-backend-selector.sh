@@ -11,7 +11,7 @@ make_rustc() {
     path=$2
     cat > "$path" <<EOF
 #!/bin/sh
-printf '%s\\n' '$version'
+printf '%s\n' '$version'
 EOF
     chmod +x "$path"
 }
@@ -22,7 +22,7 @@ expect_backend() {
     make_rustc "$version" "$tmp/rustc"
     actual=$(RUSTC="$tmp/rustc" sh "$selector")
     [ "$actual" = "backend=$expected" ] || {
-        printf 'FAIL: %s expected %s, got %s\\n' "$version" "$expected" "$actual" >&2
+        printf 'FAIL: %s expected %s, got %s\n' "$version" "$expected" "$actual" >&2
         exit 1
     }
 }
@@ -31,7 +31,7 @@ expect_rejected() {
     version=$1
     make_rustc "$version" "$tmp/rustc"
     if RUSTC="$tmp/rustc" sh "$selector" >/dev/null 2>&1; then
-        printf 'FAIL: %s should have been rejected\\n' "$version" >&2
+        printf 'FAIL: %s should have been rejected\n' "$version" >&2
         exit 1
     fi
 }
@@ -44,4 +44,4 @@ expect_rejected "rustc 1.87.9 (stable)"
 expect_rejected "rustc 1.89.0-nightly (nightly)"
 expect_rejected "unexpected compiler output"
 
-printf '%s\\n' "PASS: SyntraKey WebAuthn backend selector cases"
+printf '%s\n' "PASS: SyntraKey WebAuthn backend selector cases"
