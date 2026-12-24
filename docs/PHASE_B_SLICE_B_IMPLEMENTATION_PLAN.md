@@ -1,9 +1,9 @@
 # Phase B Slice B: Authenticator and Approval Ingress Implementation Plan
 
 **Status:** Proposed implementation plan; documentation-only; approval required before implementation
-**Parent design:** PR #42, amended by PR #43 at `880de633d03a51fc725e7d0364d918313ecb81c9`
+**Parent design:** PR #42, amended by PR #43 at `be0a0e17b5340e90895461a0b924e2db562be0e2`
 **Plan branch base:** `architecture/phase-b-slice-b-design-review-amendments`
-**Exact base commit:** `880de633d03a51fc725e7d0364d918313ecb81c9`
+**Exact base commit:** `be0a0e17b5340e90895461a0b924e2db562be0e2`
 **Scope:** Host-controlled WebAuthn enrollment and approval ingress, trusted local presentation, and process-local challenge lifecycle
 **Explicit boundary:** No production grant issuance, durable storage, repository operations, or autonomous engineering authority
 
@@ -163,6 +163,7 @@ Proposed conceptual interfaces (names may change during implementation, semantic
 |---|---|---|
 | `HostApprovalConfig` | Validated immutable origin, RP ID, audience, service identity, authenticated coordinator peer identity, limits, and one principal | Constructed only from host-controlled configuration |
 | `AuthorizationDocumentInput` | Borrow or own the validated Slice A document | One exact immutable document instance is used throughout |
+| Absolute expiry policy | Validate the canonical UTC expiry before presentation/session creation | Trusted UTC; maximum remaining TTL 3,600,000 ms; no document rewrite; exact expiry/digest pinned |
 | `ApprovalSession` | Bind request ID, principal, document version/digest, session ID, and expiry | Created only from an authenticated host-coordinator IPC request; host-generated identifiers only |
 | `WebAuthnAdapter` | Start/finish registration and assertion through the selected safe library | No caller-supplied “verified” flags |
 | `CredentialRecord` | Credential ID, public key/algorithm, principal mapping, RP ID, status, backup metadata, and bounded provenance | Private key material never stored |
@@ -235,6 +236,16 @@ For a race, the lock-protected state transition determines the order:
 - If consume wins first, the result is the one in-process authorization event; subsequent revocation cannot retroactively erase that already returned result, and Slice B must not imply otherwise.
 
 Poisoned synchronization state, counter exhaustion, inconsistent maps, or inability to record the transition fails closed. No panic recovery may manufacture success or silently refund a consumed challenge.
+
+### 7.5 Absolute authorization-document expiry and durable grant boundary
+
+The canonical document's non-zero expiry field is only a structural check. Before first host-side admission or display, obtain a trusted UTC reading and require now_utc_ms < expires_at_utc_ms and expires_at_utc_ms - now_utc_ms <= 3,600,000 using checked arithmetic. The initial maximum remaining authorization lifetime is 60 minutes; shorter windows are valid. Reject expired or over-limit documents before creating a session or challenge. Do not shorten or rewrite the canonical document: bind the exact expiry and digest through presentation, session, challenge, assertion, and eventual grant. Increasing this ceiling requires a separate B0 security review and updated deterministic boundary tests.
+
+After bounded parsing and cryptographic assertion verification, reacquire the same process-local serialization boundary used for credential/principal revalidation and challenge consumption. Obtain trusted UTC at that final decision point and require now_utc_ms < expires_at_utc_ms. Equality is expired and must produce no VerifiedAuthorization result. This check is independent of the two-minute monotonic challenge deadline; the monotonic clock cannot extend absolute document validity.
+
+Slice D must independently repeat the absolute expiry check inside the serialized durable transaction that consumes the authorization event and creates the grant, after acquiring the transaction serialization boundary and immediately before inserting/activating the grant. Require now_utc_ms < expires_at_utc_ms; equality aborts issuance with no grant, grant-issued evidence, or returned handle. The effective persisted grant expiry must be the earlier of the host-configured grant TTL deadline and the canonical document expiry. If the storage/adapter cannot enforce that upper bound exactly, reject issuance. Every later operation must reject when now_utc_ms >= persisted_grant_expires_at_utc_ms. A prior Slice B verified result never permits a late grant.
+
+Trusted UTC availability, consistency, rollback, and uncertainty policy remain B0 decisions. If trusted time is unavailable, inconsistent, uncertain, or rollback-suspect at admission, assertion decision, durable issuance, or later operation, fail closed. No trusted-time implementation or durable grant service is claimed by this plan; those remain explicit implementation and verification gates.
 
 ## 8. Bootstrap, credential replacement, and recovery implementation
 
@@ -311,6 +322,7 @@ Tests use synthetic credentials, deterministic clocks, fake host configuration, 
 | Assertion | Wrong type/challenge/origin/RP hash/session/principal/digest, invalid signature, missing UP/UV, inactive/revoked credential, mismatched present userHandle | No verified result |
 | Passkey semantics | Absent userHandle where valid, zero/non-monotonic counters, backup-eligible/state combinations | Standards-compatible behavior; no simplistic counter rejection |
 | Document binding | Mutate each authority-bearing field between presentation and assertion: task, repositories, commits, refs, paths, operations, budgets, egress, secret visibility, policy identity/digest, expiry, trust epoch | Old challenge invalidated; fresh presentation/approval required |
+| Absolute expiry / B7 | Expired admission; exactly 60 minutes remaining; 60 minutes + 1 ms; trusted time unavailable/uncertain; assertion now equals document expiry; grant transaction now equals document expiry; expiry between assertion and grant transaction; proposed grant TTL exceeds document expiry; later operation at persisted grant expiry equality | Reject expired/over-limit admission; strict equality rejection at assertion and grant transaction; no grant/evidence/handle after expiry; persisted grant expiry capped at document expiry or issuance rejected; later operation rejected at equality |
 | UI integrity (B8) | HTML/Markdown/script injection; explicit bidi/vector cases U+202E (right-to-left override), U+2066–U+2069 (isolate controls), U+200B (zero-width space); other bidi controls and default-ignorable formatting; long strings; clipping, truncation, collapsed content; trusted-label reordering | Render untrusted strings as inert text, bidi-isolate them from trusted labels, and visibly escape the listed controls or reject the presentation. Tests must prove no trusted label/scope can be visually reordered or concealed. Rendering/escaping must not mutate the immutable AuthorizationDocument, canonical bytes, or digest; the digest before and after presentation must be identical. If faithful safe presentation cannot be established, approval is blocked. |
 | Bootstrap/IPC | Wrong peer UID, wrong socket owner/mode, nonce replay/expiry/wrong host/principal, agent access, interrupted helper/service | No credential activation |
 | Session/CSRF | Cross-origin POST, absent/wrong Origin, hostile Host, CSRF, session replacement, browser navigation | No approval |

@@ -521,6 +521,22 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - PR #39's final exact pushed head is `5d5537f59b68abd222c2ef4bbf4fbba7787a0ba4`, based on main at `c51a5e62e5c76942f89fe4178234f77167de4923`.
 - PR #40 was replayed onto that exact parent. The sole functional change remains the 508-line `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md`; all other changes are append-only checkpoint history. No source, dependencies, credentials, permissions, workflows or runtime behavior changed.
 - The design/security review and document-link check remain valid after this documentation-only parent alignment; `git diff --check` and conflict-marker scan pass. New exact-head hosted CI/MSRV/CodeQL/license results remain required.
+
+
+## PR #40 rebase onto merged PR #39 — 2026-12-22
+
+- PR #39 was merged into `main` at `81abcb8c250c5fc2fbe65f1678e94eb19e845135` after all exact-head hosted checks passed and zero unresolved review threads were present.
+- PR #40's twelve unique design commits were replayed onto that exact merge commit. The new local source head before this parent note was `619173badcc9b9e41bfda869dff24ba285538ddb`; the unique functional diff remains the 508-line design plan, with append-only checkpoint history.
+- Design header now identifies PR #39's actual merge commit, not its old stacked branch head. No code, dependencies, credentials, permissions, workflows or runtime behavior changed.
+- Document-only validation: `git diff --check` **PASS**; relative Markdown link check **PASS** (no relative links to resolve); section/security-contract review **PASS**.
+- PR #40 is to be retargeted to `main` at this merge commit. Its old stacked-parent CI is not treated as post-merge-parent acceptance; a new exact-head hosted checkset is required after synchronization.
+
+
+## PR #40 main-target synchronization after PR #39 merge — 2026-12-22
+
+- GitHub PR #40 is now retargeted from PR #39's merged branch to `main`; the exact base read-back is `81abcb8c250c5fc2fbe65f1678e94eb19e845135`.
+- This documentation-only commit follows the base update so the hosted required workflows evaluate the current head against `main`, not the retired stacked parent.
+- No implementation or runtime surface is added. Authenticated ingress, trusted presentation, durable transactional consumption, restart-safe replay, recovery, and production grant adapters remain design requirements only.
 ## Incremental checkpoint — 2026-12-14: PR #41 canonical validation hardening
 
 ### PR #41 rebase and source review
@@ -760,6 +776,58 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - The B8 handoff from Slice A is now explicit. Untrusted strings must remain inert, be bidi-isolated, and have bidi/zero-width/invisible formatting visibly escaped or rejected. Required adversarial vectors are U+202E, U+2066–U+2069, and U+200B, proving trusted scope labels cannot be reordered and exact canonical bytes/digest remain unchanged. The design states these tests are **required future implementation tests**, not tests already run, and B8 remains open until the renderer and tests pass.
 - This remains a design-only proposal. No WebAuthn package, authenticator, SQLite, credential, IPC endpoint, privileged service, UI, code, tests, permission, or production authorization path was added.
 - Document structure, exact design header metadata, B8 wording, and the explicit non-implementation boundary were reviewed; `git diff --check` **PASS**; conflict-marker scan **PASS**. The PR's new pushed head and fresh hosted Guardian CI, MSRV, CodeQL Rust/Actions, and license-policy results remain **PENDING / UNVERIFIED**.
+
+
+
+## PR #41 rebase onto synchronized PR #40 head — 2026-12-22
+
+- PR #40's final synchronized head is `fc7b0568a0441a5e9fcc144f8a5f842ef00160eb`, based on main after PR #39 merge `81abcb8c250c5fc2fbe65f1678e94eb19e845135`.
+- PR #41's canonical-document implementation was replayed onto that exact PR #40 head. Twenty-five PR-specific commits replayed; an append-only checkpoint conflict was resolved by preserving both complete PR #40 current-main/synchronization entries and historical PR #41 implementation/review entries. No Rust-source conflict occurred.
+- Exact pre-log source/test head: `ac37e474685f02e785b1ddbc767fc11e79bad94b`. Unique functional changes remain private `src/authorization_document.rs`, private registration in `src/lib.rs`, and the canonical schema document; checkpoint history is append-only.
+- Local current-parent verification on this exact source/test tree: `cargo fmt --all -- --check` **PASS**; `CARGO_BUILD_JOBS=2 cargo check --all-targets --locked` **PASS**; `CARGO_BUILD_JOBS=2 cargo test --all-targets --locked` **PASS** (230 tests, zero failures: 120 library, 87 CLI, 1 baseline fixture, 1 evaluation corpus, 15 review-engine, 6 trust-boundary); `CARGO_BUILD_JOBS=2 cargo clippy --all-targets --all-features --locked -- -D warnings` **PASS**; `git diff --check` **PASS**; no conflict markers **PASS**.
+- B8 remains OPEN: canonical `task_summary` preserves exact UTF-8 digest-bound bytes and `validate_text()` is not a visual sanitizer. The schema explicitly requires the future trusted Slice B renderer to use inert text, bidi isolation, visible escaping/rejection, and adversarial U+202E/U+2066–U+2069/U+200B tests proving trusted scope labels cannot be visually reordered and the canonical digest is unchanged. No approval UI consumes this type; this PR does not close B8.
+- The module remains private/data-only and disconnected from authentication, approval, challenge, grant issuance, persistence, and execution. No production authorization, WebAuthn, SQLite, IPC, credentials, or side effects are enabled.
+- The new remote head, fresh current-parent hosted Guardian CI/MSRV/CodeQL/license results, and retarget to main after PR #40 merge remain **PENDING / UNVERIFIED**.
+
+
+## PR #41 main-target synchronization after PR #40 merge — 2026-12-22
+
+- GitHub PR #41 is now retargeted from PR #40's merged branch to `main`; API read-back confirms the exact base SHA `7d52b5d6119e9beeeeed3bf32d665c5f89a4919b`.
+- The following synchronization commit is documentation-only and requests fresh exact-head hosted validation against `main`. Prior checks on the older stacked parent are not substituted for new checks.
+- Source/build inputs remain byte-identical to the locally validated PR #41 tree `ac37e474685f02e785b1ddbc767fc11e79bad94b`: `src/authorization_document.rs`, `src/lib.rs`, `Cargo.toml`, and `Cargo.lock` have identical blob IDs. The 230-test, fmt, locked-check, strict-Clippy and diff-check results remain applicable; the parent rebase itself introduced no source delta.
+- B8 remains OPEN and blocks future approval UI use until the host-owned renderer and bidi/zero-width/invisible-format adversarial tests pass. The private canonical data model remains disconnected from authentication, authorization, persistence, grant, and execution paths.
+
+
+## PR #41 B8 model-boundary filter — 2026-12-23
+
+**Status: LOCAL VERIFIED on the isolated PR #41 follow-up branch; NOT MERGED; hosted checks and independent reviewer disposition remain pending. B8 is PARTIAL / OPEN, not closed.**
+
+- Added a version-pinned Unicode 17.0.0 Default_Ignorable_Code_Point range table from the official Unicode DerivedCoreProperties.txt data. The task-summary validator rejects every code point in that property and also explicitly rejects U+FFF9–U+FFFB interlinear annotation controls and U+13430–U+13440 Egyptian hieroglyph format controls, in addition to the pre-existing Unicode control-character rejection.
+- The explicit reviewer examples U+202E, U+2066–U+2069, and U+200B are rejected before canonical encoding/digesting. The range regression test checks start, midpoint, and end of each pinned range. A second test confirms ordinary multilingual/combining text remains accepted, exact accepted UTF-8 bytes are retained without normalization, repeat digests are stable, and visually equivalent precomposed/decomposed byte sequences have distinct digests.
+- The pinned table covers 4,174 Unicode 17.0.0 Default_Ignorable_Code_Point values. The additional U+FFF9–U+FFFB and U+13430–U+13440 ranges are explicit format-control policy additions, not represented as members of that derived property.
+- Compatibility impact is intentional and must remain documented: task summaries containing ZWNJ/ZWJ or variation selectors are rejected, which may constrain some script-shaping and emoji sequences. Do not relax without pinned Unicode-data review, adversarial tests, and independent security review.
+- Local Rust 1.89 verification: formatting check **PASS**; locked all-target check **PASS**; full all-target tests **PASS** (232 tests, zero failures: 122 library, 87 CLI, one baseline fixture, one evaluation corpus, 15 review-engine, six trust-boundary); strict all-target/all-features Clippy with -D warnings **PASS**; git diff --check **PASS**. Both focused B8 tests passed. The existing canonical deterministic byte/digest vector test passed unchanged.
+- Canonical encoding fields, digest algorithm, dependencies, Cargo manifests/lockfiles, database state, credentials, permissions, production authorization, and side-effect paths were not changed.
+- **Remaining B8 gate:** no trusted approval UI/renderer exists. Any future approval UI must display summaries as inert text, isolate directionality, separate untrusted summary from host-verified identity/policy fields, and pass adversarial visual-order tests. Model validation is a partial defense, not proof of visual safety. B8 remains PARTIAL / OPEN pending a trusted renderer, presentation tests, independent review, and exact-head hosted verification.
+
+## PR #42 current-parent and absolute-expiry contract — 2026-12-23
+
+- Synced the Slice B design branch with PR #41's B8-hardened canonical authorization head `e48154407e5ad8321ae326c197203714f3a5ad6c` using a merge commit; original history was retained and no force-push is required.
+- Resolved overlapping canonical-model files in favor of the exact PR #41 B8-hardened versions. The Unicode 17.0.0 default-ignorable/format-control rejection and regression tests are retained. Overlapping checkpoint history was combined append-only; the PR #42 design history and PR #41 B8 checkpoints are both preserved.
+- Tightened the Slice B assertion contract: document absolute UTC expiry is rechecked at the final authorization serialization point, independently of the monotonic two-minute challenge deadline; uncertain/unavailable trusted UTC fails closed. The trusted-time source and rollback/uncertainty policy remain B0 decisions, not implemented behavior.
+- This remains documentation/design synchronization. No WebAuthn dependency, credential, authenticator, UI, IPC, service, production authorization, grant, or side-effect path was added. Local source/test validation and fresh exact-head hosted checks are required before the PR can advance.
+
+
+## Incremental checkpoint — 2026-12-23: PR #42 exact-head Codex design remediation
+
+- Starting PR #42 head: 0044c57127d63d51613a3c223b727b2763621762; synchronized parent PR #41 head: e48154407e5ad8321ae326c197203714f3a5ad6c.
+- The completed exact-head Codex review identified a stale parent header, an unspecified B7 maximum authorization-document lifetime, and a missing recheck at the later durable grant-issuance boundary. The older strict CollectedClientData review requirement is also made explicit in the foundational Slice B design so it is not left only to a downstream amendment.
+- Updated the design header to the exact synchronized PR #41 parent. Defined a 60-minute maximum remaining authorization lifetime (MAX_AUTHORIZATION_DOCUMENT_TTL_MS = 3,600,000) at first trusted-host admission, with checked arithmetic, explicit exact-boundary acceptance cases, no document rewriting, and a B0 review requirement for any increase.
+- Specified bounded clientDataJSON parsing for registration and assertion: duplicate-key rejection, valid unknown-member/order tolerance, exact raw-byte preservation for the signed-input hash, exact origin comparison, and fail-closed crossOrigin/topOrigin rules.
+- Added the Slice D requirement to recheck document expiry inside the durable grant transaction after acquiring its serialization boundary; a document expiring after assertion verification must yield no grant, evidence, or handle. Trusted-time uncertainty continues to fail closed.
+- Documentation-only change: no Rust source, tests, dependencies, credentials, authenticator, renderer, database, IPC, service, permission, or production side-effect path was added. B8 remains PARTIAL / OPEN; trusted time and the durable issuance service remain unimplemented B0/Slice C/D gates.
+- This checkpoint is included in the review-remediation commit; exact resulting branch head and hosted verification are recorded by the push read-back and subsequent PR status update. No merge is authorized by this checkpoint.
+
 ## Incremental checkpoint — 2026-12-14: PR #43 Slice B security amendments rebase
 
 ### Hosted stack status
@@ -875,6 +943,28 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Normative reference was verified against W3C's current Level 3 Recommendation published 25 August 2026; the document now pins the dated recommendation URI while retaining the stable publication alias. See https://www.w3.org/TR/2026/REC-webauthn-3-20260825/.
 - Design structure (10 sections), exact parent metadata, required client-data and B8 markers, W3C reference, local links, and `git diff --check` **PASS**.
 - The new PR #43 head and fresh exact-head Guardian CI, MSRV, CodeQL Rust/Actions, and license policy remain **PENDING / UNVERIFIED** until push/read-back.
+
+
+## Incremental checkpoint — 2026-12-23: PR #43 synchronized to PR #42 expiry/parser remediation
+
+- Starting PR #43 head 880de633d03a51fc725e7d0364d918313ecb81c9; synchronized PR #42 parent head 79f6a8d823f6d4c2bb4d6dbce6452ab4a8c0ac63.
+- Advanced the branch with a normal merge commit, preserving the existing PR #43 history and incorporating PR #42's parent update. The checkpoint merge retained the PR #42/PR #41 parent-stack insertions and the full PR #43 historical suffix; no existing historical line was deleted.
+- Updated PR #43 design parent metadata to the exact PR #42 head. Carried the B7 60-minute maximum remaining authorization lifetime into the design amendments, with trusted-UTC admission, checked arithmetic, no canonical-document rewriting, and immutable expiry/digest binding.
+- Carried forward assertion-time expiry revalidation and added the later Slice D durable-transaction expiry recheck; expiry or uncertain trusted time must prevent a verified result or durable grant/evidence/handle.
+- Added adversarial acceptance cases for expired/over-limit admission, the exact 60-minute boundary, expiry before final assertion decision, expiry before durable grant issuance, and unavailable/uncertain/inconsistent/rollback-suspect trusted time.
+- Existing standards-compatible CollectedClientData rules remain in PR #43 and are also inherited from the foundational PR #42 design. No implementation, dependency, credential, renderer, database, IPC, service, or production behavior was added. B8 and B0 remain open/blocked.
+- This is a documentation-only design amendment. Exact branch head, remote read-back, hosted checks, and fresh exact-head review are recorded after push. No merge authorization follows from this checkpoint.
+
+
+## Incremental checkpoint — 2026-12-23: PR #43 Codex expiry-boundary follow-up
+
+- The exact-head Codex review of PR #43 commit 4558a4b3d652943a92401b2df18fda7ca2a6e6cf completed with two P2 findings: equality at expiry needed explicit rejection tests at both assertion and durable-issuance boundaries; the durable grant itself needed a test proving its persisted expiry cannot exceed the canonical document expiry.
+- Tightened the contract to require strict now_utc_ms < expires_at_utc_ms at assertion and grant issuance, with deterministic equality cases for both. Equality is expired, not valid.
+- Defined the effective persisted grant expiry as the earlier of the host-configured grant TTL deadline and canonical document expiry. If the store/adapter cannot enforce that exact upper bound, issuance must be rejected. Later operations reject when now_utc_ms >= persisted_grant_expires_at_utc_ms.
+- Expanded the adversarial acceptance row for assertion equality, issuance equality, requested grant TTL extending beyond document expiry, and equality at later operation use. This closes the review's identified design gaps; implementation tests remain future Slice C/D work.
+- Documentation-only; no Rust source, tests, dependency, store, credential, renderer, UI, IPC, or production grant behavior was added. B8 remains open and B0 remains partial/blocked.
+- Fresh exact-head CI, CodeQL, license policy and Codex review are required after the follow-up commit.
+
 ## Incremental checkpoint — 2026-12-14: PR #44 Slice B implementation plan rebase and MSRV correction
 
 ### Hosted status of current parents
@@ -1010,3 +1100,15 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Documentation-only. No Rust source/tests, dependencies, Cargo files, runtime, credentials, permissions, authenticator, or approval service changed. No physical FIDO2 test or enrollment is implied.
 - Local validation for the exact PR #44 head: git diff --check PASS; Markdown link check PASS; required B8 vector/invariant assertions PASS; exact parent remains PR #43 880de633d03a51fc725e7d0364d918313ecb81c9. No Rust tests rerun because Rust source and tests are unchanged.
 - Hosted checks must run on the new exact head. PR #44 remains OPEN / DRAFT / UNMERGED, and no Slice B implementation is authorized by this documentation update.
+
+
+## Incremental checkpoint — 2026-12-23: PR #44 synchronized to PR #43 strict expiry contract
+
+- Starting PR #44 head fcf54f3e9622137e280e4777635f00d183482ab0; synchronized PR #43 parent head be0a0e17b5340e90895461a0b924e2db562be0e2.
+- Advanced by a normal merge commit, preserving PR #44 history and incorporating PR #43's parent-stack changes. The append-only checkpoint merge retained the parent insertions and the complete PR #44 checkpoint suffix.
+- Updated the implementation-plan parent design and exact base references to PR #43's current head.
+- Added B7 first-admission policy: trusted UTC, checked arithmetic, a maximum 60-minute remaining lifetime, no canonical-document rewriting, and exact expiry/digest binding.
+- Specified strict equality rejection after assertion verification at the process-local serialization boundary and again inside the later Slice D durable grant transaction. The effective grant expiry is the earlier of host grant TTL and canonical document expiry; reject if the adapter/store cannot enforce it. Every later operation rejects at or after persisted grant expiry.
+- Added deterministic acceptance cases for TTL exact boundary and +1 ms, trusted-time failure, equality at both authorization boundaries, expiry between assertion and grant, grant-TTL overrun, and equality during later operation use.
+- Documentation-only change; no WebAuthn dependency, source, tests, authenticator, credentials, renderer, database, IPC, service, or production grant logic added. B8 remains open; B0 remains partial/blocked.
+- Exact head, remote read-back, unique diff, and fresh hosted checks/Codex review are recorded after push. No merge authorization follows.
