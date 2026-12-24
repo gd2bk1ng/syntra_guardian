@@ -2019,3 +2019,18 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - The durable plan now defines `Cancelled` as terminal and reachable only from `Prepared`. Cancellation, evidence append, and exact-once reserved-budget release are one immediate transaction; reserved decreases, spent remains unchanged. CAS row-count mismatch or evidence/accounting failure aborts the state change and blocks the coordinator for reconciliation.
 - Updated the reservation state list, dispatch/revocation rules, and acceptance criteria; added register section 25 with required denial, accounting, replay, race, and fault tests.
 - Design-only checkpoint. No code, schema migration, credential flow, adapter, runtime dispatch, or side-effect path was added. PR #106 remains OPEN / DRAFT / UNMERGED.
+
+
+
+
+
+## Guardian Phase B Slice C isolated durable-store checkpoint — 2026-12-23
+
+- Implemented a new standalone `phase-b-store/` crate on a separate child branch based exactly on PR #106 head `bde53f3810c393b91fcb9ab9083498eb0e05a30b`. PR #106's original worktree was restored clean and remains untouched.
+- The reviewer crate's root `Cargo.toml` / `Cargo.lock` and Rust 1.88 MSRV remain unchanged. The store is a separate Rust 1.89 package pinning rusqlite 0.41.0 + bundled libsqlite3-sys 0.39.1 (SQLite 3.54.1), with a startup runtime guard requiring SQLite >=3.54.0. Debian system SQLite is not used by this bundle.
+- Added schema/migration v1 for metadata, principals, authenticator credential records, approval challenges, authorization events, grants, reservations, and evidence events; strict SQL constraints/triggers enforce foreign-key/reference integrity, unique request/credential/challenge links, challenge/event binding, one-time challenge consumption, append-only event records, and allowed reservation transitions.
+- Implemented restrictive directory/database/sidecar preflight, database and parent-directory fsync on initial creation, WAL + FULL sync, foreign keys, trusted_schema=OFF, bounded busy timeout and evidence retention, IMMEDIATE write transactions, evidence chain, one-snapshot startup integrity checks, and explicit schema/application-id validation.
+- Nineteen local tests pass at this checkpoint. They cover the above constraints, rollback after an actual SQLite constraint failure, thread-level independently opened connection serialization, sidecar symlink rejection before SQLite open, tamper/integrity checks, and re-open persistence. Final exact-snapshot gates are now verified: Rust 1.89 and stable format/test/strict Clippy PASS; 19 tests on each; RustSec audit PASS (41 locked dependencies); deny-by-default license check PASS with two unused inherited allowance warnings; YAML validation and diff check PASS. Hosted checks remain pending until the new PR workflows complete.
+- `cargo audit --file phase-b-store/Cargo.lock` PASS; `cargo deny --manifest-path phase-b-store/Cargo.toml --config deny.toml check licenses` PASS. Dedicated two-toolchain CI and store-specific audit/license workflow steps have been added locally; hosted results are not yet available.
+- Explicitly not implemented: WebAuthn, credentials APIs, approval UI/IPC, trusted time, anti-rollback anchor, backup/restore, grant coordinator APIs, persisted handles, dispatch permits, real adapters or side effects. Evidence hash chain is unkeyed and its head is stored in the same database; it is not tamper-proof against privileged DB rewrite. Service identity/state-directory provisioning and process crash/storage fault/restore acceptance remain open.
+- No SQLite package was added to Guardian's main binary, no root lockfile/MSRV change was made, and no DB was installed or initialized on the live host. Slice C is IN PROGRESS / PARTIAL.

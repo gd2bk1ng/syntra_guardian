@@ -86,6 +86,35 @@ jobs:
           grep -q 'memchr' "$RUNNER_TEMP/third-party-attributions.md"
           grep -q 'rand_core' "$RUNNER_TEMP/third-party-attributions.md"
 
+      - name: Enforce Phase B store SPDX policy
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: cargo deny --manifest-path phase-b-store/Cargo.toml --config deny.toml check licenses
+
+      - name: Generate Phase B store third-party license texts
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          cargo about generate \
+            --manifest-path phase-b-store/Cargo.toml \
+            --config about.toml \
+            --all-features --locked --fail \
+            -o "$RUNNER_TEMP/phase-b-store-third-party-licenses.md" \
+            about.hbs
+
+      - name: Collect Phase B store non-standard attribution files
+        working-directory: phase-b-store
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          python3 ../scripts/ci/collect-third-party-attributions.py \
+            --output "$RUNNER_TEMP/phase-b-store-third-party-attributions.md"
+
+      - name: Verify Phase B store license evidence outputs
+        run: |
+          test -s "$RUNNER_TEMP/phase-b-store-third-party-licenses.md"
+          test -s "$RUNNER_TEMP/phase-b-store-third-party-attributions.md"
+
       - name: Upload license and attribution evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -94,5 +123,7 @@ jobs:
           path: |
             ${{ runner.temp }}/third-party-licenses.md
             ${{ runner.temp }}/third-party-attributions.md
+            ${{ runner.temp }}/phase-b-store-third-party-licenses.md
+            ${{ runner.temp }}/phase-b-store-third-party-attributions.md
           if-no-files-found: warn
           retention-days: 90

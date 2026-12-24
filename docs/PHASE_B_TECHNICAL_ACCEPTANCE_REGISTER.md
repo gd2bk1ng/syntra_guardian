@@ -607,6 +607,33 @@ The durable dispatch design already called the permit "one-use" and crate-privat
 This is a design/acceptance clarification only. The current coordinator remains a test-only simulation; no production permit type or side-effect adapter is implemented or authorized.
 
 
+
+## 24. Slice C durable-store implementation checkpoint — 2026-12-23 (PARTIAL / NOT INTEGRATED)
+
+### Isolation and dependency decision
+
+- Added a standalone host-service package under `phase-b-store/`; it is not a dependency of Guardian's read-only reviewer crate. The reviewer package and root lockfile remain on the existing Rust 1.88 line. The new package declares Rust 1.89 and pins `rusqlite = 0.41.0` with the bundled feature; its lockfile resolves `libsqlite3-sys 0.39.1` and bundled SQLite 3.54.1. Runtime startup also rejects SQLite versions below 3.54.0. This avoids relying on the older system SQLite while keeping the reviewer MSRV unchanged.
+- The separate package is an isolated storage component only. Its existence does not make it reachable from the agent, approval path, capability coordinator, or any side-effect adapter.
+
+### Implemented and locally tested
+
+- Versioned STRICT schema v1 and transactional migration with application ID/user version checks. Tables cover metadata/trust epoch/recovery state, principals, authenticator credential records, approval challenges, authorization events, grants, reservations, and immutable evidence events. The schema has FK/uniqueness/budget constraints and triggers for monotonic principal/credential revocation, challenge state, grant identity/revocation, reservation identity/state, and reservation accounting. Authorization events must match a pending challenge's request/principal/scope/current trust epoch and an active credential owned by that principal at the recorded revocation version; challenge consumption requires a matching authorization event in the same transaction. Grant inserts must preserve the exact request/principal/scope/policy digest of their authorization event.
+- State-directory/database preflight rejects non-canonical or symlinked directories, unsafe ownership/modes, database symlinks, and pre-existing WAL/SHM/journal symlinks/unsafe files **before SQLite opens the database**. Database creation syncs the file and parent directory. WAL sidecars are rechecked and tightened to mode 0600 when SQLite creates them under a private service directory. The service manager still must provision a dedicated service identity and mode-0700 directory; this crate does not install or configure them.
+- SQLite is configured for WAL, `synchronous=FULL`, foreign keys, `trusted_schema=OFF`, and bounded busy timeout. Write operations use IMMEDIATE transactions. Integrity verification uses one read snapshot for quick check, foreign-key check, evidence rows and head comparison. Evidence is domain-separated, length-delimited SHA-256 chained metadata; raw assertions, credentials, tokens and secret values are not accepted as evidence payloads. The history is capped at 100,000 entries and fails closed at capacity.
+- Nineteen deterministic unit tests currently pass: schema/migration/reopen and recursive-trigger configuration; private directory/database rejection plus SQLite `NOFOLLOW`; WAL sidecar symlink preflight; bounded busy timeout; SQLite security-floor checks; authorization event/challenge/request/scope/active-credential/principal-version binding; challenge-consumption gating; grant request/principal/scope/policy binding; credential/principal revocation propagation; trust-epoch invalidation; Prepared/DispatchStarted/terminal reservation transitions and atomic budget accounting; revocation versus in-flight preservation; evidence FK/reference checks; append/restart/hash-chain/timestamp verification and tamper detection; SQL uniqueness; real constraint-failure rollback; and concurrent independently opened connection sequencing.
+- Final exact-snapshot local verification (2026-12-23): Rust 1.89 format/test/strict Clippy **PASS**; stable format/test/strict Clippy **PASS**; all 19 tests pass on each toolchain. `cargo audit --file phase-b-store/Cargo.lock` **PASS** across 41 locked dependencies, with no advisory failure. `cargo deny --manifest-path phase-b-store/Cargo.toml --config deny.toml check licenses` **PASS**; it reports two unused allowances inherited from the shared root policy, with no denied license. YAML parsing for the dedicated store, security-audit, and license-policy workflows **PASS**; `git diff --check` **PASS**. Hosted checks on the new PR remain mandatory and pending until GitHub reports results.
+
+### Explicit limitations and remaining Slice C acceptance gates
+
+- The hash chain is unkeyed and its head is stored in the same database. It detects accidental corruption or internal inconsistency but is **not** a tamper-proof audit seal against an actor who can rewrite the database and recompute the chain. An independent trusted anchor and anti-rollback/restore design remain Slice E gates.
+- Not implemented: WebAuthn assertion/attestation verification, credential enrollment/replacement/revocation APIs, approval UI or privileged IPC, trusted-time observation, atomic grant issuance/lookup/revocation APIs, persisted opaque grant handles, dispatch permits, production adapters, or any external side effect. Schema records for later slices are not an operational authorization service.
+- Not yet evidenced: process-level kill/crash at every transaction boundary, storage-full/read-only/corrupt-I/O fault injection, power-loss durability, backup/restore and stale-snapshot anti-rollback, independent service-user/OS confinement, migration upgrade from a released schema, and sustained multi-process stress beyond the current independently opened thread test.
+- No database, credentials, service account, permissions, key material, system SQLite, or reviewer runtime were modified on the host. The store has not been integrated or installed.
+
+**Disposition:** Slice C is **IN PROGRESS / PARTIAL**. The isolated storage foundation is implemented and locally tested, but its operational acceptance gates are not all closed. No production-readiness, SOC 2 certification, independent security approval, or authorization to connect real side effects is claimed.
+
+
+
 ## 25. Denied pre-dispatch reservation terminal accounting — 2026-12-23
 
 ### Finding: denied Prepared reservations could retain budget indefinitely

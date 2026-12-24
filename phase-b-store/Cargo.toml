@@ -1,0 +1,19 @@
+[package]
+name = "syntra-guardian-phase-b-store"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Isolated durable authorization storage primitives for Syntra Guardian Phase B"
+license = "MIT"
+publish = false
+
+[dependencies]
+nix = { version = "=0.32.0", features = ["user"] }
+ring = "0.17"
+rusqlite = { version = "=0.41.0", features = ["bundled"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
