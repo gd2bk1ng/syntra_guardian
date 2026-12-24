@@ -1,10 +1,10 @@
 # Phase B Slice B: Authenticator and Approval Ingress Implementation Plan
 
 **Status:** Proposed implementation plan; documentation-only; approval required before implementation
-**Parent implementation plan:** PR #44, `cb2810f3a5c8515dc8954c483dbee3af13ba5a75`
+**Parent implementation plan:** PR #44, `cc9abbde9240a06de94ffd3197bc2c40084edd55`
 **Parent design:** PR #42, amended by PR #43 at `be0a0e17b5340e90895461a0b924e2db562be0e2`
 **Plan branch base:** `architecture/phase-b-slice-b-implementation-plan`
-**Exact base commit:** `cb2810f3a5c8515dc8954c483dbee3af13ba5a75`
+**Exact base commit:** `cc9abbde9240a06de94ffd3197bc2c40084edd55`
 **Scope:** Host-controlled WebAuthn enrollment and approval ingress, trusted local presentation, and process-local challenge lifecycle
 **Explicit boundary:** No production grant issuance, durable storage, repository operations, or autonomous engineering authority
 
@@ -347,6 +347,7 @@ Tests use synthetic credentials, deterministic clocks, fake host configuration, 
 | UI integrity (B8) | HTML/Markdown/script injection; explicit bidi/vector cases U+202E (right-to-left override), U+2066–U+2069 (isolate controls), U+200B (zero-width space); other bidi controls and default-ignorable formatting; long strings; clipping, truncation, collapsed content; trusted-label reordering | Render untrusted strings as inert text, bidi-isolate them from trusted labels, and visibly escape the listed controls or reject the presentation. Tests must prove no trusted label/scope can be visually reordered or concealed. Rendering/escaping must not mutate the immutable AuthorizationDocument, canonical bytes, or digest; the digest before and after presentation must be identical. If faithful safe presentation cannot be established, approval is blocked. |
 | Bootstrap/IPC | Wrong peer UID, wrong socket owner/mode, nonce replay/expiry/wrong host/principal, agent access, interrupted helper/service | No credential activation |
 | Session/CSRF | Cross-origin POST; absent/wrong Origin; hostile Host; CSRF; session replacement; browser navigation; cookie set/sent by a second localhost port regardless of cookie attributes; ambient Cookie without explicit session proof; missing, stale, expired, wrong-session, wrong-request, wrong-principal, or wrong-document Authorization proof; cross-origin form/navigation without Authorization header; hostile origin without CORS grant | No approval and no verified result; cookies never authenticate sessions; missing or mismatched non-ambient proof rejected |
+| Session-proof lifecycle / secrecy | Proof appears in URL/query/fragment, Referer, localStorage/sessionStorage/IndexedDB, browser console, application/error/crash logs; cancellation; proof rotation; credential/principal revocation; session replacement; reuse after invalidation; proof bound to wrong host or challenge | Proof is never disclosed in URL/referrer/persistent storage/logs; cancellation, rotation, revocation, replacement, wrong host, or wrong challenge makes the old proof unusable; no verified result |
 | Concurrency | Two assertions on one challenge, assertion racing revocation, scope invalidation racing assertion, duplicate enrollment | At most one verified result; deterministic ordering |
 | Failure | Parser/library/clock/store failure, poisoned lock, counter exhaustion, inconsistent state, process restart | No result; no claim of restart-safe replay protection |
 | Privacy | Error/log capture for malformed and valid flows | No raw credential/challenge/bootstrap secrets emitted |

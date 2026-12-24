@@ -1929,3 +1929,22 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Reconfirmed physical FIDO2 status: intended control-test path, not validated or supported. Exact Debian 13/browser/key registration and assertion with required UV remain necessary before support can be claimed.
 - No physical key, USB media, PIN, credential, kernel permission, UHID device, dependency, source, or runtime was modified. B0 remains PARTIAL / BLOCKED; independent review and real ceremonies remain outstanding.
 - Fresh exact-head hosted checks and Codex review are required for this final parent-synchronized head. No merge, dependency adoption, implementation, or production use is authorized.
+
+
+
+## Incremental checkpoint — 2026-12-23: PR #44 session-proof lifecycle acceptance
+
+- The exact-head Codex review of PR #44 commit cb2810f3a5c8515dc8954c483dbee3af13ba5a75 cleared the prior clock, origin/embedding, and localhost cookie/session-proof rejection gaps, and identified one remaining lifecycle-coverage omission.
+- Added a dedicated session-proof lifecycle/secrecy acceptance row: the proof must never appear in URLs/query/fragments, Referer, localStorage/sessionStorage/IndexedDB, browser console, or application/error/crash logs.
+- Added deterministic invalidation cases for cancellation, proof rotation, credential/principal revocation, session replacement, and rejection of proof bound to the wrong host or challenge. Any old/invalid proof must yield no verified result.
+- These are future implementation tests for a still-unselected, unimplemented non-ambient session-proof candidate. No token, HTTP service, browser storage, code, dependency, credential, or runtime behavior was implemented.
+- Documentation-only update; exact-head CI, CodeQL, license policy, and Codex review must be rerun after push.
+
+
+## Incremental checkpoint — 2026-12-23: PR #45 parent advanced to PR #44 lifecycle checkpoint
+
+- PR #44 current exact head is `cc9abbde9240a06de94ffd3197bc2c40084edd55`, which adds the session-proof lifecycle/secrecy acceptance row to the Slice B plan. The prior PR #45 base was `cb2810f3a5c8515dc8954c483dbee3af13ba5a75`.
+- The PR #45 worktree incorporates the current PR #44 branch through a normal merge commit. No force-push or history rewrite is used; the previous PR #45 checkpoint history and PR #44 lifecycle checkpoint are both retained.
+- Updated the current-parent metadata in the Slice B implementation plan, SyntraKey foundation assessment, and B0 security review package to the exact PR #44 head above.
+- PR #45 remains DRAFT / OPEN / UNMERGED. This is parent synchronization only; SyntraKey remains PARTIAL / BLOCKED and no authenticator implementation, dependency adoption, credential ceremony, service, or production integration is authorized.
+- Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL, license-policy, and review results are required after the synchronized head is pushed.
