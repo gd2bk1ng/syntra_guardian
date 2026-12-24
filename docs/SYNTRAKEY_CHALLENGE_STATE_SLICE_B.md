@@ -1,0 +1,38 @@
+# SyntraKey Slice B Challenge State Prototype
+
+Status: **IN PROGRESS — isolated reference implementation; not production authorization**
+
+This checkpoint adds `src/syntrakey_challenge.rs` as a private, independently testable process-local challenge-state primitive. It is intentionally not connected to WebAuthn HTTP ingress, the CLI, credential activation, authorization-result creation, or grant issuance.
+
+## Implemented contract
+
+- Generates 32-byte challenges with `ring::rand::SystemRandom` (256 bits from the operating-system CSPRNG).
+- Stores only SHA-256 challenge digests as map keys; raw challenge bytes are returned to the caller and are not retained in the state map.
+- Binds each challenge to the exact session ID, request ID, principal ID, host ID, coordinator audience, purpose, trust epoch, canonical document digest, RP ID, and origin.
+- Uses an injectable monotonic clock for challenge deadlines. The lifetime is explicitly configured and constrained to 1–120 seconds; the caller chooses the intended default (the existing design specifies 120 seconds).
+- Requires explicit capacity limits for total outstanding challenges and per-principal, per-request, and per-host outstanding challenges. No implicit capacity policy is introduced.
+- Serializes expiry check, exact-binding comparison, and one-time removal under one mutex. Concurrent consumers of the same challenge therefore have at most one successful consume.
+- Supports invalidation by session, request, and host trust-epoch change, plus expiry reaping.
+- Treats poisoned state as unavailable and fails closed.
+
+## Important boundaries
+
+1. This state is **process-local only**. Restart loses outstanding challenges. Multiple processes do not share state. No restart-safe or multi-worker replay-resistance claim is made.
+2. The caller must complete WebAuthn cryptographic and semantic verification before calling `consume`. This module is not a WebAuthn verifier.
+3. The caller must recheck canonical authorization-document UTC expiry, credential/principal revocation, and all other final authorization conditions at the same serialization boundary. A monotonic challenge deadline does not extend document expiry.
+4. Durable challenge/event consumption and grant creation remain a separate later transaction. This module creates no authorization result, capability, or grant.
+5. This is not a maintained HTTP handler and does not close the handler-integration gate. It is not enabled by any production path.
+
+## Test plan in this checkpoint
+
+The module includes unit tests for successful one-time use, replay, wrong-purpose/binding rejection without burning the legitimate challenge, exact monotonic expiry, session invalidation, trust-epoch invalidation, explicit capacity limits, invalid configuration, concurrent consumption, malformed challenge length, and expiry reaping.
+
+CI must verify formatting, compilation, unit tests, Clippy, the declared Rust 1.88 MSRV, CodeQL, and dependency/license policy before this checkpoint is considered verified. A passing CI run proves this isolated code compiles and its tests pass; it does not prove WebAuthn handler integration or production readiness.
+
+## Next gates
+
+- Review the capacity values and lifecycle semantics at the coordinator boundary.
+- Define the maintained WebAuthn verifier API and ensure the final consume operation occurs only after signature/origin/RP-ID/UP/UV/principal/document checks.
+- Add handler-level registration and authentication tests, including request parsing, CSRF/cross-origin behavior, session-proof handling, and no sensitive logging.
+- Define restart and multi-worker policy. If multiple workers are required, replace this map with a shared atomic store; do not emulate atomicity with per-process locks.
+- Keep durable grant issuance disconnected until its transaction and expiry/revocation serialization requirements are implemented and independently reviewed.
