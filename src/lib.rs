@@ -14,6 +14,10 @@ pub mod review;
 #[allow(dead_code)]
 mod authorization_document;
 
+// Safe preview renderer: deliberately disconnected from all approval and grant paths.
+#[allow(dead_code)]
+mod approval_presentation;
+
 // Test-only prototype: intentionally absent from production builds and CLI paths.
 #[cfg(test)]
 #[allow(dead_code)]
