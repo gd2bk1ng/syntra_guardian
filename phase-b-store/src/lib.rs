@@ -29,8 +29,12 @@ const MAX_EVIDENCE_EVENTS: u64 = 100_000;
 const MAX_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 const DEFAULT_BUSY_TIMEOUT: Duration = Duration::from_millis(500);
 const MAX_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_BACKUP_STEPS: usize = 2_048;
 const BACKUP_PAGES_PER_STEP: i32 = 64;
+const MIN_SQLITE_PAGE_SIZE_BYTES: u64 = 512;
+// 64 pages per step at SQLite's 512-byte minimum page size. This is the
+// maximum number of steps needed to cover the full advertised byte ceiling.
+const MAX_BACKUP_STEPS: usize =
+    MAX_SNAPSHOT_BYTES.div_ceil(MIN_SQLITE_PAGE_SIZE_BYTES * BACKUP_PAGES_PER_STEP as u64) as usize;
 const BACKUP_BUSY_PAUSE: Duration = Duration::from_millis(5);
 const MAX_BACKUP_DURATION: Duration = Duration::from_secs(30);
 const EVIDENCE_DOMAIN: &[u8] = b"syntra-guardian/phase-b/evidence/v1\0";
@@ -58,6 +62,7 @@ pub enum StoreError {
     SnapshotTooLarge,
     SnapshotProgressLimitExceeded,
     SnapshotPublicationUncertain,
+    SnapshotCleanupUncertain,
 }
 
 impl fmt::Display for StoreError {
@@ -127,6 +132,10 @@ impl fmt::Display for StoreError {
             Self::SnapshotPublicationUncertain => write!(
                 formatter,
                 "snapshot publication state is uncertain; inspect the destination before retrying"
+            ),
+            Self::SnapshotCleanupUncertain => write!(
+                formatter,
+                "snapshot cleanup state is uncertain; inspect the destination and staging files before retrying"
             ),
         }
     }
@@ -356,13 +365,15 @@ impl Store {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true).mode(0o600);
         let placeholder = options.open(&snapshot_path)?;
-        let _cleanup = SnapshotCleanup {
+        let mut cleanup = SnapshotCleanup {
             path: snapshot_path.clone(),
+            parent_dir: parent_dir.clone(),
+            armed: true,
         };
-        placeholder.sync_all()?;
-        drop(placeholder);
 
-        (|| {
+        let result = (|| {
+            placeholder.sync_all()?;
+            drop(placeholder);
             let source = self.connection.lock()?;
             let source_bytes = sqlite_database_size(&source)?;
             if source_bytes > MAX_SNAPSHOT_BYTES {
@@ -377,13 +388,21 @@ impl Store {
                 let backup = Backup::new(&source, &mut target)?;
                 let started = Instant::now();
                 let mut completed = false;
-                for _ in 0..MAX_BACKUP_STEPS {
+                let mut progress_steps = 0_usize;
+                loop {
                     match backup.step(BACKUP_PAGES_PER_STEP)? {
                         StepResult::Done => {
                             completed = true;
                             break;
                         }
-                        StepResult::More => {}
+                        StepResult::More => {
+                            progress_steps = progress_steps.saturating_add(1);
+                            if progress_steps >= MAX_BACKUP_STEPS {
+                                break;
+                            }
+                        }
+                        // Busy retries consume the independent wall-clock budget,
+                        // not the page-copy budget derived from the byte ceiling.
                         StepResult::Busy => std::thread::sleep(BACKUP_BUSY_PAUSE),
                         // rusqlite deliberately marks StepResult non-exhaustive.
                         // Unknown future states must never be treated as success.
@@ -428,27 +447,24 @@ impl Store {
             if let Err(publication_error) =
                 File::open(&parent_dir).and_then(|directory| directory.sync_all())
             {
-                let rollback = match fs::remove_file(&destination) {
-                    Ok(()) => File::open(&parent_dir).and_then(|directory| directory.sync_all()),
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-                    Err(error) => Err(error),
-                };
+                let rollback = remove_destination_and_sync(&destination, &parent_dir);
                 return if rollback.is_ok() {
                     Err(StoreError::Io(publication_error))
                 } else {
                     Err(StoreError::SnapshotPublicationUncertain)
                 };
             }
-            // The destination is now durably published. Staging cleanup is
-            // best-effort; a leftover hidden hard link is not a failed backup.
-            let _ = fs::remove_file(&snapshot_path);
-            let _ = File::open(&parent_dir).and_then(|directory| directory.sync_all());
             Ok(SnapshotInfo {
                 store: snapshot_store,
                 file_size_bytes,
                 file_digest,
             })
-        })()
+        })();
+
+        match cleanup.cleanup() {
+            Ok(()) => result,
+            Err(cleanup_error) => Err(cleanup_error),
+        }
     }
 
     /// Append one bounded, digest-linked metadata event. The event and head
@@ -567,16 +583,56 @@ impl Store {
 
 struct SnapshotCleanup {
     path: PathBuf,
+    parent_dir: PathBuf,
+    armed: bool,
+}
+
+impl SnapshotCleanup {
+    fn cleanup(&mut self) -> Result<(), StoreError> {
+        let mut removal_failed = false;
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut path = self.path.as_os_str().to_owned();
+            path.push(suffix);
+            match fs::remove_file(PathBuf::from(path)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => removal_failed = true,
+            }
+        }
+
+        let directory_sync = sync_snapshot_directory(&self.parent_dir);
+        if removal_failed || directory_sync.is_err() {
+            return Err(StoreError::SnapshotCleanupUncertain);
+        }
+
+        self.armed = false;
+        Ok(())
+    }
 }
 
 impl Drop for SnapshotCleanup {
     fn drop(&mut self) {
-        for suffix in ["", "-wal", "-shm", "-journal"] {
-            let mut path = self.path.as_os_str().to_owned();
-            path.push(suffix);
-            let _ = fs::remove_file(PathBuf::from(path));
+        // Explicit cleanup is required on every normal return so failures can
+        // be surfaced. Drop is a last-resort retry for unwinding/panic paths.
+        if self.armed {
+            let _ = self.cleanup();
         }
     }
+}
+
+fn sync_snapshot_directory(parent_dir: &Path) -> io::Result<()> {
+    File::open(parent_dir)?.sync_all()
+}
+
+fn remove_destination_and_sync(destination: &Path, parent_dir: &Path) -> io::Result<()> {
+    match fs::remove_file(destination) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    // Also sync when the destination was already removed by another process:
+    // NotFound alone does not prove that unlink is durable across a crash.
+    sync_snapshot_directory(parent_dir)
 }
 
 fn validate_snapshot_destination(
@@ -1272,6 +1328,72 @@ mod tests {
 
         let digest = sha256_file(File::open(&snapshot_path).unwrap()).unwrap();
         assert_eq!(digest, snapshot.file_digest);
+    }
+
+    #[test]
+    fn snapshot_step_budget_covers_the_advertised_size_at_minimum_page_size() {
+        let maximum_pages = MAX_SNAPSHOT_BYTES / MIN_SQLITE_PAGE_SIZE_BYTES;
+        let pages_covered = MAX_BACKUP_STEPS as u64 * BACKUP_PAGES_PER_STEP as u64;
+        assert!(
+            pages_covered >= maximum_pages,
+            "bounded steps must cover the full byte ceiling at 512-byte pages"
+        );
+    }
+
+    #[test]
+    fn snapshot_cleanup_removes_staging_file_and_sidecars() {
+        let directory = TestDir::new();
+        let staging = directory.0.join(".snapshot.partial");
+        fs::write(&staging, b"private snapshot bytes").unwrap();
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut sidecar = staging.as_os_str().to_owned();
+            sidecar.push(suffix);
+            fs::write(PathBuf::from(sidecar), b"private sidecar bytes").unwrap();
+        }
+
+        let mut cleanup = SnapshotCleanup {
+            path: staging.clone(),
+            parent_dir: directory.0.clone(),
+            armed: true,
+        };
+        cleanup
+            .cleanup()
+            .expect("staging unlink and parent sync succeed");
+
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut path = staging.as_os_str().to_owned();
+            path.push(suffix);
+            assert!(!PathBuf::from(path).exists());
+        }
+    }
+
+    #[test]
+    fn snapshot_cleanup_reports_unlink_failure() {
+        let directory = TestDir::new();
+        let staging = directory.0.join(".snapshot-is-directory.partial");
+        fs::create_dir(&staging).unwrap();
+
+        let mut cleanup = SnapshotCleanup {
+            path: staging.clone(),
+            parent_dir: directory.0.clone(),
+            armed: true,
+        };
+        assert!(matches!(
+            cleanup.cleanup(),
+            Err(StoreError::SnapshotCleanupUncertain)
+        ));
+        assert!(staging.is_dir(), "failed unlink must remain observable");
+        drop(cleanup);
+        fs::remove_dir(&staging).unwrap();
+    }
+
+    #[test]
+    fn rollback_syncs_parent_when_destination_is_already_absent() {
+        let directory = TestDir::new();
+        let destination = directory.0.join("already-removed.sqlite3");
+        assert!(!destination.exists());
+        remove_destination_and_sync(&destination, &directory.0)
+            .expect("NotFound still syncs the parent directory");
     }
 
     #[test]
