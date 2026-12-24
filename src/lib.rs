@@ -10,6 +10,11 @@ pub mod policy_loader;
 pub mod report_v2;
 pub mod review;
 
+// Process-local challenge lifecycle primitive: deliberately not wired into
+// WebAuthn ingress, authorization, CLI, or durable grant issuance.
+#[allow(dead_code)]
+mod syntrakey_challenge;
+
 // Canonical authorization model: deliberately not wired into authorization or CLI paths.
 #[allow(dead_code)]
 mod authorization_document;
