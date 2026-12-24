@@ -514,10 +514,19 @@ mod tests {
         let binding = binding();
         store.issue(binding.clone()).expect("first issue");
         clock.advance(Duration::from_secs(120));
-        assert_eq!(store.reap_expired(), Ok(1));
         // issue() reaps expired entries before checking the one-per-request
         // capacity, so the same immutable request can be retried only after
         // the old challenge has expired.
         assert!(store.issue(binding).is_ok());
+    }
+
+    #[test]
+    fn explicit_expiry_reaping_reports_removed_entries() {
+        let clock = FakeClock::new();
+        let store = store(clock.clone());
+        store.issue(binding()).expect("issue");
+        clock.advance(Duration::from_secs(120));
+        assert_eq!(store.reap_expired(), Ok(1));
+        assert_eq!(store.reap_expired(), Ok(0));
     }
 }
