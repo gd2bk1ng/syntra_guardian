@@ -2013,6 +2013,15 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - No dispatch source or production adapter is added. PR #106 remains OPEN / DRAFT / UNMERGED, and all dispatch implementation gates remain in force.
 
 
+## Incremental checkpoint — 2026-12-23: denied pre-dispatch reservations receive a distinct terminal state
+
+- Codex review of PR #106 identified that the design required Prepared reservations to be cancelled/released when revocation, expiry, cancellation, or scope invalidation wins before `begin_dispatch`, but the listed states had no distinct cancellation state. `ProvenNotStarted` cannot represent this path because the adapter is never called.
+- The durable plan now defines `Cancelled` as terminal and reachable only from `Prepared`. Cancellation, evidence append, and exact-once reserved-budget release are one immediate transaction; reserved decreases, spent remains unchanged. CAS row-count mismatch or evidence/accounting failure aborts the state change and blocks the coordinator for reconciliation.
+- Updated the reservation state list, dispatch/revocation rules, and acceptance criteria; added register section 25 with required denial, accounting, replay, race, and fault tests.
+- Design-only checkpoint. No code, schema migration, credential flow, adapter, runtime dispatch, or side-effect path was added. PR #106 remains OPEN / DRAFT / UNMERGED.
+
+
+
 
 
 ## Guardian Phase B Slice C isolated durable-store checkpoint — 2026-12-23
