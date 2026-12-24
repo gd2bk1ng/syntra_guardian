@@ -34,16 +34,16 @@ const snapshot = {
           title: "docs: add Debian 13 physical FIDO2 B0 execution runbook",
           state: "Open · Draft",
           url: "https://github.com/gd2bk1ng/syntra_guardian/pull/116",
-          headSha: "45737ea029242b7e1a6b6ffa576622e99b0df567",
+          headSha: "15aa18ad2ab767355f1b3079c774345b22563459",
           baseSha: "e2d8f9d34d6d39c497ac84ac3f82c61dec635075",
           note: "Preparation only. Read-only device discovery and ceremony evidence procedure; no key was accessed and no PIN or credential was handled. B0 remains blocked.",
           checks: [
-            ["CodeQL", "success"],
-            ["CodeQL (actions)", "success"],
-            ["CodeQL (rust)", "success"],
-            ["Format, check, test, clippy", "success"],
-            ["Rust 1.88 MSRV", "success"],
-            ["Deny unapproved licenses and preserve attributions", "success"]
+            ["CodeQL · 159258270175", "success"],
+            ["CodeQL (actions) · 159257951067", "success"],
+            ["CodeQL (rust) · 159257950602", "success"],
+            ["Format, check, test, clippy · 159257950869", "success"],
+            ["Rust 1.88 MSRV · 159257951311", "success"],
+            ["License policy · 159257951370", "success"]
           ]
         }
       ]
