@@ -1976,3 +1976,13 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - The wording explicitly preserves the fact that the model is selected but not yet connected, enumerated, or validated. No purchase, device setup, PIN, credential, USB storage, permission, UHID, dependency, or runtime action occurred.
 - Documentation-only correction; SyntraKey remains PARTIAL / BLOCKED, and support is not claimed until the real compatibility ceremony passes.
 - Fresh exact-head workflows and Codex review are required after push.
+
+
+## Incremental checkpoint — 2026-12-24: Debian 13 physical FIDO2 B0 runbook
+
+- Created isolated branch \`architecture/b0-debian13-fido2-ceremony-runbook-20261224\` from exact PR #45 head \`e2d8f9d34d6d39c497ac84ac3f82c61dec635075\`; no existing security PR or branch was changed.
+- Added \`docs/B0_DEBIAN13_PHYSICAL_FIDO2_CEREMONY_RUNBOOK.md\` as an operator preparation artifact. It freezes the Debian 13/browser/RP/authenticator tuple, defines read-only host/device discovery, separates UP from UV, records the Required-UV registration/assertion contract, lists negative tests, provides a sanitized evidence template, and defines stop/exit criteria.
+- The discovery commands are read-only. The runbook explicitly forbids PIN/credential handling, device reset/configuration, permission changes, sudo or module changes, and treating API availability/manufacturer claims as local evidence.
+- It does not select a WebAuthn dependency, access or configure a physical key, enroll credentials, change host state, or claim a completed ceremony.
+- Verification status: document authored on an isolated draft branch. Link validation and exact-head hosted documentation/policy checks remain pending. No local device operation or B0 ceremony was performed.
+- **B0 remains PARTIAL / BLOCKED.** A real Debian 13/browser/physical-key ceremony and independent third-party security review remain mandatory.
