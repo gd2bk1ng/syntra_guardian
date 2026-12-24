@@ -31,6 +31,9 @@ jobs:
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
           rustup default stable
 
+      - name: Test SyntraKey backend selector
+        run: sh tests/syntrakey-backend-selector.sh
+
       - name: Format
         run: cargo fmt --all -- --check
 
