@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use ring::digest::{digest, SHA256};
+use ring::digest::{SHA256, digest};
 use ring::rand::{SecureRandom, SystemRandom};
 
 const CHALLENGE_BYTES: usize = 32;
@@ -86,10 +86,7 @@ pub(crate) struct ChallengeLimits {
 
 impl ChallengeLimits {
     fn is_valid(self) -> bool {
-        self.total > 0
-            && self.per_principal > 0
-            && self.per_request > 0
-            && self.per_host > 0
+        self.total > 0 && self.per_principal > 0 && self.per_request > 0 && self.per_host > 0
     }
 }
 
@@ -174,7 +171,10 @@ impl<C: MonotonicClock> ChallengeStore<C> {
         }
 
         let rng = SystemRandom::new();
-        let mut entries = self.entries.lock().map_err(|_| ChallengeError::Unavailable)?;
+        let mut entries = self
+            .entries
+            .lock()
+            .map_err(|_| ChallengeError::Unavailable)?;
         Self::remove_expired(&mut entries, self.clock.now());
 
         if Self::at_capacity(&entries, &binding, self.limits) {
@@ -217,7 +217,10 @@ impl<C: MonotonicClock> ChallengeStore<C> {
             .try_into()
             .map_err(|_| ChallengeError::MalformedChallenge)?;
         let key = challenge_key(&bytes);
-        let mut entries = self.entries.lock().map_err(|_| ChallengeError::Unavailable)?;
+        let mut entries = self
+            .entries
+            .lock()
+            .map_err(|_| ChallengeError::Unavailable)?;
 
         let Some(entry) = entries.get(&key) else {
             return Err(ChallengeError::NotFoundOrConsumed);
@@ -237,10 +240,7 @@ impl<C: MonotonicClock> ChallengeStore<C> {
     }
 
     /// Invalidate every challenge for a principal that has been revoked.
-    pub(crate) fn invalidate_principal(
-        &self,
-        principal_id: &str,
-    ) -> Result<usize, ChallengeError> {
+    pub(crate) fn invalidate_principal(&self, principal_id: &str) -> Result<usize, ChallengeError> {
         self.remove_matching(|entry| entry.binding.principal_id == principal_id)
     }
 
@@ -277,7 +277,10 @@ impl<C: MonotonicClock> ChallengeStore<C> {
 
     /// Remove expired entries and return the number removed.
     pub(crate) fn reap_expired(&self) -> Result<usize, ChallengeError> {
-        let mut entries = self.entries.lock().map_err(|_| ChallengeError::Unavailable)?;
+        let mut entries = self
+            .entries
+            .lock()
+            .map_err(|_| ChallengeError::Unavailable)?;
         Ok(Self::remove_expired(&mut entries, self.clock.now()))
     }
 
@@ -285,7 +288,10 @@ impl<C: MonotonicClock> ChallengeStore<C> {
         &self,
         mut predicate: impl FnMut(&Entry) -> bool,
     ) -> Result<usize, ChallengeError> {
-        let mut entries = self.entries.lock().map_err(|_| ChallengeError::Unavailable)?;
+        let mut entries = self
+            .entries
+            .lock()
+            .map_err(|_| ChallengeError::Unavailable)?;
         let before = entries.len();
         entries.retain(|_, entry| !predicate(entry));
         Ok(before - entries.len())
