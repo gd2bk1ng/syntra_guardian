@@ -333,3 +333,10 @@ Historical G3.4 status snapshot as of 2026-12-16; superseded by the 2026-12-18 c
 - The independently labelled real-PR evaluation remains open. PRs #36–#45 remain an open draft Phase B future-agent stack; successful hosted checks are not technical acceptance, independent review, or production readiness.
 - Operational security response ownership and evidence custody remain unassigned; independent review for High-severity exceptions is unavailable under the current single-maintainer arrangement. The zero-required-approval ruleset limitation, durable SOC 2 operating evidence, final branch disposition, and pre-release SBOM/checksum/signing/provenance work remain open. This project is SOC 2 readiness-oriented, not SOC 2 certified.
 - G4 remains planned and must not begin until G3.4 release gates are closed with evidence.
+
+
+## Phase B B8 display-integrity checkpoint — 2026-12-23
+
+- [x] Implement model-boundary rejection of Unicode control characters, Unicode 17.0.0 Default_Ignorable_Code_Point, and U+FFF9–FFFB/U+13430–13440 format controls in canonical authorization task summaries, with explicit B8 regression coverage and exact-byte/no-normalization tests. The model-boundary code passed local Rust 1.89 formatting, locked all-target check, the full 232-test suite, and strict all-feature Clippy on the PR #41 follow-up branch. It is not merged or hosted-verified until the exact pushed head completes every required check.
+- [ ] Complete B8 at the actual presentation boundary: no approval UI/renderer exists. Before any UI consumes the model it must render summaries as inert text, isolate directionality, visually separate untrusted summary from host-verified identity/policy labels, and block approval if full scope is not displayed. Add adversarial visual-order tests and verify any display escaping does not change canonical bytes/digest. Independent review remains required.
+- [ ] Keep the deliberate Unicode policy compatibility impact visible: ZWNJ/ZWJ and variation selectors are also rejected in task summaries. Any future relaxation requires pinned Unicode data, explicit compatibility/security review, and adversarial regression updates.
