@@ -969,10 +969,14 @@ mod tests {
     }
 
     #[test]
-    fn sqlite_query_only_rejection_is_atomic_and_store_recovers() {
+    fn sqlite_query_only_rejection_preserves_state_and_store_recovers() {
         let directory = TestDir::new();
         let store = Store::open(&directory.0).expect("open isolated store");
         let connection = store.connection.lock().unwrap();
+        // Query-only is active before append begins. SQLite may reject
+        // BEGIN IMMEDIATE before the transaction callback reaches its first
+        // DML statement; this tests read-only transaction-entry/write rejection,
+        // not rollback after an earlier successful transaction mutation.
         connection
             .pragma_update(None, "query_only", true)
             .expect("enable SQLite query-only mode for deterministic read-only simulation");
