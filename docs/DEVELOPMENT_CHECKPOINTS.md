@@ -2011,3 +2011,11 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - PR #45 advanced to exact head `e2d8f9d34d6d39c497ac84ac3f82c61dec635075` with a documentation-only clarification that the Yubico Security Key C NFC is the intended model for future compatibility testing, while CTAP2/required-UV support remains unvalidated until tested on the exact Debian 13/browser matrix.
 - This parent update is incorporated by a normal merge commit. Prior PR #106 and PR #45 histories are preserved; no rebase or force-push.
 - No dispatch source or production adapter is added. PR #106 remains OPEN / DRAFT / UNMERGED, and all dispatch implementation gates remain in force.
+
+
+## Incremental checkpoint — 2026-12-23: denied pre-dispatch reservations receive a distinct terminal state
+
+- Codex review of PR #106 identified that the design required Prepared reservations to be cancelled/released when revocation, expiry, cancellation, or scope invalidation wins before `begin_dispatch`, but the listed states had no distinct cancellation state. `ProvenNotStarted` cannot represent this path because the adapter is never called.
+- The durable plan now defines `Cancelled` as terminal and reachable only from `Prepared`. Cancellation, evidence append, and exact-once reserved-budget release are one immediate transaction; reserved decreases, spent remains unchanged. CAS row-count mismatch or evidence/accounting failure aborts the state change and blocks the coordinator for reconciliation.
+- Updated the reservation state list, dispatch/revocation rules, and acceptance criteria; added register section 25 with required denial, accounting, replay, race, and fault tests.
+- Design-only checkpoint. No code, schema migration, credential flow, adapter, runtime dispatch, or side-effect path was added. PR #106 remains OPEN / DRAFT / UNMERGED.
