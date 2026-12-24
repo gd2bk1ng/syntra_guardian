@@ -81,7 +81,7 @@ const snapshot = {
           url: "https://github.com/gd2bk1ng/syntra_lang/pull/60",
           headSha: "3ef153cc396d4e8c70330133e9def0f87a78b2e1",
           baseSha: "02ea258dd48e787eba5215ce9f35cd0040887c1b",
-          note: "Implementation draft. Current remains the default profile; ClaimReferenceGraphV1 is explicit opt-in. Latest exact-head toolchain workflows were running at capture time. Semantic review and broader compatibility/workload gates remain open.",
+          note: "Implementation draft. Current remains the default profile; ClaimReferenceGraphV1 is explicit opt-in. Both latest exact-head Rust toolchain checks passed at capture time. Semantic review and broader compatibility/workload gates remain open.",
           checks: [
             ["SyntraLang CI / Format, check, test, clippy (1.95.0) · 159255637241", "success"],
             ["SyntraLang CI / Format, check, test, clippy (stable) · 159255636950", "success"]
