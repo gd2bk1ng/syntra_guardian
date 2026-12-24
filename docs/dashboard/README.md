@@ -31,3 +31,7 @@ Never present an old snapshot as live status. A future live adapter would need a
 The snapshot captures Guardian PRs #115 and #116 and SyntraLang PRs #59 and #60 as of 2026-12-24. It includes exact head/base SHAs, hosted check states, and explicit B8/B0/Claim Graph gate descriptions.
 
 The snapshot is illustrative of the first dashboard data model. It is not a replacement for rechecking GitHub before operational decisions.
+
+## Automated static check
+
+Run `sh scripts/check-dashboard-static.sh` from the repository root. The dashboard pull request also includes a path-filtered GitHub Actions check that runs `node --check` and rejects network, storage, HTML-injection, and remote-asset APIs in the local dashboard assets. This is a static guardrail, not a browser accessibility or penetration test.
