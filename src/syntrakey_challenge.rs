@@ -488,7 +488,8 @@ mod tests {
 
         let winners = workers
             .into_iter()
-            .filter(|worker| worker.join().expect("worker"))
+            .map(|worker| worker.join().expect("worker"))
+            .filter(|won| *won)
             .count();
         assert_eq!(winners, 1);
     }
@@ -513,7 +514,7 @@ mod tests {
         let binding = binding();
         store.issue(binding.clone()).expect("first issue");
         clock.advance(Duration::from_secs(120));
-        assert_eq!(store.reap_expired(), Ok(0));
+        assert_eq!(store.reap_expired(), Ok(1));
         // issue() reaps expired entries before checking the one-per-request
         // capacity, so the same immutable request can be retried only after
         // the old challenge has expired.
