@@ -39,3 +39,8 @@ Two child-process tests now exercise explicit abrupt-exit boundaries. One child 
 ### Multi-process evidence-writer serialization follow-up — 2026-12-23
 
 A bounded test launches four independent OS processes simultaneously against one pre-initialized database. Each process opens the store with a bounded two-second busy timeout and appends one evidence event. The parent waits for every child, reopens the database, and verifies four unique sequential event numbers, each previous-digest link, the metadata sequence/head, and full evidence-chain integrity. This supplements the existing independently opened connection/thread test and proves only this four-process workload; it is not sustained stress, a multi-host test, or a power-loss/storage-fault guarantee.
+
+
+### Controlled SQLite storage-failure simulations — 2026-12-23
+
+Two deterministic fault simulations exercise SQLite's failure paths without changing host filesystem state. A connection-local `max_page_count` constraint allows a small principal insert, then forces `SQLITE_FULL` on a second oversized insert in the same IMMEDIATE transaction; the test verifies that the first successful DML is rolled back too, checks the unchanged evidence head, then verifies successful reopen, integrity, and a later successful append. A connection-local `PRAGMA query_only=ON` forces `SQLITE_READONLY` during an evidence append; the test verifies no event/head mutation, removes the setting, reopens, and successfully appends. These are SQLite engine simulations, not actual host disk exhaustion, a read-only mount, media damage, physical I/O error, or power-loss testing.
