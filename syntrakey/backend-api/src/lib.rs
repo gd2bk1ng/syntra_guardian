@@ -85,10 +85,7 @@ pub trait WebauthnBackend: Send + Sync {
     ) -> Result<RegisteredCredential, BackendError>;
 
     /// Start authentication for one previously stored credential.
-    fn start_authentication(
-        &self,
-        credential_state: &[u8],
-    ) -> Result<CeremonyStart, BackendError>;
+    fn start_authentication(&self, credential_state: &[u8]) -> Result<CeremonyStart, BackendError>;
 
     /// Verify the assertion and return the updated credential state.
     /// Guardian must reject false user verification and serialize credential
@@ -119,6 +116,9 @@ mod tests {
 
     #[test]
     fn backend_errors_are_safe_categories() {
-        assert_ne!(BackendError::VerificationFailed, BackendError::BackendUnavailable);
+        assert_ne!(
+            BackendError::VerificationFailed,
+            BackendError::BackendUnavailable
+        );
     }
 }
