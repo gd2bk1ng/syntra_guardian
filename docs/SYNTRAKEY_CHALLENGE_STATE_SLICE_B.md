@@ -8,6 +8,7 @@ This checkpoint adds `src/syntrakey_challenge.rs` as a private, independently te
 
 - Generates 32-byte challenges with `ring::rand::SystemRandom` (256 bits from the operating-system CSPRNG).
 - Stores only SHA-256 challenge digests as map keys; raw challenge bytes are returned to the caller and are not retained in the state map.
+- Bounds identifier, RP-ID, and origin fields before storing state; control characters are rejected.
 - Binds each challenge to the exact session ID, request ID, principal ID, host ID, coordinator audience, purpose, trust epoch, canonical document digest, RP ID, and origin.
 - Uses an injectable monotonic clock for challenge deadlines. The lifetime is explicitly configured and constrained to 1–120 seconds; the caller chooses the intended default (the existing design specifies 120 seconds).
 - Requires explicit capacity limits for total outstanding challenges and per-principal, per-request, and per-host outstanding challenges. No implicit capacity policy is introduced.
@@ -25,7 +26,7 @@ This checkpoint adds `src/syntrakey_challenge.rs` as a private, independently te
 
 ## Test plan in this checkpoint
 
-The module includes unit tests for successful one-time use, replay, wrong-purpose/binding rejection without burning the legitimate challenge, exact monotonic expiry, session invalidation, trust-epoch invalidation, explicit capacity limits, invalid configuration, concurrent consumption, malformed challenge length, and expiry reaping.
+The module includes unit tests for successful one-time use, replay, wrong-purpose/binding rejection without burning the legitimate challenge, exact monotonic expiry, session/request invalidation, trust-epoch invalidation, per-request/per-principal/per-host capacity limits, invalid configuration and oversized bindings, concurrent consumption, malformed challenge length, and automatic/explicit expiry reaping.
 
 CI must verify formatting, compilation, unit tests, Clippy, the declared Rust 1.88 MSRV, CodeQL, and dependency/license policy before this checkpoint is considered verified. A passing CI run proves this isolated code compiles and its tests pass; it does not prove WebAuthn handler integration or production readiness.
 
