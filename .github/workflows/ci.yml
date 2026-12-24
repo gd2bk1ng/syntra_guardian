@@ -66,3 +66,50 @@ jobs:
 
       - name: Test with Rust 1.88.0
         run: cargo +1.88.0 test --all-targets --locked
+
+  syntrakey-openssl3:
+    name: SyntraKey WebAuthn (Rust 1.88 / OpenSSL 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install OpenSSL 3 development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Install Rust 1.88.0
+        run: rustup toolchain install 1.88.0 --profile minimal
+
+      - name: Check OpenSSL backend dependency graph
+        run: RUSTUP_TOOLCHAIN=1.88.0 sh scripts/syntrakey-build-webauthn-backend.sh check
+
+      - name: Test OpenSSL backend package
+        run: RUSTUP_TOOLCHAIN=1.88.0 sh scripts/syntrakey-build-webauthn-backend.sh test
+
+  syntrakey-rustcrypto:
+    name: SyntraKey WebAuthn (Rust 1.89 / RustCrypto)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.89.0
+        run: rustup toolchain install 1.89.0 --profile minimal
+
+      - name: Check RustCrypto backend dependency graph
+        run: RUSTUP_TOOLCHAIN=1.89.0 sh scripts/syntrakey-build-webauthn-backend.sh check
+
+      - name: Test RustCrypto backend package
+        run: RUSTUP_TOOLCHAIN=1.89.0 sh scripts/syntrakey-build-webauthn-backend.sh test
