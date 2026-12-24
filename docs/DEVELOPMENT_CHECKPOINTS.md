@@ -1967,3 +1967,12 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Updated current-parent metadata in the Slice B implementation plan, SyntraKey foundation assessment, and B0 security review package to `e2dbde2224774801dd8a8e3c002bc4e581ab6bca`.
 - PR #45 remains DRAFT / OPEN / UNMERGED. SyntraKey remains PARTIAL / BLOCKED; no authenticator implementation, dependency adoption, credential ceremony, service, or production integration is authorized.
 - Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL, license-policy, and review results are required after push.
+
+
+## Incremental checkpoint — 2026-12-23: clarify remaining selected-key validation step
+
+- Codex reviewed PR #45 head b56417ee419983fd5d6fc418b8add0baea51e171 and asked to distinguish the already selected Yubico Security Key C NFC model from the remaining validation task.
+- Replaced the ambiguous instruction to "identify" a dedicated key with the accurate next step: freeze the exact Debian 13/browser/key matrix, then obtain and validate the already selected Yubico Security Key C NFC for CTAP2 and required UV on that matrix.
+- The wording explicitly preserves the fact that the model is selected but not yet connected, enumerated, or validated. No purchase, device setup, PIN, credential, USB storage, permission, UHID, dependency, or runtime action occurred.
+- Documentation-only correction; SyntraKey remains PARTIAL / BLOCKED, and support is not claimed until the real compatibility ceremony passes.
+- Fresh exact-head workflows and Codex review are required after push.
