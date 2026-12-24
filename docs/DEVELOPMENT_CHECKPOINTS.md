@@ -2045,3 +2045,13 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Exact local verification on Rust 1.89.0: `cargo fmt` applied; `cargo test --locked` **PASS (22 tests)**; strict all-target Clippy `-D warnings` **PASS**; `git diff --check` **PASS**.
 - These tests establish only the two exercised process-exit/reopen boundaries. They do not establish power-loss durability, storage-I/O fault handling, exhaustive transaction-boundary recovery, backup/restore safety, anti-rollback, or production readiness. Slice C remains **PARTIAL / NOT INTEGRATED**.
 - PR #107 parent head `6876819` has all nine hosted checks green. The follow-up branch requires fresh hosted checks on its own exact commit. No merge, root manifest/lockfile change, live DB, credentials, service identity, permissions, or side-effect integration.
+
+
+## Guardian Slice C multi-process writer serialization checkpoint — 2026-12-23
+
+- Created a separate child worktree from exact PR #108 head `27a19ef14158fb0d532d53e68d25124f4766d6af`; PR #108's branch/worktree and PR #107 remain untouched.
+- Extended the inert child test worker with a `concurrent_append` mode. The parent launches four independent OS processes concurrently against one pre-initialized store; each opens with a bounded two-second SQLite busy timeout and appends one evidence event.
+- The parent waits for all four processes, reopens the store, verifies exactly four events with contiguous unique sequence numbers, correct previous-digest links, matching metadata sequence/head, and a valid full evidence chain.
+- Exact local verification on Rust 1.89.0: package format check **PASS**; `cargo test --locked --manifest-path phase-b-store/Cargo.toml` **PASS (23 tests)**; strict all-target Clippy `-D warnings` **PASS**; `git diff --check` **PASS**.
+- This is one bounded four-process workload, not sustained/high-contention stress, multi-host coordination, power-loss durability, or storage-I/O fault evidence. Slice C remains **PARTIAL / NOT INTEGRATED**.
+- Requires a new hosted check set on this follow-up head. No PR merge, dependency/root manifest/lockfile change, service identity, DB installation, credentials, permissions, real adapter, or side effect.
