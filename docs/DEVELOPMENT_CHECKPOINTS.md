@@ -1969,6 +1969,16 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL, license-policy, and review results are required after push.
 
 
+## Incremental checkpoint — 2026-12-23: clarify remaining selected-key validation step
+
+- Codex reviewed PR #45 head b56417ee419983fd5d6fc418b8add0baea51e171 and asked to distinguish the already selected Yubico Security Key C NFC model from the remaining validation task.
+- Replaced the ambiguous instruction to "identify" a dedicated key with the accurate next step: freeze the exact Debian 13/browser/key matrix, then obtain and validate the already selected Yubico Security Key C NFC for CTAP2 and required UV on that matrix.
+- The wording explicitly preserves the fact that the model is selected but not yet connected, enumerated, or validated. No purchase, device setup, PIN, credential, USB storage, permission, UHID, dependency, or runtime action occurred.
+- Documentation-only correction; SyntraKey remains PARTIAL / BLOCKED, and support is not claimed until the real compatibility ceremony passes.
+- Fresh exact-head workflows and Codex review are required after push.
+
+
+
 ## Durable dispatch/revocation linearization second-pass review — 2026-12-22
 
 - Reviewed the existing cross-slice docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md against the newer Slice B approval design, technical acceptance register, and test-only capability coordinator semantics. No duplicate Slice C document was created.
