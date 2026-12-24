@@ -70,14 +70,14 @@ bdi { unicode-bidi: isolate; }
 <body>
 <main>
 <header>
-<p class="muted">SYNTRA GUARDIAN · HOST-VERIFIED PRESENTATION</p>
+<p class="muted">SYNTRA GUARDIAN · READ-ONLY SCOPE PREVIEW</p>
 <h1>Authorization scope</h1>
 <p class="notice">Review-only presentation. This page does not approve, authenticate, issue a grant, or authorize an operation.</p>
 </header>
 "#,
     );
 
-    html.push_str("<section aria-labelledby=\"host-metadata\"><h2 id=\"host-metadata\">Host-verified metadata</h2><dl class=\"field-list\">");
+    html.push_str("<section aria-labelledby=\"document-metadata\"><h2 id=\"document-metadata\">Document metadata</h2><dl class=\"field-list\">");
     append_field(&mut html, "Request ID", &document.request_id);
     append_field(&mut html, "Principal ID", &document.principal_id);
     append_field(&mut html, "Host ID", &document.host_id);
@@ -224,15 +224,15 @@ bdi { unicode-bidi: isolate; }
     );
     html.push_str("</dl></section>");
 
-    html.push_str("<section aria-labelledby=\"integrity\"><h2 id=\"integrity\">Canonical document integrity</h2><dl class=\"field-list\">");
+    html.push_str("<section aria-labelledby=\"integrity\"><h2 id=\"integrity\">Canonical document digest</h2><dl class=\"field-list\">");
     append_number_field(&mut html, "Canonical schema version", 1_u16);
-    append_field(&mut html, "Full canonical SHA-256", &digest_hex);
+    append_field(&mut html, "Canonical SHA-256 digest", &digest_hex);
     html.push_str("</dl></section>");
 
     html.push_str(
         r#"<footer>
 <p class="notice">This approval scope does not authorize merge, release, or deployment.</p>
-<p class="muted">All fields are shown in full. Task and repository-controlled values are inert text and direction-isolated from trusted labels. No approval action is provided by this renderer.</p>
+<p class="muted">All fields are shown in full. Task and repository-controlled values are inert text and direction-isolated from trusted labels. The SHA-256 digest is a content identifier, not a signature or proof of document origin. No approval action is provided by this renderer.</p>
 </footer>
 </main>
 </body>
@@ -426,7 +426,7 @@ mod tests {
             "Metadata only",
             "Policy SHA-256",
             "Canonical schema version",
-            "Full canonical SHA-256",
+            "Canonical SHA-256 digest",
             "1800000000000",
         ] {
             assert!(
@@ -436,6 +436,12 @@ mod tests {
         }
 
         assert!(html.contains("<bdi dir=\"auto\">"));
+        assert!(html.contains("READ-ONLY SCOPE PREVIEW"));
+        assert!(html.contains("Document metadata"));
+        assert!(html.contains("Canonical document digest"));
+        assert!(html.contains("not a signature or proof of document origin"));
+        assert!(!html.contains("HOST-VERIFIED"));
+        assert!(!html.contains("Host-verified"));
         assert!(html.contains("unicode-bidi: isolate"));
         assert!(html.contains("Trust epoch"));
         assert!(html.contains("This approval scope does not authorize merge"));
@@ -485,6 +491,22 @@ mod tests {
                 DocumentError::InvalidText
             ))
         );
+    }
+
+    #[test]
+    fn non_default_ignorable_unicode_17_format_controls_are_visible() {
+        for code_point in [
+            0x0600, 0x0605, 0x06DD, 0x070F, 0x0890, 0x0891, 0x08E2, 0xFFF9, 0xFFFB, 0x110BD,
+            0x110CD, 0x13430, 0x1343F,
+        ] {
+            let character = char::from_u32(code_point).expect("Unicode 17 format-control scalar");
+            let rendered = escape_untrusted_text(&format!("left{character}right"));
+            assert_eq!(
+                rendered,
+                format!("left⟪U+{code_point:04X}⟫right"),
+                "format control U+{code_point:04X} must be visible in inert text"
+            );
+        }
     }
 
     #[test]

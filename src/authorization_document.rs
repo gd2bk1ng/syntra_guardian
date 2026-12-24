@@ -47,12 +47,21 @@ const UNICODE_17_DEFAULT_IGNORABLE_RANGES: &[(u32, u32)] = &[
     (0xE0000, 0xE0FFF),
 ];
 
-// Unicode 17.0 excludes these non-default-ignorable format-control blocks
-// from that derived property, but they are still layout controls and are not
-// appropriate in untrusted authorization summaries.
+// These are the Unicode 17.0 General_Category=Cf code points not already
+// covered by the pinned Default_Ignorable_Code_Point ranges above. Even when
+// a character has a meaningful glyph, its format semantics can alter the
+// surrounding display; untrusted authorization summaries render it as a
+// visible U+ token instead of allowing it to affect layout.
 const UNICODE_17_EXTRA_FORMAT_CONTROL_RANGES: &[(u32, u32)] = &[
+    (0x0600, 0x0605),   // Arabic number signs and markers.
+    (0x06DD, 0x06DD),   // Arabic end of ayah.
+    (0x070F, 0x070F),   // Syriac abbreviation mark.
+    (0x0890, 0x0891),   // Arabic pound and piaster marks above.
+    (0x08E2, 0x08E2),   // Arabic disputed end of ayah.
     (0xFFF9, 0xFFFB),   // Interlinear annotation controls.
-    (0x13430, 0x13440), // Egyptian hieroglyph format controls.
+    (0x110BD, 0x110BD), // Kaithi number sign.
+    (0x110CD, 0x110CD), // Kaithi number sign above.
+    (0x13430, 0x1343F), // Egyptian hieroglyph format controls.
 ];
 
 /// The only operation vocabulary represented by this authorization schema.
@@ -774,10 +783,11 @@ mod tests {
 
     #[test]
     fn task_summary_rejects_bidi_controls_and_unicode_17_default_ignorables() {
-        // Explicit B8 regression values: RLO, all four bidi isolates, and ZWSP.
-        for code_point in [0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0x200B] {
+        // Explicit B8 regression values: RLO, bidi isolates, ZWSP, and a
+        // non-default-ignorable Unicode 17 format control (U+06DD).
+        for code_point in [0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0x200B, 0x06DD] {
             let character =
-                char::from_u32(code_point).expect("reviewed bidi/default-ignorable scalar");
+                char::from_u32(code_point).expect("reviewed Unicode format-control scalar");
             let mut document = fixture();
             document.task_summary = format!("trusted scope {character} untrusted text");
             assert_eq!(
