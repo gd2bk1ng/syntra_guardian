@@ -1948,3 +1948,22 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - Updated the current-parent metadata in the Slice B implementation plan, SyntraKey foundation assessment, and B0 security review package to the exact PR #44 head above.
 - PR #45 remains DRAFT / OPEN / UNMERGED. This is parent synchronization only; SyntraKey remains PARTIAL / BLOCKED and no authenticator implementation, dependency adoption, credential ceremony, service, or production integration is authorized.
 - Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL, license-policy, and review results are required after the synchronized head is pushed.
+
+
+
+## Incremental checkpoint — 2026-12-23: PR #44 session-proof scope/trust invalidation
+
+- The exact-head Codex review of PR #44 commit cc9abbde9240a06de94ffd3197bc2c40084edd55 identified one remaining lifecycle omission: a session proof itself must be revoked when approval scope/document digest or trust epoch changes while the browser session is still open, not merely rely on challenge invalidation.
+- Expanded the session-proof lifecycle acceptance row with scope/document-digest change and trust-epoch change during an open browser session.
+- The required outcome explicitly revokes the old proof; it must be unusable and yield no verified result after either transition.
+- Documentation-only. No session token, browser service, credential, source, dependency, or runtime behavior is implemented.
+- Fresh exact-head CI, CodeQL, license policy, and Codex review are required after this follow-up.
+
+
+## Incremental checkpoint — 2026-12-23: PR #45 parent advanced to PR #44 scope/trust invalidation checkpoint
+
+- PR #44 current exact head is `e2dbde2224774801dd8a8e3c002bc4e581ab6bca`; it adds mandatory session-proof invalidation when the authorization scope/document digest or trust epoch changes during an open browser session. Its prior head was `cc9abbde9240a06de94ffd3197bc2c40084edd55`.
+- PR #45 incorporates the current parent through a normal merge commit. Previous PR #45 history and both PR #44 lifecycle checkpoints are preserved; no force-push or history rewrite is used.
+- Updated current-parent metadata in the Slice B implementation plan, SyntraKey foundation assessment, and B0 security review package to `e2dbde2224774801dd8a8e3c002bc4e581ab6bca`.
+- PR #45 remains DRAFT / OPEN / UNMERGED. SyntraKey remains PARTIAL / BLOCKED; no authenticator implementation, dependency adoption, credential ceremony, service, or production integration is authorized.
+- Fresh exact-head Guardian CI, Rust 1.88 MSRV, CodeQL, license-policy, and review results are required after push.
