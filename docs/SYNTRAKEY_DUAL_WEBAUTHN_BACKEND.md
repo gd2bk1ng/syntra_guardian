@@ -1,6 +1,6 @@
 # SyntraKey Dual WebAuthn Backend Strategy
 
-Status: **Architecture approved; selector prototype only.** This document does not claim that either WebAuthn verifier is integrated into the production request path.
+Status: **Isolated dependency probes and compiler-aware build dispatch implemented; production adapter integration remains incomplete.** This document does not claim that either WebAuthn verifier is integrated into the production request path.
 
 ## Goal
 
@@ -34,7 +34,7 @@ The selector:
 - does not silently fall back when OpenSSL 3 is missing;
 - reports the selected backend and required verifier line for audit logs.
 
-The selector is a build-time decision. A compiled executable does not dynamically change cryptographic backend when another Rust toolchain is installed.
+The selector is a build-time decision. The build wrapper dispatches Cargo to one isolated compatibility package manifest. A compiled executable does not dynamically change cryptographic backend when another Rust toolchain is installed.
 
 ## Security invariants shared by both adapters
 
@@ -49,7 +49,7 @@ Backend choice must not change:
 
 The prior physical YubiKey test verified a real registration and assertion with UP/UV and signature/RP/origin/challenge checks, but did not validate manufacturer attestation. That remains a separate policy gate; neither adapter may imply attestation trust unless explicitly configured and verified.
 
-## Validation plan
+The two compatibility packages currently pin only their direct `webauthn-rs` version and expose a small identity marker. They are dependency-graph probes, not production verifier adapters. Separate lockfiles are not yet committed, so transitive dependency reproducibility remains an open gate before production use.\n\n## Validation plan
 
 1. Unit-test compiler parsing and backend selection with fake compiler executables.
 2. CI-test selector outcomes for Rust 1.87 (reject), 1.88 (OpenSSL), 1.89 (RustCrypto), and a later stable compiler (RustCrypto).
