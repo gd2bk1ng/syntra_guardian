@@ -1122,3 +1122,12 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Expanded Session/CSRF acceptance to cover cookies sent from a second localhost port regardless of attributes, ambient cookies without an explicit proof, missing/stale/expired/wrong-session/wrong-request/wrong-principal/wrong-document Authorization proofs, and cross-origin form/navigation without the explicit Authorization header.
 - These are deterministic implementation acceptance requirements; they do not claim that the session proof, approval service, trusted clock, or WebAuthn implementation exists. Documentation-only; no source, dependencies, credentials, or runtime behavior changed.
 - Fresh exact-head CI, CodeQL, license policy, and Codex review are required after this follow-up.
+
+
+## Incremental checkpoint — 2026-12-23: PR #44 session-proof lifecycle acceptance
+
+- The exact-head Codex review of PR #44 commit cb2810f3a5c8515dc8954c483dbee3af13ba5a75 cleared the prior clock, origin/embedding, and localhost cookie/session-proof rejection gaps, and identified one remaining lifecycle-coverage omission.
+- Added a dedicated session-proof lifecycle/secrecy acceptance row: the proof must never appear in URLs/query/fragments, Referer, localStorage/sessionStorage/IndexedDB, browser console, or application/error/crash logs.
+- Added deterministic invalidation cases for cancellation, proof rotation, credential/principal revocation, session replacement, and rejection of proof bound to the wrong host or challenge. Any old/invalid proof must yield no verified result.
+- These are future implementation tests for a still-unselected, unimplemented non-ambient session-proof candidate. No token, HTTP service, browser storage, code, dependency, credential, or runtime behavior was implemented.
+- Documentation-only update; exact-head CI, CodeQL, license policy, and Codex review must be rerun after push.
