@@ -22,4 +22,4 @@ if [ "$#" -eq 0 ]; then
 fi
 
 printf '%s\n' "SyntraKey selected $selection"
-exec cargo --manifest-path "$manifest" "$@"
+exec cargo "$@" --manifest-path "$manifest"
