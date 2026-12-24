@@ -1,7 +1,7 @@
 # Phase B: Authenticated Authorization Ingress and Durable One-Time Consumption
 
 **Status:** Proposed architecture; design checkpoint only
-**Parent implementation checkpoint:** PR #39, `b6c94ff726ebb3986bc495438cc6e68abe1347f4`
+**Parent implementation checkpoint:** PR #39 merged to main at `81abcb8c250c5fc2fbe65f1678e94eb19e845135`
 **Branch:** `architecture/phase-b-auth-ingress-durable-consumption`
 **Scope:** Host authorization ingress, persistent grant issuance, replay protection, and recovery contracts
 **Explicit exclusion:** No runtime implementation, real capability adapters, production side effects, credentials, or permission changes
