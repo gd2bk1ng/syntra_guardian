@@ -578,10 +578,7 @@ fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
     migrate_with_lock_hook(connection, || {})
 }
 
-fn migrate_with_lock_hook<F>(
-    connection: &mut Connection,
-    after_lock: F,
-) -> Result<(), StoreError>
+fn migrate_with_lock_hook<F>(connection: &mut Connection, after_lock: F) -> Result<(), StoreError>
 where
     F: FnOnce(),
 {
@@ -1210,10 +1207,8 @@ mod tests {
             .expect("first migrator holds the IMMEDIATE transaction");
 
         let (second_blocked_tx, second_blocked_rx) = std::sync::mpsc::channel();
-        let release_second = std::sync::Arc::new((
-            std::sync::Mutex::new(false),
-            std::sync::Condvar::new(),
-        ));
+        let release_second =
+            std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
         let callback_release = std::sync::Arc::clone(&release_second);
         second
             .busy_handler(Some(move |_| {
