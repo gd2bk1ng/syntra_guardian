@@ -1112,3 +1112,13 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Added deterministic acceptance cases for TTL exact boundary and +1 ms, trusted-time failure, equality at both authorization boundaries, expiry between assertion and grant, grant-TTL overrun, and equality during later operation use.
 - Documentation-only change; no WebAuthn dependency, source, tests, authenticator, credentials, renderer, database, IPC, service, or production grant logic added. B8 remains open; B0 remains partial/blocked.
 - Exact head, remote read-back, unique diff, and fresh hosted checks/Codex review are recorded after push. No merge authorization follows.
+
+
+## Incremental checkpoint — 2026-12-23: PR #44 exact-head Codex acceptance follow-up
+
+- Codex reviewed PR #44 head 896bc160a05c8135a4de9b4a7d69bf8196c9f027 and reported three P2 acceptance gaps: trusted-time inconsistency/rollback was not explicitly enumerated; origin/embedding rejection vectors from PR #43 were missing from the implementation matrix; and localhost cross-port cookie plus missing/stale/wrong-session proof rejection cases were not explicit.
+- Expanded the B7 matrix to cover unavailable, uncertain, inconsistent, and rollback-suspect trusted UTC at admission, post-assertion serialization, durable grant issuance, and later operation use. All must fail closed with no result, grant, evidence, or handle as applicable.
+- Added an Origin/embedding row for crossOrigin=true, non-boolean crossOrigin values, any topOrigin member, iframe/embedded-client attempts, and origin near-misses.
+- Expanded Session/CSRF acceptance to cover cookies sent from a second localhost port regardless of attributes, ambient cookies without an explicit proof, missing/stale/expired/wrong-session/wrong-request/wrong-principal/wrong-document Authorization proofs, and cross-origin form/navigation without the explicit Authorization header.
+- These are deterministic implementation acceptance requirements; they do not claim that the session proof, approval service, trusted clock, or WebAuthn implementation exists. Documentation-only; no source, dependencies, credentials, or runtime behavior changed.
+- Fresh exact-head CI, CodeQL, license policy, and Codex review are required after this follow-up.
