@@ -417,6 +417,23 @@ mod tests {
     }
 
     #[test]
+    fn request_invalidation_removes_only_the_matching_request() {
+        let clock = FakeClock::new();
+        let store = store(clock);
+        let first = binding();
+        let mut second = binding();
+        second.request_id = "request-2".into();
+        let first_challenge = store.issue(first.clone()).expect("first");
+        let second_challenge = store.issue(second.clone()).expect("second");
+        assert_eq!(store.invalidate_request("request-1"), Ok(1));
+        assert_eq!(
+            store.consume(&first_challenge.bytes, &first),
+            Err(ChallengeError::NotFoundOrConsumed)
+        );
+        assert_eq!(store.consume(&second_challenge.bytes, &second), Ok(()));
+    }
+
+    #[test]
     fn changed_trust_epoch_invalidates_old_host_challenges() {
         let clock = FakeClock::new();
         let store = store(clock);
@@ -467,6 +484,51 @@ mod tests {
         assert_eq!(
             store.issue(invalid),
             Err(ChallengeError::InvalidBinding)
+        );
+    }
+
+    #[test]
+    fn principal_and_host_capacity_limits_are_enforced() {
+        let clock = FakeClock::new();
+        let principal_limited = ChallengeStore::new(
+            clock.clone(),
+            Duration::from_secs(120),
+            ChallengeLimits {
+                total: 8,
+                per_principal: 1,
+                per_request: 2,
+                per_host: 8,
+            },
+        )
+        .expect("principal limits");
+        let first = binding();
+        principal_limited.issue(first.clone()).expect("first");
+        let mut second = first.clone();
+        second.request_id = "request-2".into();
+        assert_eq!(
+            principal_limited.issue(second),
+            Err(ChallengeError::CapacityExceeded)
+        );
+
+        let host_limited = ChallengeStore::new(
+            clock,
+            Duration::from_secs(120),
+            ChallengeLimits {
+                total: 8,
+                per_principal: 2,
+                per_request: 2,
+                per_host: 1,
+            },
+        )
+        .expect("host limits");
+        let first = binding();
+        host_limited.issue(first.clone()).expect("first");
+        let mut second = first;
+        second.request_id = "request-2".into();
+        second.principal_id = "maintainer-2".into();
+        assert_eq!(
+            host_limited.issue(second),
+            Err(ChallengeError::CapacityExceeded)
         );
     }
 
