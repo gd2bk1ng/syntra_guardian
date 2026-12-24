@@ -954,3 +954,13 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 - Added adversarial acceptance cases for expired/over-limit admission, the exact 60-minute boundary, expiry before final assertion decision, expiry before durable grant issuance, and unavailable/uncertain/inconsistent/rollback-suspect trusted time.
 - Existing standards-compatible CollectedClientData rules remain in PR #43 and are also inherited from the foundational PR #42 design. No implementation, dependency, credential, renderer, database, IPC, service, or production behavior was added. B8 and B0 remain open/blocked.
 - This is a documentation-only design amendment. Exact branch head, remote read-back, hosted checks, and fresh exact-head review are recorded after push. No merge authorization follows from this checkpoint.
+
+
+## Incremental checkpoint — 2026-12-23: PR #43 Codex expiry-boundary follow-up
+
+- The exact-head Codex review of PR #43 commit 4558a4b3d652943a92401b2df18fda7ca2a6e6cf completed with two P2 findings: equality at expiry needed explicit rejection tests at both assertion and durable-issuance boundaries; the durable grant itself needed a test proving its persisted expiry cannot exceed the canonical document expiry.
+- Tightened the contract to require strict now_utc_ms < expires_at_utc_ms at assertion and grant issuance, with deterministic equality cases for both. Equality is expired, not valid.
+- Defined the effective persisted grant expiry as the earlier of the host-configured grant TTL deadline and canonical document expiry. If the store/adapter cannot enforce that exact upper bound, issuance must be rejected. Later operations reject when now_utc_ms >= persisted_grant_expires_at_utc_ms.
+- Expanded the adversarial acceptance row for assertion equality, issuance equality, requested grant TTL extending beyond document expiry, and equality at later operation use. This closes the review's identified design gaps; implementation tests remain future Slice C/D work.
+- Documentation-only; no Rust source, tests, dependency, store, credential, renderer, UI, IPC, or production grant behavior was added. B8 remains open and B0 remains partial/blocked.
+- Fresh exact-head CI, CodeQL, license policy and Codex review are required after the follow-up commit.
