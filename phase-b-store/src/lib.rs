@@ -1784,4 +1784,102 @@ mod tests {
         assert_eq!(reopened.evidence_events().unwrap().len(), 32);
         reopened.verify_integrity().unwrap();
     }
+
+    // This worker is inert during the normal test run. The parent tests invoke
+    // this exact test in a child test process with one of the two modes below.
+    // process::exit deliberately bypasses Rust destructors to exercise SQLite
+    // recovery after abrupt process termination (not power-loss durability).
+    #[test]
+    fn crash_worker_exits_at_selected_durable_boundary() {
+        let Ok(mode) = std::env::var("SYNTRA_GUARDIAN_STORE_CRASH_MODE") else {
+            return;
+        };
+        let directory = std::env::var_os("SYNTRA_GUARDIAN_STORE_CRASH_DIR")
+            .expect("crash worker directory is provided by the parent test");
+        let store = Store::open(Path::new(&directory)).expect("child opens isolated test store");
+
+        match mode.as_str() {
+            "before_commit" => {
+                let _: Result<(), StoreError> = store.with_immediate_transaction(|transaction| {
+                    transaction.execute(
+                        "INSERT INTO principals (principal_id, status, revocation_version, created_at_ms) VALUES ('crash-uncommitted', 'active', 0, 1)",
+                        [],
+                    )?;
+                    std::process::exit(86);
+                });
+                panic!("the child must exit before the transaction can commit");
+            }
+            "after_commit_before_ack" => {
+                store
+                    .append_evidence(input(EvidenceKind::StoreIntegrityChecked, None))
+                    .expect("the evidence transaction commits before the simulated lost acknowledgement");
+                std::process::exit(87);
+            }
+            other => panic!("unknown crash worker mode: {other}"),
+        }
+    }
+
+    fn run_crash_worker(directory: &Path, mode: &str) -> std::process::ExitStatus {
+        std::process::Command::new(std::env::current_exe().expect("test executable path"))
+            .arg("--exact")
+            .arg("tests::crash_worker_exits_at_selected_durable_boundary")
+            .arg("--nocapture")
+            .env("SYNTRA_GUARDIAN_STORE_CRASH_MODE", mode)
+            .env("SYNTRA_GUARDIAN_STORE_CRASH_DIR", directory)
+            .status()
+            .expect("launch child test process")
+    }
+
+    #[test]
+    fn abrupt_process_exit_before_commit_rolls_back_uncommitted_write() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).expect("parent initializes store");
+        drop(store);
+
+        let status = run_crash_worker(&directory.0, "before_commit");
+        assert_eq!(
+            status.code(),
+            Some(86),
+            "child should terminate inside its open transaction: {status:?}"
+        );
+
+        let reopened = Store::open(&directory.0).expect("store recovers after child process exit");
+        let connection = reopened.connection.lock().unwrap();
+        let count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM principals WHERE principal_id = 'crash-uncommitted'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            count, 0,
+            "uncommitted principal must not survive process termination"
+        );
+        drop(connection);
+        assert_eq!(reopened.metadata().unwrap().last_evidence_sequence, 0);
+        reopened.verify_integrity().unwrap();
+    }
+
+    #[test]
+    fn abrupt_process_exit_after_commit_preserves_evidence_before_acknowledgement() {
+        let directory = TestDir::new();
+        let store = Store::open(&directory.0).expect("parent initializes store");
+        drop(store);
+
+        let status = run_crash_worker(&directory.0, "after_commit_before_ack");
+        assert_eq!(
+            status.code(),
+            Some(87),
+            "child should terminate after commit and before acknowledgement: {status:?}"
+        );
+
+        let reopened = Store::open(&directory.0).expect("SQLite recovers committed WAL state");
+        let events = reopened.evidence_events().expect("read recovered evidence");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].sequence, 1);
+        assert_eq!(events[0].kind, EvidenceKind::StoreIntegrityChecked);
+        assert_eq!(reopened.metadata().unwrap().last_evidence_sequence, 1);
+        reopened.verify_integrity().unwrap();
+    }
 }

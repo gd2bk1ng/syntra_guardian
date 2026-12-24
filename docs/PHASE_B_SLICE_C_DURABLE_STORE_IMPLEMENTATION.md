@@ -29,3 +29,8 @@ The event digest is unkeyed and the head is stored in the same database. This is
 Not implemented: WebAuthn verification, credential APIs, approval UI/IPC, trusted-time, atomic grant issuance/revocation APIs, persisted handles, backup/restore, archive/rotation, production dispatch permits, real side-effect adapters, or external effects. The service identity, OS confinement, and 0700 directory provisioning are not installed/configured. Process-level crash at each transaction point, storage full/read-only/corruption fault injection, power-loss checks, backup/restore drills, and independent security review remain acceptance gates.
 
 The schema and crate are not integrated with the agent or reviewer. No production authorization or production-readiness claim is made.
+
+
+### Process-level crash/recovery follow-up — 2026-12-23
+
+Two child-process tests now exercise explicit abrupt-exit boundaries. One child exits from inside an open IMMEDIATE transaction after an insert but before commit; reopening confirms the row did not survive and the store remains integrity-valid. A second child exits after `append_evidence` returns (the durable transaction has committed) but before the caller can acknowledge the result; reopening recovers the committed evidence event and matching metadata head. These tests simulate process termination with `std::process::exit`, not power loss, kernel failure, media failure, every possible transaction boundary, or backup/restore.
