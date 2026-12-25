@@ -1,68 +1,97 @@
 # SyntraKey Dual WebAuthn Backend Strategy
 
-Status: **Isolated dependency probes and compiler-aware build dispatch implemented; production adapter integration remains incomplete.** This document does not claim that either WebAuthn verifier is integrated into the production request path.
+Status: **IN PROGRESS — high-level adapter implementation exists on this branch; durable production integration and full verification remain blocked.** This document distinguishes the implemented adapter slice from the production authentication path. No production deployment or credential enrollment is claimed.
 
-## Goal
+## Goal and compiler selection
 
-Preserve Guardian's Rust 1.88 MSRV while enabling the newer RustCrypto-backed WebAuthn verifier on Rust 1.89 and newer.
+Preserve Guardian's Rust 1.88 MSRV while enabling the RustCrypto-backed verifier on Rust 1.89 and newer.
 
-| Detected compiler | Backend family | Verifier line | Native prerequisite |
+| Detected compiler | Backend | Verifier line | Native prerequisite |
 |---|---|---|---|
-| Rust 1.88.x | OpenSSL | `webauthn-rs 0.5.5` | OpenSSL 3 development libraries |
-| Rust 1.89+ | RustCrypto | `webauthn-rs 0.6.3` | No OpenSSL dependency from this verifier line |
-| Below 1.88 | Unsupported | None | Build fails closed |
+| Stable Rust 1.88.x | OpenSSL 3 | `webauthn-rs = 0.5.5` | OpenSSL 3 development libraries |
+| Stable Rust 1.89+ | RustCrypto | `webauthn-rs = 0.6.3` | No OpenSSL dependency from this verifier line |
+| Below 1.88, nightly/prerelease, or unrecognized output | Unsupported | None | Build fails closed |
 
-The selection is based on the compiler that will actually compile the selected backend, not on the newest toolchain installed on the machine.
+The upstream `webauthn-rs` 0.6.0 release line moved its core cryptographic operations from OpenSSL to RustCrypto. The two isolated manifests therefore pin different versions and must be built independently:
+- https://docs.rs/crate/webauthn-rs/0.5.5
+- https://docs.rs/crate/webauthn-rs/0.6.3
 
-## Cargo constraint and package boundary
+The selection is based on the compiler that will actually compile the selected backend, not the newest toolchain installed on the machine. It is a build-time decision; a compiled executable does not dynamically switch crypto providers when another Rust toolchain is installed.
 
-Cargo resolves a package's dependency graph before compiling its Rust source. A `build.rs` script cannot safely choose between incompatible dependency versions after that resolution has occurred. Cargo features also do not provide a general mechanism for choosing a dependency version based on the active compiler.
+## Cargo package boundary
 
-Therefore the production integration must use **separate backend package manifests**, each with exactly one pinned `webauthn-rs` line. They must not be added as optional dependencies to the same root manifest if doing so causes Cargo to resolve both lines for the same package graph.
+Cargo resolves a package's dependency graph before compiling Rust source. A `build.rs` script cannot safely select an incompatible dependency version after resolution, and Cargo features are not a general compiler-version dependency resolver.
 
-The shared SyntraKey verifier contract and policy belong in a backend-neutral interface. The backend adapters implement that interface. A small launcher detects the active compiler and invokes Cargo with exactly one backend manifest. Both adapters must feed the same normalized registration/assertion result into the same policy checks.
+Each backend therefore has its own manifest and lockfile. The Guardian root manifest remains at `rust-version = "1.88"` and does not depend on either WebAuthn line. The shared adapter source is compiled separately against each pinned dependency graph.
 
-The current Guardian package remains at `rust-version = "1.88"`. The RustCrypto adapter is only built with Rust 1.89 or newer. This avoids silently raising the global MSRV.
+## Implemented adapter slice
 
-## Selection rules
+The shared adapter implementation is in `syntrakey/backends/shared/adapter.rs`, with thin backend-specific crates under:
+- `syntrakey/backends/openssl3/`
+- `syntrakey/backends/rustcrypto/`
 
-The selector:
-- reads the version from the configured `RUSTC` executable (or `rustc` when unset);
-- accepts stable Rust 1.88.x for the OpenSSL 3 backend;
-- selects RustCrypto for stable Rust 1.89 and later;
-- rejects compilers older than 1.88 and rejects unrecognized version output;
-- does not silently fall back when OpenSSL 3 is missing;
-- reports the selected backend and required verifier line for audit logs.
+The adapter currently:
+- constructs a relying-party instance from an explicit RP ID and origin;
+- accepts HTTPS origins and loopback HTTP origins for local development only;
+- starts passkey registration using a stable 16-byte identity handle and existing credential exclusions;
+- starts authentication for one previously stored passkey;
+- serializes browser-facing options and extracts the exact 32-byte base64url challenge;
+- retains the library's typed registration/authentication state server-side in a bounded process-local map;
+- applies a 120-second ceremony lifetime and a 1,024-pending-ceremony capacity ceiling;
+- verifies browser responses through the high-level `webauthn-rs` API;
+- rejects authentication results without user verification;
+- updates and returns the serialized passkey credential state after successful authentication;
+- bounds response, credential-state, credential-ID, and display-name inputs;
+- uses generic fail-closed error categories rather than returning raw WebAuthn payloads.
 
-The selector is a build-time decision. The build wrapper dispatches Cargo to one isolated compatibility package manifest. A compiled executable does not dynamically change cryptographic backend when another Rust toolchain is installed.
+Both backends use the same adapter source so policy behavior does not drift between crypto implementations. The backend identity reported to audit consumers is derived from the compiling backend package name.
 
-## Security invariants shared by both adapters
+## Important production blockers
 
-Backend choice must not change:
-- challenge generation, expiry, binding, and one-time consumption;
+**The current ceremony map is process-local memory only.** It does not survive process restart and does not provide multi-process replay protection. It is an integration/testing slice, not a production persistence layer.
+
+Production integration remains blocked until Guardian provides:
+1. a durable, encrypted, access-controlled server-side store for typed WebAuthn ceremony state;
+2. cross-process concurrency control and atomic one-time ceremony consumption;
+3. binding of every ceremony to principal, session, request, host, relying-party context, purpose, credential, document digest, and trust epoch;
+4. a final transaction that rechecks credential revocation and trust state, serializes credential-counter updates, consumes the challenge, and issues the authorization grant exactly once;
+5. explicit credential-ID uniqueness enforcement across accounts;
+6. rate limits and operational limits at the HTTP ingress;
+7. independent attestation policy. The basic passkey flow does not establish manufacturer trust. The previous physical YubiKey exercise verified a real registration and assertion but did not validate a manufacturer attestation chain.
+
+The adapter intentionally does not enable `danger-allow-state-serialisation`. That feature must not be enabled merely to make state transport convenient. Any future serialization must remain strictly server-side, encrypted at rest, integrity protected, versioned, access controlled, and covered by replay and tamper tests. The upstream documentation warns that exposing serialized ceremony state to a client can defeat WebAuthn's replay protections:
+https://docs.rs/crate/webauthn-rs/0.5.5
+
+## Security invariants shared by both backends
+
+Backend selection must not change:
+- challenge generation, exact challenge binding, expiry, and one-time consumption;
 - RP ID and origin validation;
 - signature verification and accepted algorithm policy;
 - user-presence and user-verification requirements;
-- credential lifecycle, revocation, trust epoch, and authorization-document checks;
+- credential lifecycle, uniqueness, revocation, and counter handling;
+- trust epoch and authorization-document checks;
 - attestation policy and metadata trust configuration;
-- error handling, audit events, or fail-closed behavior.
+- audit events, generic error handling, or fail-closed behavior.
 
-The prior physical YubiKey test verified a real registration and assertion with UP/UV and signature/RP/origin/challenge checks, but did not validate manufacturer attestation. That remains a separate policy gate; neither adapter may imply attestation trust unless explicitly configured and verified.
+The high-level `webauthn-rs` API is used rather than its lower-level core API. The upstream project explicitly recommends its high-level API because WebAuthn has security-sensitive protocol edge cases.
 
-The two compatibility packages currently pin only their direct `webauthn-rs` version and expose a small identity marker. They are dependency-graph probes, not production verifier adapters. Separate lockfiles are not yet committed, so transitive dependency reproducibility remains an open gate before production use.\n\n## Validation plan
+## Verification plan
 
-1. Unit-test compiler parsing and backend selection with fake compiler executables.
-2. CI-test selector outcomes for Rust 1.87 (reject), 1.88 (OpenSSL), 1.89 (RustCrypto), and a later stable compiler (RustCrypto).
-3. Build and test the OpenSSL adapter with Rust 1.88 and OpenSSL 3 installed.
-4. Build and test the RustCrypto adapter with Rust 1.89+.
-5. Run the same backend contract tests against both adapters.
-6. Verify dependency trees independently and prove the OpenSSL adapter is absent from the RustCrypto graph and vice versa.
-7. Only then connect the selected adapter to the production WebAuthn handler.
+1. Verify exact dependency lockfiles independently on Rust 1.88/OpenSSL 3 and Rust 1.89/RustCrypto.
+2. Run formatting, check, tests, and Clippy with `-D warnings` on both adapter packages.
+3. Verify the OpenSSL dependency is absent from the RustCrypto graph and vice versa.
+4. Run shared contract tests against both backend implementations.
+5. Add negative tests for malformed options, malformed browser responses, expired and reused ceremonies, credential-state substitution, and missing user verification.
+6. Integrate durable ceremony storage and atomic finalization only after its storage and transaction contract is reviewed.
+7. Perform real browser/hardware tests for both backend builds, then independent security review.
+8. Connect the selected adapter to production ingress only after all blockers are closed.
 
 ## Current checkpoint
 
 - Guardian global MSRV remains Rust 1.88.
-- Existing challenge-state prototype remains isolated and is not a production WebAuthn handler.
-- This branch introduces the selector prototype and design contract only.
-- No WebAuthn dependency has been added to Guardian's root Cargo manifest.
-- No PR is merged by this checkpoint.
+- The compiler selector and separate backend manifests are implemented.
+- A shared high-level adapter source now exists for both pinned verifier lines.
+- Adapter code has not yet been confirmed green on the latest branch commit.
+- The current typed ceremony-state store is process-local and is not production-safe.
+- The PR remains open/draft and unmerged.
