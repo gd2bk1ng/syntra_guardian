@@ -1,4 +1,5 @@
 name: SyntraKey RP service lockfile bootstrap
+# Retry after correcting the nix PeerCredentials UID accessor.
 
 on:
   push:
