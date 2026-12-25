@@ -833,7 +833,7 @@ impl DurableStore {
                             )),
                         )
                     })?;
-                    let sign_count: i64 = row.get(5)?;
+                    let sign_count: u32 = row.get(5)?;
                     let backup_eligible: i64 = row.get(6)?;
                     let backup_state: i64 = row.get(7)?;
                     Ok(CredentialSnapshot {
@@ -842,7 +842,7 @@ impl DurableStore {
                         credential_id_digest: digest,
                         public_key: row.get(3)?,
                         credential_state: row.get(4)?,
-                        sign_count: sign_count as u32,
+                        sign_count,
                         backup_eligible: backup_eligible == 1,
                         backup_state: backup_state == 1,
                         state_version: row.get(8)?,
@@ -2134,6 +2134,65 @@ mod tests {
         assert_eq!(rows[1].0, 2);
         assert_eq!(rows[0].1, vec![0_u8; 32]);
         assert_eq!(rows[1].1, rows[0].2);
+    }
+
+    #[test]
+    fn stale_credential_version_and_scope_mismatch_are_durable_denials() {
+        let (_directory, stale_store) = setup_authentication_store(0);
+        let stale = stale_store
+            .commit_authentication(authentication_commit("event-stale-version", 2, 9, true, 1))
+            .expect("record stale version denial");
+        assert_eq!(
+            stale,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-stale-version".to_owned(),
+                reason: AuthenticationDenialReason::CredentialStateStale,
+            }
+        );
+
+        let (_directory, scope_store) = setup_authentication_store(0);
+        let mut scope_mismatch = authentication_commit("event-scope-mismatch", 2, 1, true, 1);
+        scope_mismatch.scope_digest = [0x88; 32];
+        let scope = scope_store
+            .commit_authentication(scope_mismatch)
+            .expect("record scope mismatch denial");
+        assert_eq!(
+            scope,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-scope-mismatch".to_owned(),
+                reason: AuthenticationDenialReason::ScopeMismatch,
+            }
+        );
+    }
+
+    #[test]
+    fn legacy_credential_cannot_receive_a_new_authentication_challenge() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        store
+            .create_principal(PrincipalRegistration {
+                principal_id: "p-legacy".to_owned(),
+                created_at: 1,
+            })
+            .expect("create principal");
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            insert_credential(&connection, 1, 0, 0).expect("insert legacy credential");
+        }
+        let result = store.create_authentication_challenge(AuthenticationChallenge {
+            challenge_id: "legacy-challenge".to_owned(),
+            challenge_digest: [0x33; 32],
+            principal_id: "p1".to_owned(),
+            credential_id_digest: [0x11; 32],
+            request_id: "legacy-request".to_owned(),
+            session_id: "legacy-session".to_owned(),
+            request_digest: [0x55; 32],
+            scope_digest: [0x44; 32],
+            trust_epoch: 1,
+            expires_at: 100,
+            created_at: 1,
+        });
+        assert!(matches!(result, Err(StoreError::CredentialNotFound)));
     }
 
     #[test]
