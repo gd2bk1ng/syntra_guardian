@@ -45,7 +45,7 @@ For an allowed authentication, the same transaction must:
 5. Append the corresponding evidence-chain record, linking the previous digest and the canonical payload digest.
 6. Commit. A failure at any point rolls back all mutations.
 
-A denial after a cryptographically valid assertion must not create a grant. The implementation must define and test a durable one-shot outcome for such assertions so the same valid assertion cannot be retried to obtain a different policy result. In particular, stale-version conflicts, revoked principals/credentials, trust-epoch changes, scope mismatch, and counter anomalies must never be converted into success by retrying the same ceremony. A rejected verified attempt may be recorded as a consumed challenge plus a denial/security event, but must never update the credential or issue a grant unless the specific denial policy explicitly requires a credential-state update. Invalid cryptographic assertions must not consume a challenge as though they were verified.
+A denial after a cryptographically valid assertion must not create a grant. The coordinator consumes the matching challenge and appends an immutable denial/security decision in the same transaction, without issuing a grant. The denial record includes a bounded reason code and binds to the challenge's stored request/scope/trust values; client-supplied mismatch values are not copied into trusted fields. Stale credential versions, revoked principals/credentials, trust-epoch changes, request/scope mismatch, and counter anomalies are one-shot denials and can never be converted into success by retrying the same ceremony. The migration must add an explicit decision outcome (allow/deny) and bounded denial reason to authorization events; the grant trigger must permit grants only for allow decisions. A denial does not update credential state unless a separately specified rule requires it. Invalid signatures or malformed assertions do not consume a challenge. The adapter must preserve the distinction between a cryptographically verified assertion with UV=false and a cryptographically invalid assertion, so the coordinator can consume and record the former as a denial without authorizing it.
 
 ### Counter and backup-state rules
 
@@ -62,9 +62,9 @@ A denial after a cryptographically valid assertion must not create a grant. The 
 - Do not expose Connection, Transaction, arbitrary SQL, or a caller-supplied transaction closure.
 - Do not add generic issue-grant, consume-challenge, or update-credential IPC operations.
 - Do not deserialize a VerifiedAuthentication or equivalent proof object from IPC or browser input.
-- Prefer a single coordinator-owned operation that performs verification orchestration and passes a narrowly typed commit command to a store API. The design review must resolve the Rust crate visibility boundary so arbitrary downstream callers cannot manufacture a verifier-success object and call an authorization-capable API.
-- The verifier-success representation must have private fields, no serde support, no public unchecked constructor, and process-local lifetime. If cross-crate construction is required, use a capability/trait arrangement whose constructor cannot be invoked by untrusted consumers; do not rely only on a type name or documentation comment.
-- The RP service must be the only process allowed to open the database. Agent and approval clients receive no database path, database handle, or credential-state bytes.
+- Change the backend contract to return an associated, adapter-specific opaque verification type. The concrete RustCrypto adapter (and any future OpenSSL adapter) owns that type's private fields and construction; expose read-only accessors only. It has no serde implementation and no public unchecked constructor. The RP service binds to its selected concrete adapter at compile time rather than accepting verifier implementations from plugins or IPC.
+- Keep the coordinator in a private RP-service module. It alone may translate the adapter's opaque result into a narrow durable-store commit command. Rust public visibility is not a security boundary against malicious linked code; the trust boundary is the dedicated RP-service process, its reviewed static dependency graph, and the absence of any IPC operation that accepts commit commands or proof objects.
+- The durable store may expose a narrow domain-specific commit method to its trusted RP-service caller, but must not expose Connection, Transaction, arbitrary SQL, a caller-supplied transaction closure, or general-purpose grant issuance. The agent and approval clients receive no database path, database handle, or credential-state bytes.
 - Keep the current authorization_enabled=false response until the full chain is implemented and independently reviewed.
 
 ## Concurrency, replay, and recovery
@@ -105,7 +105,7 @@ The local rig currently identified in project notes is Linux Mint 22.3; that is 
 
 ## Implementation sequence and acceptance gates
 
-1. **Schema/API design:** settle denial-attempt semantics, trust-epoch storage, approval-evidence representation, counter policy, and the unforgeable verifier-success boundary.
+1. **Schema/API design:** add decision outcome and bounded denial reason to authorization events; define trust-epoch storage and approval-evidence representation; change the backend trait to an associated opaque adapter-specific result type; and bind the RP service to its concrete verifier at compile time.
 2. **Store transaction implementation:** add only narrow typed methods; test rollback at every mutation boundary, conditional-update row counts, duplicate/replay, expired challenge, revoked state, scope/trust mismatch, and evidence-chain continuity.
 3. **Concurrency tests:** race two valid assertions against one challenge and two challenges against one credential version; exactly one state transition may win where state conflicts.
 4. **Coordinator integration:** connect the backend verifier to the transaction coordinator without adding browser ingress or agent-facing issuance operations.
