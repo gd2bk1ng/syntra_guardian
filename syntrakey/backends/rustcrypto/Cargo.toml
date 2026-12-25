@@ -15,6 +15,3 @@ uuid = { version = "1", features = ["v4"] }
 
 [dependencies.syntrakey-webauthn-backend-api]
 path = "../../backend-api"
-
-[dev-dependencies]
-webauthn-authenticator-rs = { version = "=0.6.3", default-features = false, features = ["softpasskey", "ctap2"] }
