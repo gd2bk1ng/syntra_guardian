@@ -1234,9 +1234,9 @@ impl DurableStore {
     pub fn verify_evidence_chain(&self) -> Result<EvidenceChainHead, StoreError> {
         let connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
         let mut statement = connection.prepare(
-            "SELECT sequence, event_id, event_type, entity_id, payload_digest,\
-                    previous_digest, event_digest, created_at\
-             FROM evidence_events ORDER BY sequence ASC",
+            r#"SELECT sequence, event_id, event_type, entity_id, payload_digest,
+                      previous_digest, event_digest, created_at
+               FROM evidence_events ORDER BY sequence ASC"#,
         )?;
         let mut rows = statement.query([])?;
         let mut expected_sequence = 1_i64;
@@ -1464,7 +1464,7 @@ fn evidence_event_digest(
         ));
     }
     let mut envelope = Vec::new();
-    envelope.extend_from_slice(b"syntrakey-evidence-chain-v1\\0");
+    envelope.extend_from_slice(b"syntrakey-evidence-chain-v1\0");
     envelope.extend_from_slice(&sequence.to_be_bytes());
     append_field(&mut envelope, event_id.as_bytes());
     append_field(&mut envelope, previous_digest);
