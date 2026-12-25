@@ -16,8 +16,8 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ring::digest::{digest, SHA256};
-use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+use ring::digest::{SHA256, digest};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use rustix::process::geteuid;
 
 const DATABASE_FILE: &str = "syntrakey.sqlite3";
@@ -184,13 +184,28 @@ impl Display for StoreError {
         match self {
             Self::Io(_) => formatter.write_str("durable-store filesystem operation failed"),
             Self::Sqlite(_) => formatter.write_str("durable-store SQLite operation failed"),
-            Self::UnsafeStateDirectory => formatter.write_str("state directory ownership or permissions are unsafe"),
-            Self::UnsafeDatabaseFile => formatter.write_str("database file type, ownership, or permissions are unsafe"),
-            Self::UnsupportedSqliteVersion(version) => write!(formatter, "unsupported SQLite version: {version}"),
-            Self::InvalidRuntimeSetting(setting) => write!(formatter, "SQLite runtime setting did not meet policy: {setting}"),
-            Self::MigrationChecksumMismatch => formatter.write_str("stored migration checksum does not match the embedded migration"),
-            Self::UnsupportedSchemaVersion(version) => write!(formatter, "unsupported durable-store schema version: {version}"),
-            Self::IntegrityCheckFailed(result) => write!(formatter, "SQLite integrity check failed: {result}"),
+            Self::UnsafeStateDirectory => {
+                formatter.write_str("state directory ownership or permissions are unsafe")
+            }
+            Self::UnsafeDatabaseFile => {
+                formatter.write_str("database file type, ownership, or permissions are unsafe")
+            }
+            Self::UnsupportedSqliteVersion(version) => {
+                write!(formatter, "unsupported SQLite version: {version}")
+            }
+            Self::InvalidRuntimeSetting(setting) => write!(
+                formatter,
+                "SQLite runtime setting did not meet policy: {setting}"
+            ),
+            Self::MigrationChecksumMismatch => formatter
+                .write_str("stored migration checksum does not match the embedded migration"),
+            Self::UnsupportedSchemaVersion(version) => write!(
+                formatter,
+                "unsupported durable-store schema version: {version}"
+            ),
+            Self::IntegrityCheckFailed(result) => {
+                write!(formatter, "SQLite integrity check failed: {result}")
+            }
             Self::ClockBeforeEpoch => formatter.write_str("system clock is before the Unix epoch"),
             Self::Unavailable => formatter.write_str("durable-store connection is unavailable"),
         }
@@ -271,7 +286,8 @@ impl DurableStore {
 
         let sqlite_version: String =
             connection.query_row("SELECT sqlite_version()", [], |row| row.get(0))?;
-        if parse_sqlite_version(&sqlite_version).is_none_or(|version| version < MIN_SQLITE_VERSION) {
+        if parse_sqlite_version(&sqlite_version).is_none_or(|version| version < MIN_SQLITE_VERSION)
+        {
             return Err(StoreError::UnsupportedSqliteVersion(sqlite_version));
         }
 
@@ -290,8 +306,7 @@ impl DurableStore {
              PRAGMA mmap_size = 0;",
         )?;
 
-        let synchronous: i64 =
-            connection.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
+        let synchronous: i64 = connection.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
         let foreign_keys: i64 =
             connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
         let trusted_schema: i64 =
@@ -322,7 +337,10 @@ impl DurableStore {
 
     /// Return the highest successfully applied schema migration.
     pub fn schema_version(&self) -> Result<i64, StoreError> {
-        let connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
         Ok(connection.query_row(
             "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
             [],
@@ -455,7 +473,12 @@ mod tests {
                 credential_id, principal_id, credential_id_digest, public_key,
                 sign_count, backup_eligible, backup_state, state_version, created_at
             ) VALUES ('c1', 'p1', ?1, X'0102', ?2, ?3, ?4, 1, 1)",
-            params![[0x11_u8; 32].as_slice(), sign_count, backup_eligible, backup_state],
+            params![
+                [0x11_u8; 32].as_slice(),
+                sign_count,
+                backup_eligible,
+                backup_state
+            ],
         )?;
         Ok(())
     }
@@ -465,7 +488,9 @@ mod tests {
         let directory = TestDirectory::new();
         let store = DurableStore::open(directory.path()).expect("open durable store");
         assert_eq!(store.schema_version().expect("schema version"), 1);
-        assert!(parse_sqlite_version(store.sqlite_version()).expect("version") >= MIN_SQLITE_VERSION);
+        assert!(
+            parse_sqlite_version(store.sqlite_version()).expect("version") >= MIN_SQLITE_VERSION
+        );
         store.integrity_check().expect("integrity check");
         let connection = store.connection.lock().expect("connection lock");
         let journal_mode: String = connection
@@ -527,8 +552,7 @@ mod tests {
         let store = DurableStore::open(directory.path()).expect("open");
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
-        insert_credential(&connection, 1, 1, i64::from(u32::MAX))
-            .expect("maximum u32 counter");
+        insert_credential(&connection, 1, 1, i64::from(u32::MAX)).expect("maximum u32 counter");
         connection
             .execute("DELETE FROM credentials WHERE credential_id = 'c1'", [])
             .expect("remove valid fixture");
@@ -553,9 +577,14 @@ mod tests {
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 0, 0).expect("insert credential");
-        assert!(connection
-            .execute("UPDATE credentials SET backup_eligible = 0 WHERE credential_id = 'c1'", [])
-            .is_err());
+        assert!(
+            connection
+                .execute(
+                    "UPDATE credentials SET backup_eligible = 0 WHERE credential_id = 'c1'",
+                    []
+                )
+                .is_err()
+        );
     }
 
     #[test]
@@ -572,12 +601,19 @@ mod tests {
                 [],
             )
             .expect("insert evidence");
-        assert!(connection
-            .execute("UPDATE evidence_events SET event_type = 'changed' WHERE event_id = 'e1'", [])
-            .is_err());
-        assert!(connection
-            .execute("DELETE FROM evidence_events WHERE event_id = 'e1'", [])
-            .is_err());
+        assert!(
+            connection
+                .execute(
+                    "UPDATE evidence_events SET event_type = 'changed' WHERE event_id = 'e1'",
+                    []
+                )
+                .is_err()
+        );
+        assert!(
+            connection
+                .execute("DELETE FROM evidence_events WHERE event_id = 'e1'", [])
+                .is_err()
+        );
     }
 
     #[test]
@@ -599,10 +635,18 @@ mod tests {
             )
             .expect("insert challenge");
         connection
-            .execute("UPDATE approval_challenges SET consumed_at = 2 WHERE challenge_id = 'ch1'", [])
+            .execute(
+                "UPDATE approval_challenges SET consumed_at = 2 WHERE challenge_id = 'ch1'",
+                [],
+            )
             .expect("consume challenge");
-        assert!(connection
-            .execute("UPDATE approval_challenges SET consumed_at = NULL WHERE challenge_id = 'ch1'", [])
-            .is_err());
+        assert!(
+            connection
+                .execute(
+                    "UPDATE approval_challenges SET consumed_at = NULL WHERE challenge_id = 'ch1'",
+                    []
+                )
+                .is_err()
+        );
     }
 }
