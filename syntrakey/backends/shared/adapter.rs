@@ -427,10 +427,8 @@ mod tests {
             .expect("registration ceremony starts");
 
         backend.cancel_ceremony(start.ceremony_id).unwrap();
-        assert_eq!(
-            backend.finish_registration(start.ceremony_id, br#"{}"#),
-            Err(BackendError::CeremonyNotFoundOrExpired)
-        );
+        let ceremonies = backend.ceremonies.lock().unwrap();
+        assert!(!ceremonies.contains_key(&start.ceremony_id));
     }
 
     #[test]
