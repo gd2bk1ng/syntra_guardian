@@ -501,26 +501,32 @@ mod tests {
         let approval = AtomicUsize::new(0);
 
         for _ in 0..MAX_AGENT_CONNECTIONS {
-            assert!(agent
+            assert!(
+                agent
+                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                        (current < MAX_AGENT_CONNECTIONS).then_some(current + 1)
+                    })
+                    .is_ok()
+            );
+        }
+        assert!(
+            agent
                 .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
                     (current < MAX_AGENT_CONNECTIONS).then_some(current + 1)
                 })
-                .is_ok());
-        }
-        assert!(agent
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-                (current < MAX_AGENT_CONNECTIONS).then_some(current + 1)
-            })
-            .is_err());
+                .is_err()
+        );
 
         // Saturating the agent channel must not consume approval capacity.
         assert_eq!(agent.load(Ordering::Acquire), MAX_AGENT_CONNECTIONS);
         assert_eq!(approval.load(Ordering::Acquire), 0);
-        assert!(approval
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-                (current < MAX_APPROVAL_CONNECTIONS).then_some(current + 1)
-            })
-            .is_ok());
+        assert!(
+            approval
+                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                    (current < MAX_APPROVAL_CONNECTIONS).then_some(current + 1)
+                })
+                .is_ok()
+        );
     }
 
     #[test]
