@@ -244,6 +244,75 @@ CREATE INDEX reservations_grant_idx
     ON operation_reservations(grant_id, state);
 "#;
 
+const MIGRATION_V2: &str = r#"
+ALTER TABLE principals
+    ADD COLUMN trust_epoch INTEGER NOT NULL DEFAULT 1 CHECK (trust_epoch > 0);
+
+CREATE TRIGGER principals_trust_epoch_monotonic
+BEFORE UPDATE OF trust_epoch ON principals
+WHEN NEW.trust_epoch <= OLD.trust_epoch
+BEGIN
+    SELECT RAISE(ABORT, 'principal trust epoch must increase');
+END;
+
+CREATE TRIGGER principals_revocation_monotonic
+BEFORE UPDATE OF status ON principals
+WHEN OLD.status = 'revoked' AND NEW.status <> OLD.status
+BEGIN
+    SELECT RAISE(ABORT, 'principal revocation is monotonic');
+END;
+
+ALTER TABLE authorization_events
+    ADD COLUMN outcome TEXT NOT NULL DEFAULT 'allow'
+    CHECK (outcome IN ('allow', 'deny'));
+
+ALTER TABLE authorization_events
+    ADD COLUMN denial_reason TEXT
+    CHECK (
+        denial_reason IS NULL OR denial_reason IN (
+            'challenge_binding_mismatch',
+            'challenge_expired',
+            'principal_revoked',
+            'credential_revoked',
+            'credential_state_stale',
+            'trust_epoch_changed',
+            'scope_mismatch',
+            'counter_anomaly',
+            'approval_missing',
+            'approval_invalid',
+            'user_verification_required',
+            'policy_denied'
+        )
+    );
+
+CREATE TRIGGER authorization_event_outcome_valid
+BEFORE INSERT ON authorization_events
+WHEN NOT (
+    (NEW.outcome = 'allow' AND NEW.denial_reason IS NULL)
+    OR (NEW.outcome = 'deny' AND NEW.denial_reason IS NOT NULL)
+)
+BEGIN
+    SELECT RAISE(ABORT, 'authorization event outcome and denial reason disagree');
+END;
+
+DROP TRIGGER grant_matches_authorization_event;
+
+CREATE TRIGGER grant_matches_authorization_event
+BEFORE INSERT ON grants
+WHEN NOT EXISTS (
+    SELECT 1 FROM authorization_events AS event
+    WHERE event.event_id = NEW.authorization_event_id
+      AND event.request_id = NEW.request_id
+      AND event.scope_digest = NEW.scope_digest
+      AND event.outcome = 'allow'
+      AND event.denial_reason IS NULL
+)
+BEGIN
+    SELECT RAISE(ABORT, 'grant requires a matching allowed authorization event');
+END;
+"#;
+
+
 #[derive(Debug)]
 pub enum StoreError {
     Io(std::io::Error),
@@ -458,6 +527,21 @@ impl DurableStore {
     }
 }
 
+fn apply_migration_v2(transaction: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    transaction.execute_batch(MIGRATION_V2)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| StoreError::ClockBeforeEpoch)?
+        .as_secs();
+    let now = i64::try_from(now).map_err(|_| StoreError::ClockBeforeEpoch)?;
+    let checksum = digest(&SHA256, MIGRATION_V2.as_bytes());
+    transaction.execute(
+        "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
+        params![2_i64, checksum.as_ref(), now],
+    )?;
+    Ok(())
+}
+
 fn parse_sqlite_version(value: &str) -> Option<(u32, u32, u32)> {
     let mut components = value.split('.');
     let major = components.next()?.parse().ok()?;
@@ -504,9 +588,16 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
                 params![1_i64, expected.as_ref(), now],
             )?;
         }
-        [(1, checksum)] if checksum.as_slice() == expected.as_ref() => {}
-        [(version, _)] if *version != 1 => {
+        [] => unreachable!("empty migration state handled above"),
+        [(1, checksum)] if checksum.as_slice() == expected.as_ref() => {
+            apply_migration_v2(&transaction)?;
+        }
+        [(version, _)] if *version > 2 => {
             return Err(StoreError::UnsupportedSchemaVersion(*version));
+        }
+        [(1, _), (2, checksum)] if checksum.as_slice() == digest(&SHA256, MIGRATION_V2.as_bytes()).as_ref() => {}
+        [(1, checksum), (2, _)] if checksum.as_slice() != expected.as_ref() => {
+            return Err(StoreError::MigrationChecksumMismatch);
         }
         _ => return Err(StoreError::MigrationChecksumMismatch),
     }
