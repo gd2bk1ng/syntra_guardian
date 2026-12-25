@@ -1,4 +1,5 @@
 name: SyntraKey RP service lockfile bootstrap
+# Preserve rustfmt output and verify the kernel peer-credential integration test.
 # Retry after correcting the nix PeerCredentials UID accessor.
 
 on:
@@ -38,7 +39,11 @@ jobs:
           cargo +1.89.0 generate-lockfile --manifest-path syntrakey/backends/rustcrypto/Cargo.toml
 
       - name: Format shared service sources with Rust 1.88.0
-        run: cargo +1.88.0 fmt --manifest-path syntrakey/backends/openssl3/Cargo.toml
+        run: |
+          mkdir -p /tmp/syntrakey-rp-service-lockfiles
+          cargo +1.88.0 fmt --manifest-path syntrakey/backends/openssl3/Cargo.toml
+          cp syntrakey/rp-service/main.rs /tmp/syntrakey-rp-service-lockfiles/main.rs
+          cp syntrakey/rp-service/service.rs /tmp/syntrakey-rp-service-lockfiles/service.rs
 
       - name: Verify OpenSSL 3 service and adapter
         run: |
@@ -63,6 +68,8 @@ jobs:
           git checkout -B implementation/syntrakey-local-rp-service-foundation origin/implementation/syntrakey-local-rp-service-foundation
           cp /tmp/syntrakey-rp-service-lockfiles/openssl3.lock syntrakey/backends/openssl3/Cargo.lock
           cp /tmp/syntrakey-rp-service-lockfiles/rustcrypto.lock syntrakey/backends/rustcrypto/Cargo.lock
+          cp /tmp/syntrakey-rp-service-lockfiles/main.rs syntrakey/rp-service/main.rs
+          cp /tmp/syntrakey-rp-service-lockfiles/service.rs syntrakey/rp-service/service.rs
           git add syntrakey/backends/openssl3/Cargo.lock syntrakey/backends/rustcrypto/Cargo.lock syntrakey/rp-service/main.rs syntrakey/rp-service/service.rs
           if git diff --cached --quiet; then
             echo "No lockfile changes required."
