@@ -453,6 +453,23 @@ mod tests {
     }
 
     #[test]
+    fn rejects_insecure_remote_and_non_origin_urls() {
+        assert!(Backend::new("example.com", "http://example.com").is_err());
+        assert!(Backend::new("localhost", "http://localhost:8765/path").is_err());
+        assert!(Backend::new("localhost", "http://localhost:8765").is_ok());
+        assert!(Backend::new("example.com", "https://example.com").is_ok());
+    }
+
+    #[test]
+    fn challenge_extraction_rejects_non_256_bit_values() {
+        let options = br#"{"publicKey":{"challenge":"AQID"}} "#;
+        assert_eq!(
+            Backend::extract_challenge(options),
+            Err(BackendError::BackendUnavailable)
+        );
+    }
+
+    #[test]
     fn malformed_or_oversized_credential_state_fails_closed() {
         let backend = backend();
         assert!(matches!(
