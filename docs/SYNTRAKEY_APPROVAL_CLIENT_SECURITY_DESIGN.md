@@ -48,6 +48,25 @@ A Unix peer UID does not distinguish the intended UI process from another proces
 
 Before authorizing approval, choose and test a concrete OS-mediated UI-integrity mechanism. Candidate mechanisms to evaluate include a desktop-session broker with verifiable process identity or another platform-supported trusted prompt. Polkit may provide an OS-managed user/session authentication step, but it does not by itself prove that a particular application rendered the exact authorization document. Treat it only as an identity/authentication signal, never as display-integrity evidence. Polkit's own guidance says interactive authorization checks should be triggered by a user action and that general-purpose applications should not ship authorization rules. Evaluate spoofing, same-UID process injection, display-session access, headless invocation, replay, and user-session compromise. Do not silently select one based only on convenience.
 
+### Candidate for a Debian 13 prototype: AppArmor peer-label confinement
+
+A concrete candidate worth prototyping is a root-owned native approval-client executable attached to a dedicated AppArmor profile in enforce mode, with the RP service checking both SO_PEERCRED UID and the kernel-reported SO_PEERSEC peer label on the approval socket.
+
+Linux documents SO_PEERSEC as returning the connected Unix peer's security context. AppArmor supports Unix-domain socket mediation and peer-label rules. This could distinguish the confined approval client from an unconfined process that happens to share its UID.
+
+Prototype requirements:
+- Install the approval client and its AppArmor profile as root-owned package files; require the profile to be loaded in enforce mode.
+- Service accepts approval-channel peers only when both the configured UID and exact expected AppArmor label match. Missing, unsupported, truncated, or unexpected peer labels fail closed.
+- AppArmor confines the UI's executable, libraries, plugins, filesystem access, process interactions, and network access; deny ptrace and user-writable code/library/plugin paths.
+- The UI has no headless approval command, no remotely callable approve method, no untrusted plugin loading, and no approval decision sourced from command-line arguments or environment variables.
+- The service sends only the immutable pending request; the UI renders the service-owned canonical document and returns a one-shot decision over the same authenticated socket.
+- A same-UID process that launches the legitimate client must still receive the genuine interactive UI. It must not be able to inject a decision, alter the displayed document, preload code, or bypass the UI event path.
+- If AppArmor is disabled, the profile is not enforced, or SO_PEERSEC is unavailable, the approval channel remains non-authorizing rather than falling back to UID-only trust.
+
+This is a prototype candidate, not an accepted production design. It must be tested on the actual supported Debian 13 kernel/AppArmor configuration, including label behavior on connected AF_UNIX streams, profile transition, environment/library injection, UI automation, and same-UID adversarial processes. A successful peer-label check proves the confined process identity, not that the user understood the displayed content; document integrity and explicit UI confirmation remain separate requirements.
+
+References: [Debian 13 unix(7), SO_PEERSEC](https://dokk.org/manpages/debian/13/manpages/unix.7.en), [AppArmor Unix socket mediation and peer labels](https://apparmor.dev/man/apparmor.d/).
+
 If the UI-integrity mechanism cannot be demonstrated, approval remains disabled.
 
 Reference material: [polkit architecture and authentication agents](https://www.freedesktop.org/software/polkit/docs/latest/polkit.8), [writing polkit applications and best practices](https://freedesktop.org/software/polkit/docs/latest/polkit-apps.html), and [CheckAuthorization details and user-interaction guidance](https://www.freedesktop.org/software/polkit/docs/latest/eggdbus-interface-org.freedesktop.PolicyKit1.Authority.html).
