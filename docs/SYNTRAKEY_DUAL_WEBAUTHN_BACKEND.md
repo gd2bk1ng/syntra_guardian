@@ -1,6 +1,6 @@
 # SyntraKey Dual WebAuthn Backend Strategy
 
-Status: **IN PROGRESS — high-level adapter implementation exists on this branch; durable production integration and full verification remain blocked.** This document distinguishes the implemented adapter slice from the production authentication path. No production deployment or credential enrollment is claimed.
+Status: **VERIFIED adapter slice; production integration remains blocked.** Both isolated verifier backends pass their current build/test/security gates. This document distinguishes the verified RP-side adapter from the still-unimplemented production authentication path. No production deployment or credential enrollment is claimed.
 
 ## Goal and compiler selection
 
@@ -40,7 +40,8 @@ The adapter currently:
 - applies a 120-second ceremony lifetime and a 1,024-pending-ceremony capacity ceiling;
 - verifies browser responses through the high-level `webauthn-rs` API;
 - rejects authentication results without user verification;
-- updates and returns the serialized passkey credential state after successful authentication;\n- returns the WebAuthn backup-eligibility (BE) and backup-state (BS) flags so Guardian policy can distinguish potentially syncable credentials from their current backup state;
+- updates and returns the serialized passkey credential state after successful authentication;
+- returns the WebAuthn backup-eligibility (BE) and backup-state (BS) flags so Guardian policy can distinguish potentially syncable credentials from their current backup state;
 - bounds response, credential-state, credential-ID, and display-name inputs;
 - uses generic fail-closed error categories rather than returning raw WebAuthn payloads.
 
@@ -58,7 +59,7 @@ Production integration remains blocked until Guardian provides:
 3. a final transaction that rechecks credential revocation and trust state, serializes credential-counter updates, consumes the challenge, and issues the authorization grant exactly once;
 4. explicit credential-ID uniqueness enforcement across accounts;
 5. rate limits and operational limits at the HTTP ingress;
-6. independent attestation policy. The basic passkey flow does not establish manufacturer trust. The previous physical YubiKey exercise verified a real registration and assertion but did not validate a manufacturer attestation chain.
+6. independent attestation policy. The basic passkey flow does not establish manufacturer trust. The previous physical YubiKey exercise on Linux Mint 22.3 used a temporary Python RP and verified a real registration and assertion; it did not exercise this Rust adapter or validate a manufacturer attestation chain.
 
 The adapter intentionally does not enable `danger-allow-state-serialisation`. Typed ceremony state stays server-side in memory for the current single-process design. If a future multi-worker store serializes it, state must remain server-side, encrypted at rest, integrity protected, versioned, access controlled, and covered by replay and tamper tests. Never expose serialized ceremony state to a browser or client.
 
@@ -69,7 +70,8 @@ Backend selection must not change:
 - RP ID and origin validation;
 - signature verification and accepted algorithm policy;
 - user-presence and user-verification requirements;
-- credential lifecycle, uniqueness, revocation, and counter handling;\n- explicit policy treatment of backup eligibility (BE) and backup state (BS), rather than silently assuming every passkey is hardware-bound;
+- credential lifecycle, uniqueness, revocation, and counter handling;
+- explicit policy treatment of backup eligibility (BE) and backup state (BS), rather than silently assuming every passkey is hardware-bound;
 - trust epoch and authorization-document checks;
 - attestation policy and metadata trust configuration;
 - audit events, generic error handling, or fail-closed behavior.
@@ -79,10 +81,10 @@ The high-level `webauthn-rs` API is used rather than its lower-level core API. T
 ## Verification plan
 
 1. Verify exact dependency lockfiles independently on Rust 1.88/OpenSSL 3 and Rust 1.89/RustCrypto.
-2. Run formatting, check, tests, and Clippy with `-D warnings` on both adapter packages.
-3. Verify the OpenSSL dependency is absent from the RustCrypto graph and vice versa.
-4. Run shared contract tests against both backend implementations.
-5. Add negative tests for malformed options, malformed browser responses, expired and reused ceremonies, credential-state substitution, and missing user verification.
+2. **VERIFIED:** formatting, check, seven unit tests, and Clippy with `-D warnings` pass on both adapter packages.
+3. **VERIFIED:** persistent CI asserts OpenSSL 3 for the legacy backend and rejects OpenSSL/OpenSSL-sys from the RustCrypto all-target dependency graph.
+4. Extend shared contract tests to cover full signed registration/assertion and negative verification cases; current seven-test suites do not yet exercise a complete signed ceremony.
+5. Add negative tests for malformed browser responses, expired and reused ceremonies, credential-state substitution, and missing user verification.
 6. Integrate durable ceremony storage and atomic finalization only after its storage and transaction contract is reviewed.
 7. Perform real browser/hardware tests for both backend builds, then independent security review.
 8. Connect the selected adapter to production ingress only after all blockers are closed.
@@ -91,7 +93,10 @@ The high-level `webauthn-rs` API is used rather than its lower-level core API. T
 
 - Guardian global MSRV remains Rust 1.88.
 - The compiler selector and separate backend manifests are implemented.
-- A shared high-level adapter source now exists for both pinned verifier lines.
-- Adapter code has not yet been confirmed green on the latest branch commit.
+- Separate lockfiles are committed and verified with their matching toolchains.
+- Both adapters passed formatting, check, seven unit tests, and Clippy with `-D warnings`.
+- The latest PR #120 commit passed all eight checks: Guardian CI, Rust 1.88 MSRV, both backend jobs, CodeQL Rust and Actions, license policy, and aggregate CodeQL.
+- The RustCrypto all-target dependency graph excludes OpenSSL/OpenSSL-sys; the OpenSSL backend verifies native OpenSSL 3.
 - The current typed ceremony-state store is process-local; production use requires the explicit single-process/restart-invalidation contract or a shared protected store for multi-worker deployments.
-- The PR remains open/draft and unmerged.
+- The challenge-binding prototype is in sibling open draft PR #119 and is not part of PR #120's base. No production ingress currently wires the two together.
+- PR #120 remains open/draft and unmerged.
