@@ -729,8 +729,8 @@ impl DurableStore {
                 registration.credential_id_digest.as_slice(),
                 registration.public_key,
                 i64::from(registration.sign_count),
-                i64::from(registration.backup_eligible),
-                i64::from(registration.backup_state),
+                if registration.backup_eligible { 1_i64 } else { 0_i64 },
+                if registration.backup_state { 1_i64 } else { 0_i64 },
                 registration.created_at,
                 registration.credential_state,
             ],
@@ -850,6 +850,7 @@ impl DurableStore {
                 params![commit.challenge_id],
                 |row| {
                     Ok(StoredChallenge {
+                        challenge_id: commit.challenge_id.clone(),
                         challenge_digest: row.get(0)?,
                         principal_id: row.get(1)?,
                         credential_id_digest: row.get(2)?,
@@ -884,7 +885,7 @@ impl DurableStore {
             || challenge.request_digest.as_slice() != commit.request_digest.as_slice()
         {
             denial = Some(AuthenticationDenialReason::ChallengeBindingMismatch);
-        } else if challenge.scope_digest.as_slice() != commit.scope_digest {
+        } else if challenge.scope_digest.as_slice() != commit.scope_digest.as_slice() {
             denial = Some(AuthenticationDenialReason::ScopeMismatch);
         } else if challenge.trust_epoch != commit.trust_epoch {
             denial = Some(AuthenticationDenialReason::TrustEpochChanged);
@@ -955,7 +956,7 @@ impl DurableStore {
                 || commit.expected_credential_state_version <= 0
             {
                 denial = Some(AuthenticationDenialReason::CredentialStateStale);
-            } else if i64::from(commit.verified.backup_eligible) != *stored_be
+            } else if if commit.verified.backup_eligible { 1_i64 } else { 0_i64 } != *stored_be
                 || (commit.verified.backup_state && !commit.verified.backup_eligible)
                 || (*stored_bs != 0 && *stored_be == 0)
             {
@@ -1006,7 +1007,7 @@ impl DurableStore {
                 params![
                     commit.verified.credential_state,
                     i64::from(commit.verified.sign_count),
-                    i64::from(commit.verified.backup_state),
+                    if commit.verified.backup_state { 1_i64 } else { 0_i64 },
                     credential_digest,
                     challenge.principal_id,
                     commit.expected_credential_state_version,
@@ -1090,6 +1091,7 @@ impl DurableStore {
 }
 
 struct StoredChallenge {
+    challenge_id: String,
     challenge_digest: Vec<u8>,
     principal_id: String,
     credential_id_digest: Option<Vec<u8>>,
@@ -1127,6 +1129,7 @@ fn authentication_payload_digest(
 ) -> ring::digest::Digest {
     let mut payload = Vec::new();
     payload.extend_from_slice(b"syntrakey-auth-decision-v1\0");
+    append_field(&mut payload, challenge.challenge_id.as_bytes());
     append_field(&mut payload, challenge.challenge_digest.as_slice());
     append_field(&mut payload, challenge.principal_id.as_bytes());
     append_field(&mut payload, challenge.credential_id_digest.as_deref().unwrap_or_default());
@@ -1181,6 +1184,7 @@ fn append_evidence_event(
     let mut envelope = Vec::new();
     envelope.extend_from_slice(b"syntrakey-evidence-chain-v1\0");
     envelope.extend_from_slice(&sequence.to_be_bytes());
+    append_field(&mut envelope, event_id.as_bytes());
     append_field(&mut envelope, previous_digest.as_slice());
     append_field(&mut envelope, payload_digest);
     append_field(&mut envelope, event_type.as_bytes());
