@@ -513,6 +513,22 @@ pub struct CredentialRegistration {
     pub created_at: i64,
 }
 
+/// Current trusted credential material loaded from the durable store.
+/// The snapshot is a point-in-time view; callers must pass its state version
+/// back to the atomic commit API, which rechecks it under a write transaction.
+pub struct CredentialSnapshot {
+    pub credential_id: String,
+    pub principal_id: String,
+    pub credential_id_digest: [u8; 32],
+    pub public_key: Vec<u8>,
+    pub credential_state: Vec<u8>,
+    pub sign_count: u32,
+    pub backup_eligible: bool,
+    pub backup_state: bool,
+    pub state_version: i64,
+    pub principal_trust_epoch: i64,
+}
+
 /// Exact server-owned binding for an authentication ceremony.
 pub struct AuthenticationChallenge {
     pub challenge_id: String,
@@ -774,6 +790,68 @@ impl DurableStore {
         )?;
         transaction.commit()?;
         Ok(())
+    }
+
+    /// Load a non-revoked credential belonging to an active principal.
+    ///
+    /// The returned state version is advisory until checked again by
+    /// commit_authentication; it prevents stale coordinator snapshots from
+    /// silently overwriting a newer credential state.
+    pub fn load_active_credential(
+        &self,
+        credential_id_digest: [u8; 32],
+    ) -> Result<CredentialSnapshot, StoreError> {
+        if !valid_digest(&credential_id_digest) {
+            return Err(StoreError::InvalidInput("credential identifier digest"));
+        }
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
+        let snapshot: Option<CredentialSnapshot> = connection
+            .query_row(
+                "SELECT c.credential_id, c.principal_id, c.credential_id_digest,
+                        c.public_key, c.credential_state, c.sign_count,
+                        c.backup_eligible, c.backup_state, c.state_version,
+                        p.trust_epoch
+                 FROM credentials AS c
+                 JOIN principals AS p ON p.principal_id = c.principal_id
+                 WHERE c.credential_id_digest = ?1
+                   AND c.revoked_at IS NULL
+                   AND p.status = 'active'
+                   AND c.credential_state IS NOT NULL",
+                params![credential_id_digest.as_slice()],
+                |row| {
+                    let digest: Vec<u8> = row.get(2)?;
+                    let digest: [u8; 32] = digest.try_into().map_err(|_| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            2,
+                            rusqlite::types::Type::Blob,
+                            Box::new(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "credential identifier digest length",
+                            )),
+                        )
+                    })?;
+                    let sign_count: i64 = row.get(5)?;
+                    let backup_eligible: i64 = row.get(6)?;
+                    let backup_state: i64 = row.get(7)?;
+                    Ok(CredentialSnapshot {
+                        credential_id: row.get(0)?,
+                        principal_id: row.get(1)?,
+                        credential_id_digest: digest,
+                        public_key: row.get(3)?,
+                        credential_state: row.get(4)?,
+                        sign_count: sign_count as u32,
+                        backup_eligible: backup_eligible == 1,
+                        backup_state: backup_state == 1,
+                        state_version: row.get(8)?,
+                        principal_trust_epoch: row.get(9)?,
+                    })
+                },
+            )
+            .optional()?;
+        snapshot.ok_or(StoreError::CredentialNotFound)
     }
 
     /// Persist the exact server-owned binding for one authentication ceremony.
@@ -1906,6 +1984,64 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
             .expect("count evidence events");
         assert_eq!(evidence_count, 1);
+    }
+
+    #[test]
+    fn active_credential_snapshot_returns_versioned_state_and_trust_epoch() {
+        let (_directory, store) = setup_authentication_store(7);
+        let snapshot = store
+            .load_active_credential([0x11; 32])
+            .expect("load active credential");
+        assert_eq!(snapshot.credential_id, "credential-auth");
+        assert_eq!(snapshot.principal_id, "p-auth");
+        assert_eq!(snapshot.credential_id_digest, [0x11; 32]);
+        assert_eq!(snapshot.public_key, vec![0x22; 32]);
+        assert_eq!(snapshot.credential_state, b"passkey-state-v1");
+        assert_eq!(snapshot.sign_count, 7);
+        assert!(snapshot.backup_eligible);
+        assert!(!snapshot.backup_state);
+        assert_eq!(snapshot.state_version, 1);
+        assert_eq!(snapshot.principal_trust_epoch, 1);
+    }
+
+    #[test]
+    fn active_credential_snapshot_fails_closed_for_revoked_or_legacy_credential() {
+        let (_directory, store) = setup_authentication_store(0);
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute(
+                    "UPDATE credentials SET credential_state = NULL
+                     WHERE credential_id = 'credential-auth'",
+                    [],
+                )
+                .expect("mark legacy credential");
+        }
+        assert!(matches!(
+            store.load_active_credential([0x11; 32]),
+            Err(StoreError::CredentialNotFound)
+        ));
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute(
+                    "UPDATE credentials SET credential_state = X'01'
+                     WHERE credential_id = 'credential-auth'",
+                    [],
+                )
+                .expect("restore credential state");
+            connection
+                .execute(
+                    "UPDATE credentials SET revoked_at = 3
+                     WHERE credential_id = 'credential-auth'",
+                    [],
+                )
+                .expect("revoke credential");
+        }
+        assert!(matches!(
+            store.load_active_credential([0x11; 32]),
+            Err(StoreError::CredentialNotFound)
+        ));
     }
 
     #[test]
