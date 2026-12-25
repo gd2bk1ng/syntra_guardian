@@ -78,7 +78,7 @@ pub fn load_config(path: &str) -> Result<ServiceConfig, ConfigError> {
         return Err(ConfigError::UntrustedFile);
     }
 
-    let mut file = OpenOptions::new()
+    let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(path)
@@ -301,20 +301,14 @@ fn process_request(
     if request.version != 1 {
         return WireResponse::new("unsupported_protocol_version", backend_id);
     }
+    if request.agent_correlation_id.as_deref().is_some_and(|value| {
+        value.is_empty() || value.len() > 128 || !value.bytes().all(|byte| byte.is_ascii_graphic())
+    }) {
+        return WireResponse::new("invalid_request", backend_id);
+    }
     match (channel, request.operation.as_str()) {
         (_, "status") => WireResponse::new("ok", backend_id),
         (Channel::Agent, "request_approval") => {
-            if request
-                .agent_correlation_id
-                .as_deref()
-                .is_some_and(|value| {
-                    value.is_empty()
-                        || value.len() > 128
-                        || !value.bytes().all(|byte| byte.is_ascii_graphic())
-                })
-            {
-                return WireResponse::new("invalid_request", backend_id);
-            }
             // Correlation metadata is deliberately discarded. It is never an
             // authorization, idempotency, or lookup identifier.
             WireResponse::new("approval_not_configured", backend_id)
@@ -401,6 +395,16 @@ mod tests {
     }
 
     #[test]
+    fn malformed_correlation_metadata_is_rejected() {
+        let input = WireRequest {
+            version: 1,
+            operation: "request_approval".to_owned(),
+            agent_correlation_id: Some("bad\\nvalue".to_owned()),
+        };
+        assert_eq!(process_request(Channel::Agent, input, BACKEND).status, "invalid_request");
+    }
+
+    #[test]
     fn duplicate_and_unknown_json_fields_are_rejected() {
         let duplicate = br#"{"version":1,"version":1,"operation":"status"}"#;
         let unknown = br#"{"version":1,"operation":"status","approved":true}"#;
@@ -460,11 +464,9 @@ mod tests {
     fn frame_size_is_bounded_before_payload_allocation() {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&((MAX_FRAME_BYTES as u32) + 1).to_be_bytes());
-        let mut stream = UnixStream::pair().unwrap();
-        let mut writer = stream.0;
+        let (mut writer, mut reader) = UnixStream::pair().unwrap();
         writer.write_all(&bytes).unwrap();
         drop(writer);
-        let mut reader = stream.1;
         assert!(read_request(&mut reader).is_err());
     }
 }
