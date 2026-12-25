@@ -1,5 +1,8 @@
 //! Process-local SyntraKey challenge lifecycle primitive.
 //!
+//! This crate is intentionally storage-backend agnostic and process-local. It
+//! is not restart-safe, multi-process, or an authorization transaction store.
+//!
 //! This module is deliberately not connected to the WebAuthn ingress, CLI,
 //! grant issuance, or any authorization path. It provides a bounded,
 //! independently testable Slice B state primitive only. Its guarantees end
@@ -18,7 +21,8 @@ use std::time::{Duration, Instant};
 use ring::digest::{SHA256, digest};
 use ring::rand::{SecureRandom, SystemRandom};
 
-const CHALLENGE_BYTES: usize = 32;
+/// WebAuthn challenge length in bytes.
+pub const CHALLENGE_BYTES: usize = 32;
 const MAX_LIFETIME: Duration = Duration::from_secs(120);
 // Absolute ceilings prevent operator configuration from disabling memory bounds.
 const MAX_TOTAL_CHALLENGES: usize = 4_096;
@@ -31,7 +35,7 @@ const MAX_ORIGIN_BYTES: usize = 512;
 
 /// Purpose is part of the immutable challenge binding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ChallengePurpose {
+pub enum ChallengePurpose {
     Registration,
     Authentication,
 }
@@ -41,7 +45,7 @@ pub(crate) enum ChallengePurpose {
 /// The document digest is the digest of the already validated canonical
 /// authorization document. This type does not validate that document.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ChallengeBinding {
+pub struct ChallengeBinding {
     pub session_id: String,
     pub request_id: String,
     pub principal_id: String,
@@ -82,7 +86,7 @@ fn bounded_field(value: &str, maximum_bytes: usize) -> bool {
 
 /// Explicit capacity ceilings. Values are policy inputs, not hidden defaults.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ChallengeLimits {
+pub struct ChallengeLimits {
     pub total: usize,
     pub per_principal: usize,
     pub per_request: usize,
@@ -104,12 +108,12 @@ impl ChallengeLimits {
 
 /// Monotonic time source. UTC document expiry is checked separately by the
 /// authorization coordinator and must never be inferred from this clock.
-pub(crate) trait MonotonicClock: Send + Sync {
+pub trait MonotonicClock: Send + Sync {
     fn now(&self) -> Instant;
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct SystemMonotonicClock;
+pub struct SystemMonotonicClock;
 
 impl MonotonicClock for SystemMonotonicClock {
     fn now(&self) -> Instant {
@@ -118,7 +122,7 @@ impl MonotonicClock for SystemMonotonicClock {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ChallengeError {
+pub enum ChallengeError {
     InvalidConfiguration,
     InvalidBinding,
     RandomUnavailable,
@@ -140,7 +144,7 @@ struct Entry {
 /// A newly issued WebAuthn challenge. The challenge bytes are returned to the
 /// caller once; only their SHA-256 digest is retained in the process-local map.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct IssuedChallenge {
+pub struct IssuedChallenge {
     pub bytes: [u8; CHALLENGE_BYTES],
 }
 
@@ -148,7 +152,7 @@ pub(crate) struct IssuedChallenge {
 ///
 /// A mutex makes checking the binding, checking expiry, and consuming the
 /// record one atomic operation relative to other users of this instance.
-pub(crate) struct ChallengeStore<C: MonotonicClock> {
+pub struct ChallengeStore<C: MonotonicClock> {
     clock: C,
     lifetime: Duration,
     limits: ChallengeLimits,
@@ -156,7 +160,7 @@ pub(crate) struct ChallengeStore<C: MonotonicClock> {
 }
 
 impl<C: MonotonicClock> ChallengeStore<C> {
-    pub(crate) fn new(
+    pub fn new(
         clock: C,
         lifetime: Duration,
         limits: ChallengeLimits,
@@ -174,10 +178,7 @@ impl<C: MonotonicClock> ChallengeStore<C> {
     }
 
     /// Issue a challenge with 256 bits from the operating-system CSPRNG.
-    pub(crate) fn issue(
-        &self,
-        binding: ChallengeBinding,
-    ) -> Result<IssuedChallenge, ChallengeError> {
+    pub fn issue(&self, binding: ChallengeBinding) -> Result<IssuedChallenge, ChallengeError> {
         if !binding.is_valid() {
             return Err(ChallengeError::InvalidBinding);
         }
@@ -218,7 +219,7 @@ impl<C: MonotonicClock> ChallengeStore<C> {
     /// library's creation/request options. This method never generates or
     /// modifies a challenge; it stores only the digest and full server-side
     /// binding so the verifier and one-time state consume the same value.
-    pub(crate) fn bind_library_challenge(
+    pub fn bind_library_challenge(
         &self,
         challenge: &[u8],
         binding: ChallengeBinding,
@@ -261,7 +262,7 @@ impl<C: MonotonicClock> ChallengeStore<C> {
     ///
     /// The WebAuthn verifier must call this only after signature, origin,
     /// RP-ID, UP/UV, principal, and document checks have succeeded.
-    pub(crate) fn consume(
+    pub fn consume(
         &self,
         challenge: &[u8],
         expected: &ChallengeBinding,
@@ -297,12 +298,12 @@ impl<C: MonotonicClock> ChallengeStore<C> {
     }
 
     /// Invalidate every challenge for a principal that has been revoked.
-    pub(crate) fn invalidate_principal(&self, principal_id: &str) -> Result<usize, ChallengeError> {
+    pub fn invalidate_principal(&self, principal_id: &str) -> Result<usize, ChallengeError> {
         self.remove_matching(|entry| entry.binding.principal_id == principal_id)
     }
 
     /// Invalidate every challenge bound to a credential that has been revoked.
-    pub(crate) fn invalidate_credential(
+    pub fn invalidate_credential(
         &self,
         credential_id_digest: [u8; 32],
     ) -> Result<usize, ChallengeError> {
@@ -312,17 +313,17 @@ impl<C: MonotonicClock> ChallengeStore<C> {
     }
 
     /// Invalidate every challenge created in a replaced approval session.
-    pub(crate) fn invalidate_session(&self, session_id: &str) -> Result<usize, ChallengeError> {
+    pub fn invalidate_session(&self, session_id: &str) -> Result<usize, ChallengeError> {
         self.remove_matching(|entry| entry.binding.session_id == session_id)
     }
 
     /// Invalidate every challenge for a request whose scope has changed.
-    pub(crate) fn invalidate_request(&self, request_id: &str) -> Result<usize, ChallengeError> {
+    pub fn invalidate_request(&self, request_id: &str) -> Result<usize, ChallengeError> {
         self.remove_matching(|entry| entry.binding.request_id == request_id)
     }
 
     /// Invalidate challenges for a host when its trust epoch changes.
-    pub(crate) fn invalidate_host_epoch(
+    pub fn invalidate_host_epoch(
         &self,
         host_id: &str,
         current_epoch: u64,
@@ -333,7 +334,7 @@ impl<C: MonotonicClock> ChallengeStore<C> {
     }
 
     /// Remove expired entries and return the number removed.
-    pub(crate) fn reap_expired(&self) -> Result<usize, ChallengeError> {
+    pub fn reap_expired(&self) -> Result<usize, ChallengeError> {
         let mut entries = self
             .entries
             .lock()

@@ -1,0 +1,17 @@
+[package]
+name = "syntrakey-challenge-store"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Bounded process-local SyntraKey challenge lifecycle primitive"
+license = "MIT"
+repository = "https://github.com/gd2bk1ng/syntra_guardian"
+
+[dependencies]
+ring = "=0.17.14"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"

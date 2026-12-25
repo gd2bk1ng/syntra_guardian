@@ -1,0 +1,47 @@
+name: SyntraKey Challenge Store
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "syntrakey/challenge-store/**"
+      - ".github/workflows/syntrakey-challenge-store.yml"
+  pull_request:
+    paths:
+      - "syntrakey/challenge-store/**"
+      - ".github/workflows/syntrakey-challenge-store.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syntrakey-challenge-store-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Challenge store (Rust ${{ matrix.toolchain }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ["1.88.0", "stable"]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
+
+      - name: Format
+        run: cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/challenge-store/Cargo.toml -- --check
+
+      - name: Test
+        run: cargo +${{ matrix.toolchain }} test --manifest-path syntrakey/challenge-store/Cargo.toml
+
+      - name: Clippy
+        run: cargo +${{ matrix.toolchain }} clippy --manifest-path syntrakey/challenge-store/Cargo.toml --all-targets -- -D warnings
