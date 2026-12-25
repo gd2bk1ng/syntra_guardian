@@ -267,7 +267,7 @@ The exact SQL schema is an implementation deliverable, but it must preserve thes
 | Record | Required fields/constraints |
 |---|---|
 | `principals` | Stable principal ID, status, enrollment metadata, credential policy |
-| `authenticator_credentials` | Credential ID unique, principal ID, public key, status/revocation version, registration provenance |
+| `authenticator_credentials` | Credential ID unique, principal ID, public key and algorithm, status/revocation version, current WebAuthn `signCount` (u32), backup-eligibility (`BE`) and backup-state (`BS`) flags, credential-state version, registration provenance |
 | `approval_challenges` | Challenge ID unique, nonce or protected nonce representation, request ID, principal ID, scope digest, purpose, origin/RP binding, expiry, consumed state |
 | `authorization_events` | Event ID primary key, unique challenge ID, principal ID, scope digest, assertion provenance digest, accepted time, trust epoch |
 | `grants` | Grant ID primary key, host-generated request ID with a database-enforced unique constraint, unique authorization event ID, exact canonical scope, scope digest, state, generation, expiry, budget state |
@@ -286,6 +286,24 @@ Enforce uniqueness and referential integrity in the database, not only in Rust m
 
 Consumed authorization identifiers must not be deleted merely to reduce database size. If compaction is later required, it must preserve a verifiable replay-rejection structure and be a separate design gate.
 
+### 7.3 Credential state and signature-counter concurrency
+
+The credential record must preserve the WebAuthn state needed to validate subsequent assertions, not merely the public key and revocation status. At minimum it stores the most recently accepted `signCount` as the protocol's unsigned 32-bit value, the credential's backup-eligibility (`BE`) flag, the latest backup-state (`BS`) flag, and a monotonically increasing host-side credential-state version. The initial counter and BE/BS values are captured during registration. BE is immutable for the credential and must match the value recorded at registration; BS may change and is refreshed from successfully verified authenticator data. The invalid combination BE=0/BS=1 is rejected.
+
+Counter policy must follow WebAuthn semantics:
+
+- A zero counter is valid. If both the stored and newly verified counters are zero, do not reject the credential for lacking counter support.
+- If either the stored or new counter is non-zero, compare the new value with the latest stored value. A value greater than the stored value is an advancing counter and may be committed.
+- A new value less than or equal to a non-zero stored value is a clone/malfunction/out-of-order-processing signal, not proof of cloning. Apply an explicit relying-party risk policy; do not automatically revoke the credential solely on this signal.
+- Do not reject a credential merely because BE indicates a backup-eligible/synced passkey. Validate the permitted BE/BS combinations; BE is fixed at registration and BS is mutable state.
+- The high-assurance authorization policy should fail closed for a counter anomaly pending a fresh ceremony or operator review, while recording a stable reason code. This is a policy decision, not a claim that WebAuthn requires universal rejection.
+
+Assertion verification may occur outside the write transaction using a snapshot of the credential public key and state version. Inside the issuance transaction, re-read the credential row and require it to remain active, bound to the same principal, and at the same state version/revocation version used for verification. Re-evaluate the verified counter against the current stored counter; if another assertion or revocation changed the row, do not apply a stale update. Resolve the race by aborting this attempt and requiring a fresh ceremony/reverification against current state. Never let two concurrent assertions overwrite each other's counter state.
+
+For an accepted assertion, update `signCount`, BS, and the credential-state version in the same transaction as challenge consumption, authorization-event insertion, grant creation, and grant-issued evidence. A rollback therefore cannot leave a partially advanced credential state alongside an unissued grant, and a committed grant cannot omit the corresponding credential-state transition. Registration initializes this state in its own separate, non-agent-callable enrollment transaction.
+
+Normative reference: [W3C Web Authentication Level 3, Recommendation](https://www.w3.org/TR/2026/REC-webauthn-3/), especially §6.1.1 (signature counters), §6.1.3 (credential backup state), and the assertion-verification procedure. The relying-party anomaly response remains an explicit local risk-policy decision.
+
 ## 8. Atomic issuance transaction
 
 The storage API must expose a narrow transaction operation; callers must not compose issuance from independent writes.
@@ -295,12 +313,12 @@ The issuance sequence is:
 1. Verify the authenticator assertion cryptographically outside the write transaction using a snapshot of the credential and trust configuration.
 2. Begin a write transaction that obtains the serialization boundary (for SQLite, use an immediate write transaction).
 3. Re-read and validate the challenge: pending, unexpired, correct principal, exact request ID, exact scope digest, correct purpose/session/origin binding, and current trust epoch.
-4. Re-read credential/principal status and revocation version. Reject if the credential or principal was revoked or changed after assertion verification.
+4. Re-read credential/principal status, revocation version, credential-state version, stored signature counter, and BE/BS state. Reject if the credential or principal was revoked or changed after assertion verification; apply the counter policy in §7.3 against the latest stored state.
 5. Verify the request is still active and its frozen canonical scope digest is unchanged.
 6. Insert the unique authorization-event record. A uniqueness conflict is a replay/reconciliation case, never permission to create another grant.
 7. Insert exactly one grant referencing that authorization event and the host-generated request ID; the database-enforced unique request-ID constraint is the final cross-challenge/cross-process guard against a second grant for the same task request.
 8. Append the `grant_issued` evidence event, including the event/grant IDs, principal, scope digest, credential identifier or privacy-preserving reference, policy digest, and trust epoch. Do not include raw assertions, private keys, tokens, or secret values.
-9. Mark the challenge consumed and update any required monotonic metadata.
+9. Mark the challenge consumed and commit the accepted credential counter/BS/state-version update plus any required monotonic metadata in this same transaction.
 10. Commit with the configured durable-commit semantics.
 11. Only after commit success, return an opaque grant handle to the authorized host-side task coordinator.
 
@@ -416,6 +434,11 @@ The implementation plan must include deterministic tests for:
 - A valid assertion for one scope cannot authorize a changed repository, revision, operation, path, budget, policy digest, network rule, or expiry.
 - Model output, repository files, PR comments, forged JSON, and unsigned records cannot complete approval.
 - Enrollment, credential rotation, and recovery cannot be initiated by the agent.
+- Counterless credentials with stored/new `signCount=0` are accepted; a transition from zero to a positive counter is persisted; a strictly advancing non-zero counter is accepted.
+- A non-increasing counter when either value is non-zero produces the configured anomaly outcome and stable evidence reason; it never silently passes or automatically revokes the credential.
+- Backup-eligible credentials are not rejected solely because BE=1; BE changes after registration and the invalid BE=0/BS=1 combination are rejected.
+- BS changes are persisted only from successfully verified authenticator data; registration initializes signCount/BE/BS.
+- A stale credential-state version, concurrent assertion update, or concurrent revocation prevents a stale counter write or grant issuance.
 
 ### Replay and concurrency
 - Exact assertion/challenge replay denied.
