@@ -255,16 +255,13 @@ impl WebauthnBackend for Backend {
         let _ = ceremonies.remove(&ceremony_id);
         let credential_id = passkey.cred_id().as_ref().to_vec();
         if credential_id.is_empty() || credential_id.len() > MAX_CREDENTIAL_ID_BYTES {
-            let _ = ceremonies.remove(&ceremony_id);
             return Err(BackendError::VerificationFailed);
         }
         let credential_state =
             serde_json::to_vec(&passkey).map_err(|_| BackendError::BackendUnavailable)?;
         if credential_state.len() > MAX_CREDENTIAL_STATE_BYTES {
-            ceremonies.remove(&ceremony_id);
             return Err(BackendError::BackendUnavailable);
         }
-        ceremonies.remove(&ceremony_id);
         Ok(RegisteredCredential {
             credential_id,
             credential_state,
