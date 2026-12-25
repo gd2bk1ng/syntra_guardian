@@ -10,6 +10,8 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -21,6 +23,8 @@ const CONFIG_MAX_BYTES: u64 = 4_096;
 const MAX_FRAME_BYTES: usize = 16 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
+const MAX_AGENT_CONNECTIONS: usize = 8;
+const MAX_APPROVAL_CONNECTIONS: usize = 4;
 const AGENT_SOCKET: &str = "/run/syntra-guardian-auth/agent.sock";
 const APPROVAL_SOCKET: &str = "/run/syntra-guardian-auth/approval.sock";
 
@@ -228,20 +232,82 @@ pub fn run(config: ServiceConfig, service_uid: u32, backend_id: &'static str) ->
         agent_uid: config.agent_uid,
         approval_uid: config.approval_uid,
     };
+    // Each channel has an independent bounded worker budget. Agent traffic
+    // cannot consume approval-client worker slots.
+    let agent_active = Arc::new(AtomicUsize::new(0));
+    let approval_active = Arc::new(AtomicUsize::new(0));
 
     loop {
         let mut accepted = false;
         if let Some(stream) = accept_one(&agent.listener)? {
             accepted = true;
-            let _ = handle_connection(stream, Channel::Agent, policy, backend_id);
+            spawn_connection(
+                stream,
+                Channel::Agent,
+                policy,
+                backend_id,
+                Arc::clone(&agent_active),
+                MAX_AGENT_CONNECTIONS,
+            );
         }
         if let Some(stream) = accept_one(&approval.listener)? {
             accepted = true;
-            let _ = handle_connection(stream, Channel::Approval, policy, backend_id);
+            spawn_connection(
+                stream,
+                Channel::Approval,
+                policy,
+                backend_id,
+                Arc::clone(&approval_active),
+                MAX_APPROVAL_CONNECTIONS,
+            );
         }
         if !accepted {
             thread::sleep(POLL_INTERVAL);
         }
+    }
+}
+
+struct ConnectionGuard(Arc<AtomicUsize>);
+
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Release);
+    }
+}
+
+fn spawn_connection(
+    stream: UnixStream,
+    channel: Channel,
+    policy: PeerPolicy,
+    backend_id: &'static str,
+    active: Arc<AtomicUsize>,
+    limit: usize,
+) {
+    if active
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            (current < limit).then_some(current + 1)
+        })
+        .is_err()
+    {
+        // The per-channel budget is full. Drop this connection without
+        // affecting the other channel's independent worker budget.
+        drop(stream);
+        return;
+    }
+
+    let worker_counter = Arc::clone(&active);
+    let worker = thread::Builder::new()
+        .name(match channel {
+            Channel::Agent => "syntra-rp-agent".to_owned(),
+            Channel::Approval => "syntra-rp-approval".to_owned(),
+        })
+        .spawn(move || {
+            let _guard = ConnectionGuard(worker_counter);
+            let _ = handle_connection(stream, channel, policy, backend_id);
+        });
+
+    if worker.is_err() {
+        active.fetch_sub(1, Ordering::Release);
     }
 }
 
@@ -427,6 +493,44 @@ mod tests {
         let unknown = br#"{"version":1,"operation":"status","approved":true}"#;
         assert!(serde_json::from_slice::<WireRequest>(duplicate).is_err());
         assert!(serde_json::from_slice::<WireRequest>(unknown).is_err());
+    }
+
+    #[test]
+    fn connection_budgets_are_bounded_and_independent() {
+        let agent = AtomicUsize::new(0);
+        let approval = AtomicUsize::new(0);
+
+        for _ in 0..MAX_AGENT_CONNECTIONS {
+            assert!(agent
+                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                    (current < MAX_AGENT_CONNECTIONS).then_some(current + 1)
+                })
+                .is_ok());
+        }
+        assert!(agent
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                (current < MAX_AGENT_CONNECTIONS).then_some(current + 1)
+            })
+            .is_err());
+
+        // Saturating the agent channel must not consume approval capacity.
+        assert_eq!(agent.load(Ordering::Acquire), MAX_AGENT_CONNECTIONS);
+        assert_eq!(approval.load(Ordering::Acquire), 0);
+        assert!(approval
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                (current < MAX_APPROVAL_CONNECTIONS).then_some(current + 1)
+            })
+            .is_ok());
+    }
+
+    #[test]
+    fn connection_guard_releases_worker_capacity() {
+        let active = Arc::new(AtomicUsize::new(1));
+        {
+            let _guard = ConnectionGuard(Arc::clone(&active));
+            assert_eq!(active.load(Ordering::Acquire), 1);
+        }
+        assert_eq!(active.load(Ordering::Acquire), 0);
     }
 
     #[test]
