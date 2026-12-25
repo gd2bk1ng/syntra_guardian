@@ -50,19 +50,17 @@ The adapter returns backup eligibility (BE) and backup state (BS) from the first
 
 ## Important production blockers
 
-**The current ceremony map is process-local memory only.** It does not survive process restart and does not provide multi-process replay protection. It is an integration/testing slice, not a production persistence layer.
+**The current ceremony map is process-local memory only.** It is bounded, server-side, and protected by a mutex; it does not survive restart and does not support multiple workers. This can be a valid production deployment contract for the local Syntra service if Guardian explicitly enforces one active process, routes each ceremony's start and finish to that same process, and invalidates every in-flight ceremony on restart. A restart must require the user to begin a fresh ceremony. Do not silently run multiple workers with independent maps.
 
 Production integration remains blocked until Guardian provides:
-1. a durable, encrypted, access-controlled server-side store for typed WebAuthn ceremony state;
-2. cross-process concurrency control and atomic one-time ceremony consumption;
-3. binding of every ceremony to principal, session, request, host, relying-party context, purpose, credential, document digest, and trust epoch;
-4. a final transaction that rechecks credential revocation and trust state, serializes credential-counter updates, consumes the challenge, and issues the authorization grant exactly once;
-5. explicit credential-ID uniqueness enforcement across accounts;
-6. rate limits and operational limits at the HTTP ingress;
-7. independent attestation policy. The basic passkey flow does not establish manufacturer trust. The previous physical YubiKey exercise verified a real registration and assertion but did not validate a manufacturer attestation chain.
+1. an enforced single-process runtime with same-process ceremony routing and restart invalidation, or a shared protected state store if multi-worker deployment is required;
+2. binding of every ceremony to principal, session, request, host, relying-party context, purpose, credential, document digest, and trust epoch;
+3. a final transaction that rechecks credential revocation and trust state, serializes credential-counter updates, consumes the challenge, and issues the authorization grant exactly once;
+4. explicit credential-ID uniqueness enforcement across accounts;
+5. rate limits and operational limits at the HTTP ingress;
+6. independent attestation policy. The basic passkey flow does not establish manufacturer trust. The previous physical YubiKey exercise verified a real registration and assertion but did not validate a manufacturer attestation chain.
 
-The adapter intentionally does not enable `danger-allow-state-serialisation`. That feature must not be enabled merely to make state transport convenient. Any future serialization must remain strictly server-side, encrypted at rest, integrity protected, versioned, access controlled, and covered by replay and tamper tests. The upstream documentation warns that exposing serialized ceremony state to a client can defeat WebAuthn's replay protections:
-https://docs.rs/crate/webauthn-rs/0.5.5
+The adapter intentionally does not enable `danger-allow-state-serialisation`. Typed ceremony state stays server-side in memory for the current single-process design. If a future multi-worker store serializes it, state must remain server-side, encrypted at rest, integrity protected, versioned, access controlled, and covered by replay and tamper tests. Never expose serialized ceremony state to a browser or client.
 
 ## Security invariants shared by both backends
 
@@ -95,5 +93,5 @@ The high-level `webauthn-rs` API is used rather than its lower-level core API. T
 - The compiler selector and separate backend manifests are implemented.
 - A shared high-level adapter source now exists for both pinned verifier lines.
 - Adapter code has not yet been confirmed green on the latest branch commit.
-- The current typed ceremony-state store is process-local and is not production-safe.
+- The current typed ceremony-state store is process-local; production use requires the explicit single-process/restart-invalidation contract or a shared protected store for multi-worker deployments.
 - The PR remains open/draft and unmerged.
