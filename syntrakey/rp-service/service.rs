@@ -478,9 +478,9 @@ mod tests {
         assert!(validate_absolute_path(Path::new("../socket.sock")).is_err());
         assert!(validate_absolute_path(Path::new("/tmp/../socket.sock")).is_err());
 
-        let directory = std::env::temp_dir()
-            .join("syntra-rp-unprotected")
-            .join(std::process::id().to_string());
+        let directory_name =
+            String::from("syntra-rp-unprotected-") + &std::process::id().to_string();
+        let directory = std::env::temp_dir().join(directory_name);
         fs::create_dir(&directory).unwrap();
         fs::set_permissions(&directory, Permissions::from_mode(0o777)).unwrap();
         let socket_path = directory.join("agent.sock");
