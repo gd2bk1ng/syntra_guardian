@@ -46,9 +46,11 @@ Required properties:
 
 A Unix peer UID does not distinguish the intended UI process from another process running under the same UID. Therefore, the service must not treat SO_PEERCRED alone as proof that the trusted UI displayed the document or that a human clicked Approve.
 
-Before authorizing approval, choose and test a concrete OS-mediated UI-integrity mechanism. Candidate mechanisms to evaluate include a narrowly scoped Polkit-mediated confirmation helper, a desktop-session broker with verifiable process identity, or another platform-supported trusted prompt. Evaluate spoofing, same-UID process injection, display-session access, headless invocation, replay, and user-session compromise. Do not silently select one based only on convenience.
+Before authorizing approval, choose and test a concrete OS-mediated UI-integrity mechanism. Candidate mechanisms to evaluate include a desktop-session broker with verifiable process identity or another platform-supported trusted prompt. Polkit may provide an OS-managed user/session authentication step, but it does not by itself prove that a particular application rendered the exact authorization document. Treat it only as an identity/authentication signal, never as display-integrity evidence. Polkit's own guidance says interactive authorization checks should be triggered by a user action and that general-purpose applications should not ship authorization rules. Evaluate spoofing, same-UID process injection, display-session access, headless invocation, replay, and user-session compromise. Do not silently select one based only on convenience.
 
 If the UI-integrity mechanism cannot be demonstrated, approval remains disabled.
+
+Reference material: [polkit architecture and authentication agents](https://www.freedesktop.org/software/polkit/docs/latest/polkit.8), [writing polkit applications and best practices](https://freedesktop.org/software/polkit/docs/latest/polkit-apps.html), and [CheckAuthorization details and user-interaction guidance](https://www.freedesktop.org/software/polkit/docs/latest/eggdbus-interface-org.freedesktop.PolicyKit1.Authority.html).
 
 ## 4. Browser ceremony: no ambient approval session
 
