@@ -529,6 +529,9 @@ mod tests {
         insert_principal(&connection);
         insert_credential(&connection, 1, 1, i64::from(u32::MAX))
             .expect("maximum u32 counter");
+        connection
+            .execute("DELETE FROM credentials WHERE credential_id = 'c1'", [])
+            .expect("remove valid fixture");
         assert!(insert_credential(&connection, 1, 1, i64::from(u32::MAX) + 1).is_err());
         assert!(insert_credential(&connection, 1, 1, -1).is_err());
     }
