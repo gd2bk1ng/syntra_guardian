@@ -399,7 +399,7 @@ mod tests {
         let input = WireRequest {
             version: 1,
             operation: "request_approval".to_owned(),
-            agent_correlation_id: Some("bad\\nvalue".to_owned()),
+            agent_correlation_id: Some("bad\nvalue".to_owned()),
         };
         assert_eq!(process_request(Channel::Agent, input, BACKEND).status, "invalid_request");
     }
@@ -458,6 +458,59 @@ mod tests {
         assert!(validate_absolute_path(path).is_ok());
         assert!(validate_absolute_path(Path::new("../socket.sock")).is_err());
         assert!(validate_absolute_path(Path::new("/tmp/../socket.sock")).is_err());
+    }
+
+    #[test]
+    fn unix_socket_enforces_kernel_peer_credentials_and_socket_mode() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = std::env::temp_dir().join(format!(
+            "syntra-rp-service-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&directory).unwrap();
+        fs::set_permissions(&directory, Permissions::from_mode(0o700)).unwrap();
+        let socket_path = directory.join("agent.sock");
+        let service_uid = nix::unistd::geteuid().as_raw();
+        let bound = bind_socket(&socket_path, service_uid).unwrap();
+        let socket_metadata = fs::symlink_metadata(&socket_path).unwrap();
+        assert_eq!(socket_metadata.mode() & 0o777, 0o660);
+
+        let exchange = |policy: PeerPolicy| {
+            let mut client = UnixStream::connect(&socket_path).unwrap();
+            let payload = serde_json::to_vec(&request("status")).unwrap();
+            client.write_all(&(payload.len() as u32).to_be_bytes()).unwrap();
+            client.write_all(&payload).unwrap();
+
+            let (server, _) = bound.listener.accept().unwrap();
+            handle_connection(server, Channel::Agent, policy, BACKEND).unwrap();
+
+            let mut length = [0_u8; 4];
+            client.read_exact(&mut length).unwrap();
+            let length = u32::from_be_bytes(length) as usize;
+            let mut response = vec![0_u8; length];
+            client.read_exact(&mut response).unwrap();
+            serde_json::from_slice::<WireResponse>(&response).unwrap()
+        };
+
+        let accepted = exchange(PeerPolicy {
+            agent_uid: service_uid,
+            approval_uid: service_uid.saturating_add(1),
+        });
+        assert_eq!(accepted.status, "ok");
+
+        let denied = exchange(PeerPolicy {
+            agent_uid: service_uid.saturating_add(1),
+            approval_uid: service_uid.saturating_add(2),
+        });
+        assert_eq!(denied.status, "peer_denied");
+
+        drop(bound);
+        fs::remove_dir(&directory).unwrap();
     }
 
     #[test]
