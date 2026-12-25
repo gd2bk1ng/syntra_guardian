@@ -32,7 +32,7 @@ From the repository root:
     cargo +1.89.0 test --manifest-path syntrakey/rp-service/Cargo.toml --all-targets
     cargo +1.89.0 clippy --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --all-features -- -D warnings
 
-The workflow currently generates a lockfile during CI and uploads it as a short-lived artifact. This checkpoint is not considered reproducible until that exact lockfile is reviewed and committed, after which all CI commands will use `--locked` without regenerating it.
+The workflow generates the isolated lockfile in CI, verifies its SHA-256 against the committed `Cargo.lock.sha256` fingerprint, then runs all Cargo checks with `--locked`. The exact generated lockfile is also uploaded as a short-lived artifact for inspection. This keeps transitive dependency drift fail-closed; committing the full generated `Cargo.lock` remains a follow-up improvement.
 
 ## Deployment status
 
