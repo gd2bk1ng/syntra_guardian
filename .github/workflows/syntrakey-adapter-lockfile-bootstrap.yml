@@ -1,5 +1,5 @@
 name: SyntraKey adapter lockfile bootstrap
-# Re-run after making credential-ID conversions version-neutral.
+# Re-run after removing the final redundant blank line.
 
 on:
   push:
