@@ -274,13 +274,21 @@ impl Drop for ConnectionGuard {
 }
 
 fn try_acquire_slot(active: &std::sync::atomic::AtomicUsize, limit: usize) -> bool {
-    active
-        .fetch_update(
+    let mut current = active.load(std::sync::atomic::Ordering::Acquire);
+    loop {
+        if current >= limit {
+            return false;
+        }
+        match active.compare_exchange_weak(
+            current,
+            current + 1,
             std::sync::atomic::Ordering::AcqRel,
             std::sync::atomic::Ordering::Acquire,
-            |current| (current < limit).then_some(current + 1),
-        )
-        .is_ok()
+        ) {
+            Ok(_) => return true,
+            Err(observed) => current = observed,
+        }
+    }
 }
 
 fn spawn_connection(
