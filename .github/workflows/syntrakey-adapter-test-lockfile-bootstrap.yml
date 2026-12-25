@@ -1,4 +1,5 @@
 name: SyntraKey adapter test lockfile bootstrap
+# Run with CTAP2 enabled for the test-only SoftPasskey authenticator.
 
 on:
   push:
