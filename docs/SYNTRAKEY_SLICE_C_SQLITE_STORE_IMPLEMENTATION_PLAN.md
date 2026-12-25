@@ -25,6 +25,15 @@ The store must not be wired into the Guardian read-only review CLI or any existi
 
 The implementation must use a synchronous SQLite API behind a small internal abstraction; no async runtime is required for the single host coordinator.
 
+**Compatibility finding (2026-12-25):** upstream `rusqlite` 0.44.0 declares Rust 1.89.0 as its minimum and bundles SQLite 3.55.0; 0.43.0 also declares Rust 1.89.0. The current `libsqlite3-sys` 0.41.0 package declares Rust 1.88.0, but that lower-level FFI package is not itself a safe high-level connection API. Therefore, do not add `rusqlite 0.44` to the Guardian root crate while its MSRV remains 1.88. The current documentation confirms that bundled SQLite avoids relying on an older system library, but compilation time rises because SQLite C sources are built locally. 
+
+This creates an explicit driver/MSRV decision gate for Slice C:
+
+1. Preserve Guardian core at Rust 1.88 and isolate the RP/durable-store service as a separate executable with a Rust 1.89 toolchain, communicating only through the already designed local IPC boundary; or
+2. Identify and verify a maintained safe SQLite wrapper that supports Rust 1.88 while bundling a sufficiently current SQLite release and passes the repository's license/security policy.
+
+Do not silently raise the whole repository MSRV, weaken the SQLite version, add handwritten unsafe FFI, or create a second database backend to bypass this decision. Record the selected option and its impact on the existing Rust 1.88/OpenSSL 3 versus Rust 1.89+/RustCrypto backend selection before writing runtime storage code. The decision remains **OPEN**; no dependency has been added.
+
 Before adding a dependency, compare the current maintained `rusqlite` release and its `libsqlite3-sys` configuration against:
 
 - Rust 1.88 MSRV and the repository's exact toolchain matrix.
