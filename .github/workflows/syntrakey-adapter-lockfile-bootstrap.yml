@@ -1,5 +1,5 @@
 name: SyntraKey adapter lockfile bootstrap
-# Re-run after the Rustfmt import-order correction.
+# Re-run after making credential-ID conversions version-neutral.
 
 on:
   push:
