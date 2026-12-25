@@ -688,6 +688,10 @@ mod tests {
         {
             let connection = Connection::open(&database_path).expect("create v1 database");
             connection.execute_batch(MIGRATION_V1).expect("apply v1 schema");
+            connection.execute(
+                "INSERT INTO principals(principal_id, status, created_at) VALUES ('legacy-p1', 'active', 1)",
+                [],
+            ).expect("insert legacy principal");
             connection.execute_batch(
                 "CREATE TABLE schema_migrations (
                     version INTEGER PRIMARY KEY CHECK (version > 0),
@@ -708,10 +712,10 @@ mod tests {
         assert_eq!(store.schema_version().expect("schema version"), 2);
         let connection = store.connection.lock().expect("connection lock");
         let trust_epoch: i64 = connection.query_row(
-            "SELECT trust_epoch FROM principals LIMIT 1",
+            "SELECT trust_epoch FROM principals WHERE principal_id = 'legacy-p1'",
             [],
             |row| row.get(0),
-        ).unwrap_or(1);
+        ).expect("read migrated trust epoch");
         assert_eq!(trust_epoch, 1);
     }
 
