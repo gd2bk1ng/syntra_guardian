@@ -254,6 +254,20 @@ CREATE TRIGGER principals_revocation_monotonic
 BEFORE UPDATE OF status ON principals
 WHEN OLD.status = 'revoked' AND NEW.status <> OLD.status
 BEGIN SELECT RAISE(ABORT, 'principal revocation is monotonic'); END;
+CREATE TRIGGER principal_revocation_advances_trust_epoch
+AFTER UPDATE OF status ON principals
+WHEN OLD.status = 'active' AND NEW.status = 'revoked'
+BEGIN
+    UPDATE principals SET trust_epoch = trust_epoch + 1
+    WHERE principal_id = NEW.principal_id;
+END;
+CREATE TRIGGER credential_revocation_advances_trust_epoch
+AFTER UPDATE OF revoked_at ON credentials
+WHEN OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL
+BEGIN
+    UPDATE principals SET trust_epoch = trust_epoch + 1
+    WHERE principal_id = NEW.principal_id;
+END;
 ALTER TABLE authorization_events
     ADD COLUMN outcome TEXT NOT NULL DEFAULT 'allow' CHECK (outcome IN ('allow', 'deny'));
 ALTER TABLE authorization_events
@@ -781,6 +795,39 @@ mod tests {
                 grant_id, authorization_event_id, request_id, scope_digest,
                 generation, expires_at, created_at
             ) VALUES ('grant-deny', 'event-deny', 'req-deny', zeroblob(32), 1, 100, 3)",
+            [],
+        ).is_err());
+    }
+
+    #[test]
+    fn principal_and_credential_revocation_advance_trust_epoch() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+
+        connection.execute(
+            "UPDATE credentials SET revoked_at = 5 WHERE credential_id = 'c1'",
+            [],
+        ).expect("revoke credential");
+        let after_credential_revoke: i64 = connection.query_row(
+            "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+            [], |row| row.get(0),
+        ).expect("read credential-revocation epoch");
+        assert_eq!(after_credential_revoke, 2);
+
+        connection.execute(
+            "UPDATE principals SET status = 'revoked' WHERE principal_id = 'p1'",
+            [],
+        ).expect("revoke principal");
+        let after_principal_revoke: i64 = connection.query_row(
+            "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+            [], |row| row.get(0),
+        ).expect("read principal-revocation epoch");
+        assert_eq!(after_principal_revoke, 3);
+        assert!(connection.execute(
+            "UPDATE principals SET status = 'active' WHERE principal_id = 'p1'",
             [],
         ).is_err());
     }
