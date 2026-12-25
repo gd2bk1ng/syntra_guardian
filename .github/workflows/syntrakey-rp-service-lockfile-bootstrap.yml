@@ -1,5 +1,5 @@
 name: SyntraKey RP service lockfile bootstrap
-# Preserve rustfmt output and verify the kernel peer-credential integration test.
+# Preserve rustfmt output and verify the kernel peer-credential and wire-protocol round-trip tests.
 # Retry after correcting the nix PeerCredentials UID accessor.
 
 on:
