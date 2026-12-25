@@ -1,0 +1,21 @@
+[package]
+name = "syntrakey-durable-store"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Isolated single-host durable state store for SyntraKey"
+license = "MIT"
+repository = "https://github.com/gd2bk1ng/syntra_guardian"
+
+[workspace]
+
+[dependencies]
+ring = "=0.17.14"
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
+rustix = { version = "=1.1.2", features = ["process"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
