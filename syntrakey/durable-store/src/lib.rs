@@ -2169,14 +2169,9 @@ mod tests {
     fn legacy_credential_cannot_receive_a_new_authentication_challenge() {
         let directory = TestDirectory::new();
         let store = DurableStore::open(directory.path()).expect("open");
-        store
-            .create_principal(PrincipalRegistration {
-                principal_id: "p-legacy".to_owned(),
-                created_at: 1,
-            })
-            .expect("create principal");
         {
             let connection = store.connection.lock().expect("connection lock");
+            insert_principal(&connection);
             insert_credential(&connection, 1, 0, 0).expect("insert legacy credential");
         }
         let result = store.create_authentication_challenge(AuthenticationChallenge {
