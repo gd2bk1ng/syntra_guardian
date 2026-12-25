@@ -1,0 +1,64 @@
+name: SyntraKey Durable Store
+
+on:
+  pull_request:
+    paths:
+      - "syntrakey/durable-store/**"
+      - ".github/workflows/syntrakey-durable-store.yml"
+  push:
+    branches: [main]
+    paths:
+      - "syntrakey/durable-store/**"
+      - ".github/workflows/syntrakey-durable-store.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syntrakey-durable-store-checks
+  cancel-in-progress: true
+
+jobs:
+  durable-store:
+    name: Rust 1.89 and stable durable-store checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.89.0 and stable
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal --component rustfmt --component clippy
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+
+      - name: Generate initial isolated lockfile
+        run: cargo +1.89.0 generate-lockfile --manifest-path syntrakey/durable-store/Cargo.toml
+
+      - name: Format
+        run: cargo +1.89.0 fmt --manifest-path syntrakey/durable-store/Cargo.toml -- --check
+
+      - name: Check Rust 1.89
+        run: cargo +1.89.0 check --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --locked
+
+      - name: Test Rust 1.89
+        run: cargo +1.89.0 test --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --locked
+
+      - name: Clippy Rust 1.89
+        run: cargo +1.89.0 clippy --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --all-features --locked -- -D warnings
+
+      - name: Check stable
+        run: cargo +stable check --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --locked
+
+      - name: Test stable
+        run: cargo +stable test --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --locked
+
+      - name: Clippy stable
+        run: cargo +stable clippy --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --all-features --locked -- -D warnings
+
+      - name: Emit generated lockfile for checkpoint capture
+        run: gzip -c syntrakey/durable-store/Cargo.lock | base64 -w0
