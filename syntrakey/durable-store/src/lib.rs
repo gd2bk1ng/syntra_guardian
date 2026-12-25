@@ -646,7 +646,7 @@ mod tests {
     fn opens_with_required_sqlite_runtime_settings_and_schema() {
         let directory = TestDirectory::new();
         let store = DurableStore::open(directory.path()).expect("open durable store");
-        assert_eq!(store.schema_version().expect("schema version"), 1);
+        assert_eq!(store.schema_version().expect("schema version"), 2);
         assert!(
             parse_sqlite_version(store.sqlite_version()).expect("version") >= MIN_SQLITE_VERSION
         );
@@ -679,6 +679,106 @@ mod tests {
             DurableStore::open(directory.path()),
             Err(StoreError::MigrationChecksumMismatch)
         ));
+    }
+
+    #[test]
+    fn migration_v2_checksum_is_verified_on_reopen() {
+        let directory = TestDirectory::new();
+        {
+            let store = DurableStore::open(directory.path()).expect("open");
+            let connection = store.connection.lock().expect("connection lock");
+            connection.execute(
+                "UPDATE schema_migrations SET checksum = zeroblob(32) WHERE version = 2",
+                [],
+            ).expect("tamper v2 migration checksum");
+        }
+        assert!(matches!(
+            DurableStore::open(directory.path()),
+            Err(StoreError::MigrationChecksumMismatch)
+        ));
+    }
+
+    #[test]
+    fn schema_v2_tracks_trust_epoch_and_denial_events_cannot_issue_grants() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        assert_eq!(store.schema_version().expect("schema version"), 2);
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        let epoch: i64 = connection.query_row(
+            "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+            [], |row| row.get(0),
+        ).expect("read initial trust epoch");
+        assert_eq!(epoch, 1);
+        connection.execute(
+            "UPDATE principals SET trust_epoch = 2 WHERE principal_id = 'p1'", [],
+        ).expect("advance trust epoch");
+        assert!(connection.execute(
+            "UPDATE principals SET trust_epoch = 1 WHERE principal_id = 'p1'", [],
+        ).is_err());
+        assert!(connection.execute(
+            "UPDATE principals SET trust_epoch = 2 WHERE principal_id = 'p1'", [],
+        ).is_err());
+
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+        connection.execute(
+            "INSERT INTO approval_challenges(
+                challenge_id, challenge_digest, principal_id, credential_id_digest,
+                request_id, session_id, purpose, scope_digest, trust_epoch,
+                expires_at, consumed_at, created_at
+            ) VALUES ('ch-deny', zeroblob(32), 'p1', ?1, 'req-deny', 'session-deny',
+                      'authentication', zeroblob(32), 2, 100, 2, 1)",
+            params![[0x11_u8; 32].as_slice()],
+        ).expect("insert consumed denial challenge");
+        connection.execute(
+            "INSERT INTO authorization_events(
+                event_id, challenge_id, request_id, principal_id, credential_id_digest,
+                scope_digest, trust_epoch, created_at, outcome, denial_reason
+            ) VALUES ('event-deny', 'ch-deny', 'req-deny', 'p1', ?1, zeroblob(32),
+                      2, 3, 'deny', 'policy_denied')",
+            params![[0x11_u8; 32].as_slice()],
+        ).expect("insert denial event");
+        assert!(connection.execute(
+            "INSERT INTO grants(
+                grant_id, authorization_event_id, request_id, scope_digest,
+                generation, expires_at, created_at
+            ) VALUES ('grant-deny', 'event-deny', 'req-deny', zeroblob(32), 1, 100, 3)",
+            [],
+        ).is_err());
+    }
+
+    #[test]
+    fn authorization_event_outcome_requires_a_bounded_denial_reason() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+        connection.execute(
+            "INSERT INTO approval_challenges(
+                challenge_id, challenge_digest, principal_id, credential_id_digest,
+                request_id, session_id, purpose, scope_digest, trust_epoch,
+                expires_at, consumed_at, created_at
+            ) VALUES ('ch1', zeroblob(32), 'p1', ?1, 'req1', 'session1',
+                      'authentication', zeroblob(32), 1, 100, 2, 1)",
+            params![[0x11_u8; 32].as_slice()],
+        ).expect("insert consumed challenge");
+        assert!(connection.execute(
+            "INSERT INTO authorization_events(
+                event_id, challenge_id, request_id, principal_id, credential_id_digest,
+                scope_digest, trust_epoch, created_at, outcome
+            ) VALUES ('event-invalid', 'ch1', 'req1', 'p1', ?1, zeroblob(32),
+                      1, 3, 'deny')",
+            params![[0x11_u8; 32].as_slice()],
+        ).is_err());
+        assert!(connection.execute(
+            "INSERT INTO authorization_events(
+                event_id, challenge_id, request_id, principal_id, credential_id_digest,
+                scope_digest, trust_epoch, created_at, outcome, denial_reason
+            ) VALUES ('event-invalid-reason', 'ch1', 'req1', 'p1', ?1, zeroblob(32),
+                      1, 3, 'deny', 'unbounded-client-text')",
+            params![[0x11_u8; 32].as_slice()],
+        ).is_err());
     }
 
     #[test]
