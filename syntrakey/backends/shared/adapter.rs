@@ -423,6 +423,81 @@ mod tests {
     }
 
     #[test]
+    fn synthetic_authenticator_completes_registration_and_repeated_assertions() {
+        use webauthn_authenticator_rs::prelude::{
+            CreationChallengeResponse, RequestChallengeResponse, Url, WebauthnAuthenticator,
+        };
+        use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+
+        let backend = backend();
+        // This test-only fixture signs realistic protocol messages and sets the
+        // UV bit synthetically. It does not simulate genuine PIN/touch security.
+        let mut authenticator = SoftPasskey::new(true);
+        let origin = Url::parse("http://localhost:8765").unwrap();
+
+        let registration_start = backend
+            .start_registration(RegistrationRequest {
+                user_handle: UserHandle([7; 16]),
+                user_name: "syntra-protocol-test",
+                user_display_name: "Syntra Protocol Test",
+                exclude_credential_ids: &[],
+            })
+            .unwrap();
+        let creation_options: CreationChallengeResponse =
+            serde_json::from_slice(&registration_start.options_json).unwrap();
+        let registration_response = authenticator
+            .do_registration(origin.clone(), creation_options)
+            .expect("software authenticator creates a signed registration response");
+        let registration_json = serde_json::to_vec(&registration_response).unwrap();
+        let registered = backend
+            .finish_registration(registration_start.ceremony_id, &registration_json)
+            .expect("RP verifies the signed registration response");
+
+        let first_start = backend
+            .start_authentication(&registered.credential_state)
+            .expect("first authentication starts");
+        let first_options: RequestChallengeResponse =
+            serde_json::from_slice(&first_start.options_json).unwrap();
+        let first_response = authenticator
+            .do_authentication(origin.clone(), first_options)
+            .expect("software authenticator creates a signed assertion");
+        let first_json = serde_json::to_vec(&first_response).unwrap();
+        let first_verified = backend
+            .finish_authentication(
+                first_start.ceremony_id,
+                &registered.credential_state,
+                &first_json,
+            )
+            .expect("RP verifies the first assertion");
+
+        assert!(first_verified.user_verified);
+        assert_eq!(first_verified.credential_id, registered.credential_id);
+        assert!(first_verified.sign_count > 0);
+        assert!(!first_verified.backup_eligible);
+        assert!(!first_verified.backup_state);
+
+        let second_start = backend
+            .start_authentication(&first_verified.updated_credential_state)
+            .expect("second authentication starts from updated credential state");
+        let second_options: RequestChallengeResponse =
+            serde_json::from_slice(&second_start.options_json).unwrap();
+        let second_response = authenticator
+            .do_authentication(origin, second_options)
+            .expect("software authenticator creates a second signed assertion");
+        let second_json = serde_json::to_vec(&second_response).unwrap();
+        let second_verified = backend
+            .finish_authentication(
+                second_start.ceremony_id,
+                &first_verified.updated_credential_state,
+                &second_json,
+            )
+            .expect("RP verifies the second assertion");
+
+        assert!(second_verified.user_verified);
+        assert!(second_verified.sign_count > first_verified.sign_count);
+    }
+
+    #[test]
     fn cancel_discards_the_paired_server_side_registration_state() {
         let backend = backend();
         let start = backend
