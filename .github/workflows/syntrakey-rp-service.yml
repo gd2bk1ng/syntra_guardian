@@ -30,35 +30,37 @@ jobs:
   checks:
     name: Rust ${{ matrix.toolchain }} RP service
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         toolchain: ["1.89.0", "stable"]
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@master
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          toolchain: ${{ matrix.toolchain }}
-          components: rustfmt, clippy
+          persist-credentials: false
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "${{ matrix.toolchain }}" --profile minimal --component rustfmt --component clippy
       - name: Generate isolated lockfile (bootstrap checkpoint)
         working-directory: syntrakey/rp-service
-        run: cargo generate-lockfile
+        run: cargo +${{ matrix.toolchain }} generate-lockfile
       - name: Format RP service workspace
-        run: cargo fmt --manifest-path syntrakey/rp-service/Cargo.toml -- --check
+        run: cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/rp-service/Cargo.toml -- --check
       - name: Format backend adapter and API
         run: |
-          cargo fmt --manifest-path syntrakey/backends/rustcrypto/Cargo.toml -- --check
-          cargo fmt --manifest-path syntrakey/backend-api/Cargo.toml -- --check
+          cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/backends/rustcrypto/Cargo.toml -- --check
+          cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/backend-api/Cargo.toml -- --check
       - name: Check
-        run: cargo check --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --locked
+        run: cargo +${{ matrix.toolchain }} check --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --locked
       - name: Test
-        run: cargo test --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --locked
+        run: cargo +${{ matrix.toolchain }} test --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --locked
       - name: Clippy
-        run: cargo clippy --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --all-features --locked -- -D warnings
+        run: cargo +${{ matrix.toolchain }} clippy --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --all-features --locked -- -D warnings
       - name: Preserve generated lockfile for review
         if: matrix.toolchain == 'stable' && success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: syntrakey-rp-service-cargo-lock
           path: syntrakey/rp-service/Cargo.lock
