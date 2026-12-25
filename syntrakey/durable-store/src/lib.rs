@@ -244,6 +244,62 @@ CREATE INDEX reservations_grant_idx
     ON operation_reservations(grant_id, state);
 "#;
 
+const MIGRATION_V2: &str = r#"
+ALTER TABLE principals ADD COLUMN trust_epoch INTEGER NOT NULL DEFAULT 1 CHECK (trust_epoch > 0);
+CREATE TRIGGER principals_trust_epoch_monotonic
+BEFORE UPDATE OF trust_epoch ON principals
+WHEN NEW.trust_epoch <= OLD.trust_epoch
+BEGIN SELECT RAISE(ABORT, 'principal trust epoch must increase'); END;
+CREATE TRIGGER principals_revocation_monotonic
+BEFORE UPDATE OF status ON principals
+WHEN OLD.status = 'revoked' AND NEW.status <> OLD.status
+BEGIN SELECT RAISE(ABORT, 'principal revocation is monotonic'); END;
+CREATE TRIGGER principal_revocation_advances_trust_epoch
+AFTER UPDATE OF status ON principals
+WHEN OLD.status = 'active' AND NEW.status = 'revoked'
+BEGIN
+    UPDATE principals SET trust_epoch = trust_epoch + 1
+    WHERE principal_id = NEW.principal_id;
+END;
+CREATE TRIGGER credential_revocation_advances_trust_epoch
+AFTER UPDATE OF revoked_at ON credentials
+WHEN OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL
+BEGIN
+    UPDATE principals SET trust_epoch = trust_epoch + 1
+    WHERE principal_id = NEW.principal_id;
+END;
+ALTER TABLE authorization_events
+    ADD COLUMN outcome TEXT NOT NULL DEFAULT 'allow' CHECK (outcome IN ('allow', 'deny'));
+ALTER TABLE authorization_events
+    ADD COLUMN denial_reason TEXT CHECK (
+        denial_reason IS NULL OR denial_reason IN (
+            'challenge_binding_mismatch', 'challenge_expired', 'principal_revoked',
+            'credential_revoked', 'credential_state_stale', 'trust_epoch_changed',
+            'scope_mismatch', 'counter_anomaly', 'approval_missing', 'approval_invalid',
+            'user_verification_required', 'policy_denied'
+        )
+    );
+CREATE TRIGGER authorization_event_outcome_valid
+BEFORE INSERT ON authorization_events
+WHEN NOT (
+    (NEW.outcome = 'allow' AND NEW.denial_reason IS NULL)
+    OR (NEW.outcome = 'deny' AND NEW.denial_reason IS NOT NULL)
+)
+BEGIN SELECT RAISE(ABORT, 'authorization event outcome and denial reason disagree'); END;
+DROP TRIGGER grant_matches_authorization_event;
+CREATE TRIGGER grant_matches_authorization_event
+BEFORE INSERT ON grants
+WHEN NOT EXISTS (
+    SELECT 1 FROM authorization_events AS event
+    WHERE event.event_id = NEW.authorization_event_id
+      AND event.request_id = NEW.request_id
+      AND event.scope_digest = NEW.scope_digest
+      AND event.outcome = 'allow'
+      AND event.denial_reason IS NULL
+)
+BEGIN SELECT RAISE(ABORT, 'grant requires a matching allowed authorization event'); END;
+"#;
+
 #[derive(Debug)]
 pub enum StoreError {
     Io(std::io::Error),
@@ -478,7 +534,6 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
             applied_at INTEGER NOT NULL CHECK (applied_at >= 0)
         ) STRICT;",
     )?;
-
     let mut statement =
         transaction.prepare("SELECT version, checksum FROM schema_migrations ORDER BY version")?;
     let rows = statement.query_map([], |row| {
@@ -490,29 +545,52 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
     }
     drop(statement);
 
-    let expected = digest(&SHA256, MIGRATION_V1.as_bytes());
+    let expected_v1 = digest(&SHA256, MIGRATION_V1.as_bytes());
+    let expected_v2 = digest(&SHA256, MIGRATION_V2.as_bytes());
+    if let Some((version, _)) = applied.last()
+        && *version > 2
+    {
+        return Err(StoreError::UnsupportedSchemaVersion(*version));
+    }
     match applied.as_slice() {
         [] => {
             transaction.execute_batch(MIGRATION_V1)?;
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|_| StoreError::ClockBeforeEpoch)?
-                .as_secs();
-            let now = i64::try_from(now).map_err(|_| StoreError::ClockBeforeEpoch)?;
+            let now = current_unix_seconds()?;
             transaction.execute(
                 "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
-                params![1_i64, expected.as_ref(), now],
+                params![1_i64, expected_v1.as_ref(), now],
             )?;
+            apply_migration_v2(&transaction)?;
         }
-        [(1, checksum)] if checksum.as_slice() == expected.as_ref() => {}
-        [(version, _)] if *version != 1 => {
-            return Err(StoreError::UnsupportedSchemaVersion(*version));
+        [(1, checksum)] if checksum.as_slice() == expected_v1.as_ref() => {
+            apply_migration_v2(&transaction)?;
         }
+        [(1, checksum_v1), (2, checksum_v2)]
+            if checksum_v1.as_slice() == expected_v1.as_ref()
+                && checksum_v2.as_slice() == expected_v2.as_ref() => {}
         _ => return Err(StoreError::MigrationChecksumMismatch),
     }
-
     transaction.commit()?;
     Ok(())
+}
+
+fn apply_migration_v2(transaction: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    transaction.execute_batch(MIGRATION_V2)?;
+    let now = current_unix_seconds()?;
+    let checksum = digest(&SHA256, MIGRATION_V2.as_bytes());
+    transaction.execute(
+        "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
+        params![2_i64, checksum.as_ref(), now],
+    )?;
+    Ok(())
+}
+
+fn current_unix_seconds() -> Result<i64, StoreError> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| StoreError::ClockBeforeEpoch)?
+        .as_secs();
+    i64::try_from(now).map_err(|_| StoreError::ClockBeforeEpoch)
 }
 
 #[cfg(test)]
@@ -583,7 +661,7 @@ mod tests {
     fn opens_with_required_sqlite_runtime_settings_and_schema() {
         let directory = TestDirectory::new();
         let store = DurableStore::open(directory.path()).expect("open durable store");
-        assert_eq!(store.schema_version().expect("schema version"), 1);
+        assert_eq!(store.schema_version().expect("schema version"), 2);
         assert!(
             parse_sqlite_version(store.sqlite_version()).expect("version") >= MIN_SQLITE_VERSION
         );
@@ -616,6 +694,233 @@ mod tests {
             DurableStore::open(directory.path()),
             Err(StoreError::MigrationChecksumMismatch)
         ));
+    }
+
+    #[test]
+    fn existing_v1_database_is_upgraded_atomically_to_v2() {
+        let directory = TestDirectory::new();
+        let database_path = directory.path().join(DATABASE_FILE);
+        {
+            let connection = Connection::open(&database_path).expect("create v1 database");
+            connection
+                .execute_batch(MIGRATION_V1)
+                .expect("apply v1 schema");
+            connection.execute(
+                "INSERT INTO principals(principal_id, status, created_at) VALUES ('legacy-p1', 'active', 1)",
+                [],
+            ).expect("insert legacy principal");
+            connection
+                .execute_batch(
+                    "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY CHECK (version > 0),
+                    checksum BLOB NOT NULL CHECK (length(checksum) = 32),
+                    applied_at INTEGER NOT NULL CHECK (applied_at >= 0)
+                ) STRICT;",
+                )
+                .expect("create migration history");
+            let checksum = digest(&SHA256, MIGRATION_V1.as_bytes());
+            connection.execute(
+                "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (1, ?1, 1)",
+                params![checksum.as_ref()],
+            ).expect("record v1 migration");
+        }
+        fs::set_permissions(&database_path, fs::Permissions::from_mode(0o600))
+            .expect("restrict v1 database permissions");
+
+        let store = DurableStore::open(directory.path()).expect("upgrade v1 database");
+        assert_eq!(store.schema_version().expect("schema version"), 2);
+        let connection = store.connection.lock().expect("connection lock");
+        let trust_epoch: i64 = connection
+            .query_row(
+                "SELECT trust_epoch FROM principals WHERE principal_id = 'legacy-p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read migrated trust epoch");
+        assert_eq!(trust_epoch, 1);
+    }
+
+    #[test]
+    fn migration_v2_checksum_is_verified_on_reopen() {
+        let directory = TestDirectory::new();
+        {
+            let store = DurableStore::open(directory.path()).expect("open");
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute(
+                    "UPDATE schema_migrations SET checksum = zeroblob(32) WHERE version = 2",
+                    [],
+                )
+                .expect("tamper v2 migration checksum");
+        }
+        assert!(matches!(
+            DurableStore::open(directory.path()),
+            Err(StoreError::MigrationChecksumMismatch)
+        ));
+    }
+
+    #[test]
+    fn schema_v2_tracks_trust_epoch_and_denial_events_cannot_issue_grants() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        assert_eq!(store.schema_version().expect("schema version"), 2);
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        let epoch: i64 = connection
+            .query_row(
+                "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read initial trust epoch");
+        assert_eq!(epoch, 1);
+        connection
+            .execute(
+                "UPDATE principals SET trust_epoch = 2 WHERE principal_id = 'p1'",
+                [],
+            )
+            .expect("advance trust epoch");
+        assert!(
+            connection
+                .execute(
+                    "UPDATE principals SET trust_epoch = 1 WHERE principal_id = 'p1'",
+                    [],
+                )
+                .is_err()
+        );
+        assert!(
+            connection
+                .execute(
+                    "UPDATE principals SET trust_epoch = 2 WHERE principal_id = 'p1'",
+                    [],
+                )
+                .is_err()
+        );
+
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+        connection
+            .execute(
+                "INSERT INTO approval_challenges(
+                challenge_id, challenge_digest, principal_id, credential_id_digest,
+                request_id, session_id, purpose, scope_digest, trust_epoch,
+                expires_at, consumed_at, created_at
+            ) VALUES ('ch-deny', zeroblob(32), 'p1', ?1, 'req-deny', 'session-deny',
+                      'authentication', zeroblob(32), 2, 100, 2, 1)",
+                params![[0x11_u8; 32].as_slice()],
+            )
+            .expect("insert consumed denial challenge");
+        connection
+            .execute(
+                "INSERT INTO authorization_events(
+                event_id, challenge_id, request_id, principal_id, credential_id_digest,
+                scope_digest, trust_epoch, created_at, outcome, denial_reason
+            ) VALUES ('event-deny', 'ch-deny', 'req-deny', 'p1', ?1, zeroblob(32),
+                      2, 3, 'deny', 'policy_denied')",
+                params![[0x11_u8; 32].as_slice()],
+            )
+            .expect("insert denial event");
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO grants(
+                grant_id, authorization_event_id, request_id, scope_digest,
+                generation, expires_at, created_at
+            ) VALUES ('grant-deny', 'event-deny', 'req-deny', zeroblob(32), 1, 100, 3)",
+                    [],
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn principal_and_credential_revocation_advance_trust_epoch() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+
+        connection
+            .execute(
+                "UPDATE credentials SET revoked_at = 5 WHERE credential_id = 'c1'",
+                [],
+            )
+            .expect("revoke credential");
+        let after_credential_revoke: i64 = connection
+            .query_row(
+                "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read credential-revocation epoch");
+        assert_eq!(after_credential_revoke, 2);
+
+        connection
+            .execute(
+                "UPDATE principals SET status = 'revoked' WHERE principal_id = 'p1'",
+                [],
+            )
+            .expect("revoke principal");
+        let after_principal_revoke: i64 = connection
+            .query_row(
+                "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read principal-revocation epoch");
+        assert_eq!(after_principal_revoke, 3);
+        assert!(
+            connection
+                .execute(
+                    "UPDATE principals SET status = 'active' WHERE principal_id = 'p1'",
+                    [],
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn authorization_event_outcome_requires_a_bounded_denial_reason() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+        connection
+            .execute(
+                "INSERT INTO approval_challenges(
+                challenge_id, challenge_digest, principal_id, credential_id_digest,
+                request_id, session_id, purpose, scope_digest, trust_epoch,
+                expires_at, consumed_at, created_at
+            ) VALUES ('ch1', zeroblob(32), 'p1', ?1, 'req1', 'session1',
+                      'authentication', zeroblob(32), 1, 100, 2, 1)",
+                params![[0x11_u8; 32].as_slice()],
+            )
+            .expect("insert consumed challenge");
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO authorization_events(
+                event_id, challenge_id, request_id, principal_id, credential_id_digest,
+                scope_digest, trust_epoch, created_at, outcome
+            ) VALUES ('event-invalid', 'ch1', 'req1', 'p1', ?1, zeroblob(32),
+                      1, 3, 'deny')",
+                    params![[0x11_u8; 32].as_slice()],
+                )
+                .is_err()
+        );
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO authorization_events(
+                event_id, challenge_id, request_id, principal_id, credential_id_digest,
+                scope_digest, trust_epoch, created_at, outcome, denial_reason
+            ) VALUES ('event-invalid-reason', 'ch1', 'req1', 'p1', ?1, zeroblob(32),
+                      1, 3, 'deny', 'unbounded-client-text')",
+                    params![[0x11_u8; 32].as_slice()],
+                )
+                .is_err()
+        );
     }
 
     #[test]
