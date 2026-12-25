@@ -36,7 +36,7 @@ The runtime directory must be service-owned, non-symlinked, and not group/world 
 
 ## 3. Current wire protocol
 
-The initial protocol is version 1, one request per connection, with a four-byte big-endian length prefix and a maximum 16 KiB JSON payload. Unknown fields and duplicate fields are rejected. Requests have a fixed version, operation, and optional bounded agent correlation string. Correlation metadata is discarded; it is never a request ID, authorization key, idempotency key, or lookup authority.
+The initial protocol is version 1, one request per connection, with a four-byte big-endian length prefix and a maximum 16 KiB JSON payload. Unknown fields and duplicate fields are rejected. Each accepted connection runs in a worker with a two-second read/write timeout. Worker budgets are independently bounded: eight agent workers and four approval-client workers. Saturating the agent budget cannot consume approval-client worker slots; connections beyond a channel's limit are dropped without spawning another thread. Requests have a fixed version, operation, and optional bounded agent correlation string. Correlation metadata is discarded; it is never a request ID, authorization key, idempotency key, or lookup authority.
 
 Allowed operations today:
 
@@ -84,7 +84,7 @@ The unit does not grant device access to `/dev/uhid` and does not implement the 
 
 Before any authorizing endpoint is enabled:
 
-1. Complete filesystem-level verification of root-owned config loading in the packaged service environment. Current tests cover strict TOML parsing, duplicate/unknown config fields, UID separation, actual Unix peer credentials, socket mode, protected socket-parent rejection, message framing, size limits, duplicate-field rejection, and fail-closed status.
+1. Complete filesystem-level verification of root-owned config loading in the packaged service environment. Current tests cover strict TOML parsing, duplicate/unknown config fields, UID separation, actual Unix peer credentials, socket mode, protected socket-parent rejection, independent bounded channel budgets, worker-slot release, message framing, size limits, duplicate-field rejection, and fail-closed status.
 2. Add a local approval client and a reviewed non-ambient session design. No cookies, CORS, URL tokens, browser persistent storage, or ambient approval credentials.
 3. Wire the canonical authorization document and ASCII-safe preview into a trusted presentation path; complete the B8 display-integrity adversarial tests.
 4. Integrate the exact 32-byte library challenge with the host challenge binding and full principal/session/request/host/purpose/trust-epoch/document binding.
@@ -96,7 +96,7 @@ Before any authorizing endpoint is enabled:
 ## 8. Current checkpoint
 
 - Service package and source are isolated from the Guardian reviewer binary.
-- The process has separate agent and approval Unix sockets with kernel peer-credential checks.
+- The process has separate agent and approval Unix sockets with kernel peer-credential checks and independently bounded worker pools (8 agent / 4 approval connections).
 - The service has no network listener and cannot authorize or issue grants.
 - The systemd unit and strict root-owned configuration contract are templates, not installed deployment evidence.
 - **VERIFIED on service head `93912cd00824c157be55dec8eaa563127a8627d9`:** both backend toolchains pass formatting, check, tests, and Clippy. Each backend reports 7 adapter tests and 13 service tests passing.
