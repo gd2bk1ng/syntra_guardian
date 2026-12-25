@@ -265,7 +265,7 @@ pub fn run(config: ServiceConfig, service_uid: u32, backend_id: &'static str) ->
     }
 }
 
-struct ConnectionGuard(Arc<std::sync::atomic::AtomicUsize>);
+struct ConnectionGuard(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
 impl Drop for ConnectionGuard {
     fn drop(&mut self) {
@@ -278,7 +278,7 @@ fn spawn_connection(
     channel: Channel,
     policy: PeerPolicy,
     backend_id: &'static str,
-    active: Arc<std::sync::atomic::AtomicUsize>,
+    active: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     limit: usize,
 ) {
     if active
