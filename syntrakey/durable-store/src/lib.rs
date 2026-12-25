@@ -875,13 +875,13 @@ impl DurableStore {
         }
 
         let mut denial = None;
-        if challenge.challenge_digest.as_slice() != commit.challenge_digest
+        if challenge.challenge_digest.as_slice() != commit.challenge_digest.as_slice()
             || challenge.principal_id != commit.principal_id
             || challenge.credential_id_digest.as_deref()
                 != Some(commit.credential_id_digest.as_slice())
             || challenge.request_id != commit.request_id
             || challenge.session_id != commit.session_id
-            || challenge.request_digest.as_slice() != commit.request_digest
+            || challenge.request_digest.as_slice() != commit.request_digest.as_slice()
         {
             denial = Some(AuthenticationDenialReason::ChallengeBindingMismatch);
         } else if challenge.scope_digest.as_slice() != commit.scope_digest {
@@ -1087,6 +1087,124 @@ impl DurableStore {
             Err(StoreError::IntegrityCheckFailed(result))
         }
     }
+}
+
+struct StoredChallenge {
+    challenge_digest: Vec<u8>,
+    principal_id: String,
+    credential_id_digest: Option<Vec<u8>>,
+    request_id: String,
+    session_id: String,
+    purpose: String,
+    scope_digest: Vec<u8>,
+    trust_epoch: i64,
+    expires_at: i64,
+    consumed_at: Option<i64>,
+    request_digest: Vec<u8>,
+}
+
+fn valid_identifier(value: &str, maximum: usize) -> bool {
+    !value.is_empty()
+        && value.len() <= maximum
+        && value.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+fn valid_digest(value: &[u8; 32]) -> bool {
+    value.iter().any(|byte| *byte != 0)
+}
+
+fn append_field(target: &mut Vec<u8>, field: &[u8]) {
+    target.extend_from_slice(&(field.len() as u64).to_be_bytes());
+    target.extend_from_slice(field);
+}
+
+fn authentication_payload_digest(
+    challenge: &StoredChallenge,
+    outcome: &str,
+    denial_reason: Option<&str>,
+    update: &VerifiedCredentialUpdate,
+    created_at: i64,
+) -> ring::digest::Digest {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(b"syntrakey-auth-decision-v1\0");
+    append_field(&mut payload, challenge.challenge_digest.as_slice());
+    append_field(&mut payload, challenge.principal_id.as_bytes());
+    append_field(&mut payload, challenge.credential_id_digest.as_deref().unwrap_or_default());
+    append_field(&mut payload, challenge.request_id.as_bytes());
+    append_field(&mut payload, challenge.session_id.as_bytes());
+    append_field(&mut payload, challenge.request_digest.as_slice());
+    append_field(&mut payload, challenge.scope_digest.as_slice());
+    payload.extend_from_slice(&challenge.trust_epoch.to_be_bytes());
+    append_field(&mut payload, outcome.as_bytes());
+    append_field(&mut payload, denial_reason.unwrap_or_default().as_bytes());
+    payload.extend_from_slice(&update.sign_count.to_be_bytes());
+    payload.push(u8::from(update.backup_eligible));
+    payload.push(u8::from(update.backup_state));
+    payload.push(u8::from(update.user_verified));
+    let state_digest = digest(&SHA256, update.credential_state.as_slice());
+    append_field(&mut payload, state_digest.as_ref());
+    payload.extend_from_slice(&created_at.to_be_bytes());
+    digest(&SHA256, &payload)
+}
+
+fn append_evidence_event(
+    transaction: &rusqlite::Transaction<'_>,
+    event_id: &str,
+    event_type: &str,
+    entity_id: &str,
+    payload_digest: &[u8],
+    created_at: i64,
+) -> Result<(), StoreError> {
+    let latest: Option<(i64, Vec<u8>)> = transaction
+        .query_row(
+            "SELECT sequence, event_digest FROM evidence_events
+             ORDER BY sequence DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (sequence, previous_digest) = match latest {
+        Some((sequence, digest_bytes)) => (
+            sequence
+                .checked_add(1)
+                .ok_or(StoreError::InvalidInput("evidence sequence"))?,
+            digest_bytes,
+        ),
+        None => (1, vec![0_u8; 32]),
+    };
+    if previous_digest.len() != 32 || payload_digest.len() != 32 {
+        return Err(StoreError::IntegrityCheckFailed(
+            "evidence digest length is invalid".to_owned(),
+        ));
+    }
+
+    let mut envelope = Vec::new();
+    envelope.extend_from_slice(b"syntrakey-evidence-chain-v1\0");
+    envelope.extend_from_slice(&sequence.to_be_bytes());
+    append_field(&mut envelope, previous_digest.as_slice());
+    append_field(&mut envelope, payload_digest);
+    append_field(&mut envelope, event_type.as_bytes());
+    append_field(&mut envelope, entity_id.as_bytes());
+    envelope.extend_from_slice(&created_at.to_be_bytes());
+    let event_digest = digest(&SHA256, &envelope);
+
+    transaction.execute(
+        "INSERT INTO evidence_events(
+            sequence, event_id, event_type, entity_id, payload_digest,
+            previous_digest, event_digest, created_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            sequence,
+            event_id,
+            event_type,
+            entity_id,
+            payload_digest,
+            previous_digest,
+            event_digest.as_ref(),
+            created_at,
+        ],
+    )?;
+    Ok(())
 }
 
 fn parse_sqlite_version(value: &str) -> Option<(u32, u32, u32)> {
