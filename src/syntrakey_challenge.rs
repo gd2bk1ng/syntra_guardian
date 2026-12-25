@@ -20,6 +20,11 @@ use ring::rand::{SecureRandom, SystemRandom};
 
 const CHALLENGE_BYTES: usize = 32;
 const MAX_LIFETIME: Duration = Duration::from_secs(120);
+// Absolute ceilings prevent operator configuration from disabling memory bounds.
+const MAX_TOTAL_CHALLENGES: usize = 4_096;
+const MAX_PER_PRINCIPAL: usize = 256;
+const MAX_PER_REQUEST: usize = 1;
+const MAX_PER_HOST: usize = 1_024;
 const MAX_BINDING_ID_BYTES: usize = 128;
 const MAX_RP_ID_BYTES: usize = 253;
 const MAX_ORIGIN_BYTES: usize = 512;
@@ -86,7 +91,14 @@ pub(crate) struct ChallengeLimits {
 
 impl ChallengeLimits {
     fn is_valid(self) -> bool {
-        self.total > 0 && self.per_principal > 0 && self.per_request > 0 && self.per_host > 0
+        self.total > 0
+            && self.total <= MAX_TOTAL_CHALLENGES
+            && self.per_principal > 0
+            && self.per_principal <= MAX_PER_PRINCIPAL
+            && self.per_request > 0
+            && self.per_request <= MAX_PER_REQUEST
+            && self.per_host > 0
+            && self.per_host <= MAX_PER_HOST
     }
 }
 
@@ -690,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn invalid_lifetime_and_zero_limits_are_rejected() {
+    fn invalid_lifetime_and_capacity_limits_are_rejected() {
         let clock = FakeClock::new();
         assert!(matches!(
             ChallengeStore::new(clock.clone(), Duration::ZERO, limits()),
@@ -706,6 +718,18 @@ mod tests {
             ChallengeStore::new(FakeClock::new(), Duration::from_secs(120), invalid_limits),
             Err(ChallengeError::InvalidConfiguration)
         ));
+
+        for oversized in [
+            ChallengeLimits { total: MAX_TOTAL_CHALLENGES + 1, per_principal: 1, per_request: 1, per_host: 1 },
+            ChallengeLimits { total: 1, per_principal: MAX_PER_PRINCIPAL + 1, per_request: 1, per_host: 1 },
+            ChallengeLimits { total: 1, per_principal: 1, per_request: MAX_PER_REQUEST + 1, per_host: 1 },
+            ChallengeLimits { total: 1, per_principal: 1, per_request: 1, per_host: MAX_PER_HOST + 1 },
+        ] {
+            assert!(matches!(
+                ChallengeStore::new(FakeClock::new(), Duration::from_secs(120), oversized),
+                Err(ChallengeError::InvalidConfiguration)
+            ));
+        }
     }
 
     #[test]
