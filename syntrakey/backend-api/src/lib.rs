@@ -94,9 +94,13 @@ pub trait WebauthnBackend: Send + Sync {
     /// Start authentication for one previously stored credential.
     fn start_authentication(&self, credential_state: &[u8]) -> Result<CeremonyStart, BackendError>;
 
-    /// Verify the assertion and return the updated credential state.
-    /// Guardian must reject false user verification and serialize credential
-    /// counter updates with challenge consumption and revocation checks.
+    /// Verify the assertion and return an adapter-owned result for a
+    /// cryptographically verified assertion. A result with user_verified=false
+    /// is a verified assertion that fails Guardian's UV policy, not a successful
+    /// authorization; the coordinator must deny it and may record a one-shot
+    /// denial. Invalid signatures and malformed assertions return an error.
+    /// Credential counter updates must be committed atomically with challenge
+    /// consumption and revocation checks.
     fn finish_authentication(
         &self,
         ceremony_id: CeremonyId,
