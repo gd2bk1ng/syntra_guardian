@@ -300,7 +300,6 @@ WHEN NOT EXISTS (
 BEGIN SELECT RAISE(ABORT, 'grant requires a matching allowed authorization event'); END;
 "#;
 
-
 #[derive(Debug)]
 pub enum StoreError {
     Io(std::io::Error),
@@ -541,7 +540,9 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
         Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
     })?;
     let mut applied = Vec::new();
-    for row in rows { applied.push(row?); }
+    for row in rows {
+        applied.push(row?);
+    }
     drop(statement);
 
     let expected_v1 = digest(&SHA256, MIGRATION_V1.as_bytes());
@@ -701,18 +702,22 @@ mod tests {
         let database_path = directory.path().join(DATABASE_FILE);
         {
             let connection = Connection::open(&database_path).expect("create v1 database");
-            connection.execute_batch(MIGRATION_V1).expect("apply v1 schema");
+            connection
+                .execute_batch(MIGRATION_V1)
+                .expect("apply v1 schema");
             connection.execute(
                 "INSERT INTO principals(principal_id, status, created_at) VALUES ('legacy-p1', 'active', 1)",
                 [],
             ).expect("insert legacy principal");
-            connection.execute_batch(
-                "CREATE TABLE schema_migrations (
+            connection
+                .execute_batch(
+                    "CREATE TABLE schema_migrations (
                     version INTEGER PRIMARY KEY CHECK (version > 0),
                     checksum BLOB NOT NULL CHECK (length(checksum) = 32),
                     applied_at INTEGER NOT NULL CHECK (applied_at >= 0)
-                ) STRICT;"
-            ).expect("create migration history");
+                ) STRICT;",
+                )
+                .expect("create migration history");
             let checksum = digest(&SHA256, MIGRATION_V1.as_bytes());
             connection.execute(
                 "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (1, ?1, 1)",
@@ -725,11 +730,13 @@ mod tests {
         let store = DurableStore::open(directory.path()).expect("upgrade v1 database");
         assert_eq!(store.schema_version().expect("schema version"), 2);
         let connection = store.connection.lock().expect("connection lock");
-        let trust_epoch: i64 = connection.query_row(
-            "SELECT trust_epoch FROM principals WHERE principal_id = 'legacy-p1'",
-            [],
-            |row| row.get(0),
-        ).expect("read migrated trust epoch");
+        let trust_epoch: i64 = connection
+            .query_row(
+                "SELECT trust_epoch FROM principals WHERE principal_id = 'legacy-p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read migrated trust epoch");
         assert_eq!(trust_epoch, 1);
     }
 
@@ -739,10 +746,12 @@ mod tests {
         {
             let store = DurableStore::open(directory.path()).expect("open");
             let connection = store.connection.lock().expect("connection lock");
-            connection.execute(
-                "UPDATE schema_migrations SET checksum = zeroblob(32) WHERE version = 2",
-                [],
-            ).expect("tamper v2 migration checksum");
+            connection
+                .execute(
+                    "UPDATE schema_migrations SET checksum = zeroblob(32) WHERE version = 2",
+                    [],
+                )
+                .expect("tamper v2 migration checksum");
         }
         assert!(matches!(
             DurableStore::open(directory.path()),
@@ -757,20 +766,36 @@ mod tests {
         assert_eq!(store.schema_version().expect("schema version"), 2);
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
-        let epoch: i64 = connection.query_row(
-            "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
-            [], |row| row.get(0),
-        ).expect("read initial trust epoch");
+        let epoch: i64 = connection
+            .query_row(
+                "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read initial trust epoch");
         assert_eq!(epoch, 1);
-        connection.execute(
-            "UPDATE principals SET trust_epoch = 2 WHERE principal_id = 'p1'", [],
-        ).expect("advance trust epoch");
-        assert!(connection.execute(
-            "UPDATE principals SET trust_epoch = 1 WHERE principal_id = 'p1'", [],
-        ).is_err());
-        assert!(connection.execute(
-            "UPDATE principals SET trust_epoch = 2 WHERE principal_id = 'p1'", [],
-        ).is_err());
+        connection
+            .execute(
+                "UPDATE principals SET trust_epoch = 2 WHERE principal_id = 'p1'",
+                [],
+            )
+            .expect("advance trust epoch");
+        assert!(
+            connection
+                .execute(
+                    "UPDATE principals SET trust_epoch = 1 WHERE principal_id = 'p1'",
+                    [],
+                )
+                .is_err()
+        );
+        assert!(
+            connection
+                .execute(
+                    "UPDATE principals SET trust_epoch = 2 WHERE principal_id = 'p1'",
+                    [],
+                )
+                .is_err()
+        );
 
         insert_credential(&connection, 1, 0, 0).expect("insert credential");
         connection.execute(
@@ -807,29 +832,43 @@ mod tests {
         insert_principal(&connection);
         insert_credential(&connection, 1, 0, 0).expect("insert credential");
 
-        connection.execute(
-            "UPDATE credentials SET revoked_at = 5 WHERE credential_id = 'c1'",
-            [],
-        ).expect("revoke credential");
-        let after_credential_revoke: i64 = connection.query_row(
-            "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
-            [], |row| row.get(0),
-        ).expect("read credential-revocation epoch");
+        connection
+            .execute(
+                "UPDATE credentials SET revoked_at = 5 WHERE credential_id = 'c1'",
+                [],
+            )
+            .expect("revoke credential");
+        let after_credential_revoke: i64 = connection
+            .query_row(
+                "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read credential-revocation epoch");
         assert_eq!(after_credential_revoke, 2);
 
-        connection.execute(
-            "UPDATE principals SET status = 'revoked' WHERE principal_id = 'p1'",
-            [],
-        ).expect("revoke principal");
-        let after_principal_revoke: i64 = connection.query_row(
-            "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
-            [], |row| row.get(0),
-        ).expect("read principal-revocation epoch");
+        connection
+            .execute(
+                "UPDATE principals SET status = 'revoked' WHERE principal_id = 'p1'",
+                [],
+            )
+            .expect("revoke principal");
+        let after_principal_revoke: i64 = connection
+            .query_row(
+                "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read principal-revocation epoch");
         assert_eq!(after_principal_revoke, 3);
-        assert!(connection.execute(
-            "UPDATE principals SET status = 'active' WHERE principal_id = 'p1'",
-            [],
-        ).is_err());
+        assert!(
+            connection
+                .execute(
+                    "UPDATE principals SET status = 'active' WHERE principal_id = 'p1'",
+                    [],
+                )
+                .is_err()
+        );
     }
 
     #[test]
