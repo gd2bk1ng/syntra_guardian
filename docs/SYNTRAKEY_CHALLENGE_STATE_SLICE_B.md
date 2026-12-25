@@ -11,7 +11,7 @@ This checkpoint adds `src/syntrakey_challenge.rs` as a private, independently te
 - Bounds identifier, RP-ID, and origin fields before storing state; control characters are rejected.
 - Binds each challenge to the exact session ID, request ID, principal ID, host ID, coordinator audience, purpose, trust epoch, credential-ID digest for assertions, canonical document digest, RP ID, and origin. Registration bindings cannot carry an existing credential reference.
 - Uses an injectable monotonic clock for challenge deadlines. The lifetime is explicitly configured and constrained to 1–120 seconds; the caller chooses the intended default (the existing design specifies 120 seconds).
-- Requires explicit capacity limits for total outstanding challenges and per-principal, per-request, and per-host outstanding challenges. No implicit capacity policy is introduced.
+- Requires explicit capacity limits for total outstanding challenges and per-principal, per-request, and per-host outstanding challenges, with hard ceilings of 4,096 total, 256 per principal, one per request, and 1,024 per host. Operator configuration cannot raise these ceilings; this bounds worst-case in-memory state even when configuration is incorrect.
 - Serializes challenge-map expiry check, exact-binding comparison, and one-time removal under one mutex. Concurrent consumers of the same challenge therefore have at most one successful consume. This mutex does not serialize credential revocation or trusted-UTC document expiry; the eventual coordinator must place those checks and challenge consumption under one shared final-decision boundary.
 - Supports invalidation by principal, credential, session, request, and host trust-epoch change, plus expiry reaping.
 - Treats poisoned state as unavailable and fails closed.
@@ -32,9 +32,13 @@ This API does not itself parse browser options, validate base64url, or prove tha
 
 ## Test plan in this checkpoint
 
-The module includes unit tests for successful one-time use, replay, wrong-purpose/binding rejection without burning the legitimate challenge, exact monotonic expiry, principal/credential/session/request invalidation, trust-epoch invalidation, registration-versus-authentication purpose rules, per-request/per-principal/per-host capacity limits, invalid configuration and oversized bindings, concurrent consumption, malformed challenge length, and automatic/explicit expiry reaping.
+The module includes unit tests for successful one-time use, replay, wrong-purpose/binding rejection without burning the legitimate challenge, exact monotonic expiry, principal/credential/session/request invalidation, trust-epoch invalidation, registration-versus-authentication purpose rules, per-request/per-principal/per-host capacity limits, invalid configuration (including each absolute capacity ceiling) and oversized bindings, concurrent consumption, malformed challenge length, and automatic/explicit expiry reaping.
 
 CI must verify formatting, compilation, unit tests, Clippy, the declared Rust 1.88 MSRV, CodeQL, and dependency/license policy before this checkpoint is considered verified. A passing CI run proves this isolated code compiles and its tests pass; it does not prove WebAuthn handler integration or production readiness.
+
+## Capacity policy
+
+The constructor rejects zero limits and any configured value above the hard ceilings: `total <= 4,096`, `per_principal <= 256`, `per_request <= 1`, and `per_host <= 1,024`. These are defensive maxima, not recommended deployment targets. The service/coordinator must choose smaller operational values based on measured memory and expected concurrent ceremonies. The one-per-request limit intentionally prevents multiple live challenges for the same immutable request context.
 
 ## Next gates
 
