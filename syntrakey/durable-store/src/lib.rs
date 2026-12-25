@@ -682,6 +682,40 @@ mod tests {
     }
 
     #[test]
+    fn existing_v1_database_is_upgraded_atomically_to_v2() {
+        let directory = TestDirectory::new();
+        let database_path = directory.path().join(DATABASE_FILE);
+        {
+            let connection = Connection::open(&database_path).expect("create v1 database");
+            connection.execute_batch(MIGRATION_V1).expect("apply v1 schema");
+            connection.execute_batch(
+                "CREATE TABLE schema_migrations (
+                    version INTEGER PRIMARY KEY CHECK (version > 0),
+                    checksum BLOB NOT NULL CHECK (length(checksum) = 32),
+                    applied_at INTEGER NOT NULL CHECK (applied_at >= 0)
+                ) STRICT;"
+            ).expect("create migration history");
+            let checksum = digest(&SHA256, MIGRATION_V1.as_bytes());
+            connection.execute(
+                "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (1, ?1, 1)",
+                params![checksum.as_ref()],
+            ).expect("record v1 migration");
+        }
+        fs::set_permissions(&database_path, fs::Permissions::from_mode(0o600))
+            .expect("restrict v1 database permissions");
+
+        let store = DurableStore::open(directory.path()).expect("upgrade v1 database");
+        assert_eq!(store.schema_version().expect("schema version"), 2);
+        let connection = store.connection.lock().expect("connection lock");
+        let trust_epoch: i64 = connection.query_row(
+            "SELECT trust_epoch FROM principals LIMIT 1",
+            [],
+            |row| row.get(0),
+        ).unwrap_or(1);
+        assert_eq!(trust_epoch, 1);
+    }
+
+    #[test]
     fn migration_v2_checksum_is_verified_on_reopen() {
         let directory = TestDirectory::new();
         {
