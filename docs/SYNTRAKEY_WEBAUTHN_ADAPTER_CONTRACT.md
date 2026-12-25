@@ -1,6 +1,6 @@
 # SyntraKey WebAuthn Adapter Contract
 
-**Status:** Design gate for the next implementation slice. This document does not claim that either backend is integrated or production-ready.
+**Status:** Adapter implementation in progress. Both isolated backend crates now share a concrete high-level WebAuthn adapter, but durable ceremony storage, parity/security tests, production ingress integration, and hardware validation remain open. This is not production-ready.
 
 ## 1. Protocol role
 
@@ -24,9 +24,17 @@ registration/authentication results. Both isolated backend packages depend on
 and re-export this contract. The interface crate is compiled and tested under
 the stable and Rust 1.88 CI jobs.
 
-This is an interface foundation only: the two adapter crates still contain
-compatibility probes and do not yet implement the trait or verify browser
-responses. Do not treat the new API crate as a completed verifier.
+The two backend crates now compile the shared high-level implementation from
+`syntrakey/backends/shared/adapter.rs`. It starts passkey registration and
+authentication, retains typed library state in a bounded process-local map,
+extracts the exact 32-byte challenge from browser options, verifies browser
+responses through the library, enforces verified UV, and returns updated
+credential state plus counter and backup flags. Both packages remain isolated
+so each resolves only its pinned verifier line.
+
+The current map is process-local and cannot provide restart or multi-worker
+replay protection. This is an implementation slice for isolated validation,
+not the production relying-party service.
 
 
 The two isolated packages must expose one backend-neutral contract while keeping the concrete dependency types private to each package.
@@ -39,7 +47,9 @@ The reviewed high-level flow is:
 - Finish authentication with `finish_passkey_authentication`; only a successful cryptographic result may proceed to SyntraKey's final policy boundary.
 - Require `AuthenticationResult::user_verified()` to be true. The library's assertion verification enforces user presence; Guardian still explicitly checks the returned verified UV result.
 
-The adapter contract must not leak concrete 0.5.5/0.6.3 types into Guardian's shared policy layer. Normalize only the minimum verified facts needed by that layer: credential identifier, verified user-verification result, counter/update information, and an opaque backend ceremony-state handle.
+The adapter contract must not leak concrete 0.5.5/0.6.3 types into Guardian's shared policy layer. Normalize only verified facts needed by policy: credential identifier, user-verification result, counter, backup eligibility (BE), backup state (BS), updated credential state, and an opaque ceremony handle.
+
+The safe high-level `Passkey` API does not expose registration-time BE/BS directly. The adapter returns BE/BS from the first successful assertion. Production enrollment must therefore keep the credential pending until that assertion is verified and the explicit synchronization policy is applied. BE indicates potential multi-device/sync eligibility; BS indicates current backup state. Do not assume a passkey is hardware-bound.
 
 Do not use the security-key convenience flow without a separately reviewed configuration proof. The 0.5.5 source review found security-key helpers default to UV Preferred, while the generic passkey flow defaults to Required. Preferred is incompatible with Guardian's mandatory-UV policy. A passkey flow must still be exercised with the selected roaming YubiKey and supported browsers; its use must not imply that every browser classifies the authenticator as intended.
 
