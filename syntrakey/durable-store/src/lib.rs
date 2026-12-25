@@ -1,0 +1,605 @@
+//! Isolated, single-host durable state foundation for SyntraKey.
+//!
+//! This crate owns its SQLite connection and schema. It deliberately exposes
+//! no raw connection, arbitrary SQL, grant issuance, or authorization API.
+//! This checkpoint establishes safe startup checks, deterministic migrations,
+//! schema constraints, and integrity inspection. It is not wired to RP ingress.
+
+#![forbid(unsafe_code)]
+#![cfg(unix)]
+
+use std::error::Error;
+use std::fmt::{Display, Formatter};
+use std::fs::{self, OpenOptions};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use ring::digest::{digest, SHA256};
+use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+use rustix::process::geteuid;
+
+const DATABASE_FILE: &str = "syntrakey.sqlite3";
+const MIN_SQLITE_VERSION: (u32, u32, u32) = (3, 55, 0);
+const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
+
+const MIGRATION_V1: &str = r#"
+CREATE TABLE store_metadata (
+    key TEXT PRIMARY KEY NOT NULL,
+    value BLOB NOT NULL
+) STRICT;
+
+CREATE TABLE principals (
+    principal_id TEXT PRIMARY KEY NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('active', 'revoked')),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0)
+) STRICT;
+
+CREATE TABLE credentials (
+    credential_id TEXT PRIMARY KEY NOT NULL,
+    principal_id TEXT NOT NULL REFERENCES principals(principal_id),
+    credential_id_digest BLOB NOT NULL UNIQUE CHECK (length(credential_id_digest) = 32),
+    public_key BLOB NOT NULL CHECK (length(public_key) > 0),
+    sign_count INTEGER NOT NULL CHECK (sign_count BETWEEN 0 AND 4294967295),
+    backup_eligible INTEGER NOT NULL CHECK (backup_eligible IN (0, 1)),
+    backup_state INTEGER NOT NULL CHECK (backup_state IN (0, 1)),
+    state_version INTEGER NOT NULL CHECK (state_version > 0),
+    revoked_at INTEGER CHECK (revoked_at IS NULL OR revoked_at >= 0),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0),
+    CHECK (backup_eligible = 1 OR backup_state = 0)
+) STRICT;
+
+CREATE TRIGGER credentials_backup_eligibility_immutable
+BEFORE UPDATE OF backup_eligible ON credentials
+WHEN NEW.backup_eligible IS NOT OLD.backup_eligible
+BEGIN
+    SELECT RAISE(ABORT, 'backup eligibility is immutable');
+END;
+
+CREATE TRIGGER credentials_revocation_monotonic
+BEFORE UPDATE OF revoked_at ON credentials
+WHEN OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NOT OLD.revoked_at
+BEGIN
+    SELECT RAISE(ABORT, 'credential revocation is monotonic');
+END;
+
+CREATE TABLE approval_challenges (
+    challenge_id TEXT PRIMARY KEY NOT NULL,
+    challenge_digest BLOB NOT NULL UNIQUE CHECK (length(challenge_digest) = 32),
+    principal_id TEXT NOT NULL REFERENCES principals(principal_id),
+    credential_id_digest BLOB REFERENCES credentials(credential_id_digest),
+    request_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    purpose TEXT NOT NULL CHECK (purpose IN ('registration', 'authentication')),
+    scope_digest BLOB NOT NULL CHECK (length(scope_digest) = 32),
+    trust_epoch INTEGER NOT NULL CHECK (trust_epoch > 0),
+    expires_at INTEGER NOT NULL CHECK (expires_at >= 0),
+    consumed_at INTEGER CHECK (consumed_at IS NULL OR consumed_at >= 0),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0),
+    CHECK (
+        (purpose = 'registration' AND credential_id_digest IS NULL)
+        OR (purpose = 'authentication' AND credential_id_digest IS NOT NULL)
+    )
+) STRICT;
+
+CREATE TRIGGER challenge_consumption_monotonic
+BEFORE UPDATE OF consumed_at ON approval_challenges
+WHEN OLD.consumed_at IS NOT NULL AND NEW.consumed_at IS NOT OLD.consumed_at
+BEGIN
+    SELECT RAISE(ABORT, 'challenge consumption is monotonic');
+END;
+
+CREATE TABLE authorization_events (
+    event_id TEXT PRIMARY KEY NOT NULL,
+    challenge_id TEXT NOT NULL UNIQUE REFERENCES approval_challenges(challenge_id),
+    request_id TEXT NOT NULL UNIQUE,
+    principal_id TEXT NOT NULL REFERENCES principals(principal_id),
+    credential_id_digest BLOB NOT NULL REFERENCES credentials(credential_id_digest),
+    scope_digest BLOB NOT NULL CHECK (length(scope_digest) = 32),
+    trust_epoch INTEGER NOT NULL CHECK (trust_epoch > 0),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0)
+) STRICT;
+
+CREATE TABLE grants (
+    grant_id TEXT PRIMARY KEY NOT NULL,
+    authorization_event_id TEXT NOT NULL UNIQUE REFERENCES authorization_events(event_id),
+    request_id TEXT NOT NULL UNIQUE,
+    scope_digest BLOB NOT NULL CHECK (length(scope_digest) = 32),
+    generation INTEGER NOT NULL CHECK (generation > 0),
+    expires_at INTEGER NOT NULL CHECK (expires_at >= 0),
+    revoked_at INTEGER CHECK (revoked_at IS NULL OR revoked_at >= 0),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0)
+) STRICT;
+
+CREATE TRIGGER grant_revocation_monotonic
+BEFORE UPDATE OF revoked_at ON grants
+WHEN OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NOT OLD.revoked_at
+BEGIN
+    SELECT RAISE(ABORT, 'grant revocation is monotonic');
+END;
+
+CREATE TABLE operation_reservations (
+    reservation_id TEXT PRIMARY KEY NOT NULL,
+    grant_id TEXT NOT NULL REFERENCES grants(grant_id),
+    operation_id TEXT NOT NULL UNIQUE,
+    parameters_digest BLOB NOT NULL CHECK (length(parameters_digest) = 32),
+    state TEXT NOT NULL CHECK (
+        state IN ('prepared', 'dispatched', 'completed', 'unknown', 'failed')
+    ),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0),
+    updated_at INTEGER NOT NULL CHECK (updated_at >= created_at)
+) STRICT;
+
+CREATE TABLE evidence_events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT NOT NULL UNIQUE,
+    event_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    payload_digest BLOB NOT NULL CHECK (length(payload_digest) = 32),
+    previous_digest BLOB NOT NULL CHECK (length(previous_digest) = 32),
+    event_digest BLOB NOT NULL CHECK (length(event_digest) = 32),
+    created_at INTEGER NOT NULL CHECK (created_at >= 0)
+) STRICT;
+
+CREATE TRIGGER evidence_events_no_update
+BEFORE UPDATE ON evidence_events
+BEGIN
+    SELECT RAISE(ABORT, 'evidence events are append-only');
+END;
+
+CREATE TRIGGER evidence_events_no_delete
+BEFORE DELETE ON evidence_events
+BEGIN
+    SELECT RAISE(ABORT, 'evidence events are append-only');
+END;
+
+CREATE INDEX approval_challenges_request_idx
+    ON approval_challenges(request_id, expires_at);
+CREATE INDEX credentials_principal_idx
+    ON credentials(principal_id, revoked_at);
+CREATE INDEX grants_expiry_idx
+    ON grants(expires_at, revoked_at);
+CREATE INDEX reservations_grant_idx
+    ON operation_reservations(grant_id, state);
+"#;
+
+#[derive(Debug)]
+pub enum StoreError {
+    Io(std::io::Error),
+    Sqlite(rusqlite::Error),
+    UnsafeStateDirectory,
+    UnsafeDatabaseFile,
+    UnsupportedSqliteVersion(String),
+    InvalidRuntimeSetting(&'static str),
+    MigrationChecksumMismatch,
+    UnsupportedSchemaVersion(i64),
+    IntegrityCheckFailed(String),
+    ClockBeforeEpoch,
+    Unavailable,
+}
+
+impl Display for StoreError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(_) => formatter.write_str("durable-store filesystem operation failed"),
+            Self::Sqlite(_) => formatter.write_str("durable-store SQLite operation failed"),
+            Self::UnsafeStateDirectory => formatter.write_str("state directory ownership or permissions are unsafe"),
+            Self::UnsafeDatabaseFile => formatter.write_str("database file type, ownership, or permissions are unsafe"),
+            Self::UnsupportedSqliteVersion(version) => write!(formatter, "unsupported SQLite version: {version}"),
+            Self::InvalidRuntimeSetting(setting) => write!(formatter, "SQLite runtime setting did not meet policy: {setting}"),
+            Self::MigrationChecksumMismatch => formatter.write_str("stored migration checksum does not match the embedded migration"),
+            Self::UnsupportedSchemaVersion(version) => write!(formatter, "unsupported durable-store schema version: {version}"),
+            Self::IntegrityCheckFailed(result) => write!(formatter, "SQLite integrity check failed: {result}"),
+            Self::ClockBeforeEpoch => formatter.write_str("system clock is before the Unix epoch"),
+            Self::Unavailable => formatter.write_str("durable-store connection is unavailable"),
+        }
+    }
+}
+
+impl Error for StoreError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Sqlite(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for StoreError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
+
+/// A single-connection, single-host durable store.
+///
+/// The connection is private and serialized. No public method currently
+/// creates authorization events or grants; those operations require a later,
+/// separately reviewed transaction API.
+pub struct DurableStore {
+    connection: Mutex<Connection>,
+    sqlite_version: String,
+}
+
+impl DurableStore {
+    /// Open the fixed database file inside a pre-provisioned service-owned
+    /// directory. The directory must be owned by the effective service UID
+    /// and inaccessible to group/other users.
+    pub fn open(state_directory: &Path) -> Result<Self, StoreError> {
+        let state_directory = fs::canonicalize(state_directory)?;
+        let directory_metadata = fs::symlink_metadata(&state_directory)?;
+        let effective_uid = geteuid().as_raw();
+
+        if !directory_metadata.is_dir()
+            || directory_metadata.uid() != effective_uid
+            || directory_metadata.permissions().mode() & 0o077 != 0
+        {
+            return Err(StoreError::UnsafeStateDirectory);
+        }
+
+        let database_path = state_directory.join(DATABASE_FILE);
+        match fs::symlink_metadata(&database_path) {
+            Ok(metadata) => {
+                if !metadata.file_type().is_file()
+                    || metadata.uid() != effective_uid
+                    || metadata.permissions().mode() & 0o077 != 0
+                {
+                    return Err(StoreError::UnsafeDatabaseFile);
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&database_path)?;
+            }
+            Err(error) => return Err(StoreError::Io(error)),
+        }
+
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let mut connection = Connection::open_with_flags(&database_path, flags)?;
+        connection.busy_timeout(BUSY_TIMEOUT)?;
+
+        let sqlite_version: String =
+            connection.query_row("SELECT sqlite_version()", [], |row| row.get(0))?;
+        if parse_sqlite_version(&sqlite_version).is_none_or(|version| version < MIN_SQLITE_VERSION) {
+            return Err(StoreError::UnsupportedSqliteVersion(sqlite_version));
+        }
+
+        let journal_mode: String =
+            connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        if !journal_mode.eq_ignore_ascii_case("wal") {
+            return Err(StoreError::InvalidRuntimeSetting("journal_mode=WAL"));
+        }
+
+        connection.execute_batch(
+            "PRAGMA synchronous = FULL;
+             PRAGMA foreign_keys = ON;
+             PRAGMA trusted_schema = OFF;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA wal_autocheckpoint = 1000;
+             PRAGMA mmap_size = 0;",
+        )?;
+
+        let synchronous: i64 =
+            connection.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
+        let foreign_keys: i64 =
+            connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+        let trusted_schema: i64 =
+            connection.query_row("PRAGMA trusted_schema", [], |row| row.get(0))?;
+
+        if synchronous != 2 {
+            return Err(StoreError::InvalidRuntimeSetting("synchronous=FULL"));
+        }
+        if foreign_keys != 1 {
+            return Err(StoreError::InvalidRuntimeSetting("foreign_keys=ON"));
+        }
+        if trusted_schema != 0 {
+            return Err(StoreError::InvalidRuntimeSetting("trusted_schema=OFF"));
+        }
+
+        apply_migrations(&mut connection)?;
+
+        Ok(Self {
+            connection: Mutex::new(connection),
+            sqlite_version,
+        })
+    }
+
+    /// Return the SQLite library version used by this connection.
+    pub fn sqlite_version(&self) -> &str {
+        &self.sqlite_version
+    }
+
+    /// Return the highest successfully applied schema migration.
+    pub fn schema_version(&self) -> Result<i64, StoreError> {
+        let connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        Ok(connection.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Run SQLite's structural integrity check. This does not prove freshness
+    /// or anti-rollback; those require a separate trusted anchor.
+    pub fn integrity_check(&self) -> Result<(), StoreError> {
+        let connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let result: String =
+            connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        if result == "ok" {
+            Ok(())
+        } else {
+            Err(StoreError::IntegrityCheckFailed(result))
+        }
+    }
+}
+
+fn parse_sqlite_version(value: &str) -> Option<(u32, u32, u32)> {
+    let mut components = value.split('.');
+    let major = components.next()?.parse().ok()?;
+    let minor = components.next()?.parse().ok()?;
+    let patch = components.next()?.parse().ok()?;
+    if components.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    transaction.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY CHECK (version > 0),
+            checksum BLOB NOT NULL CHECK (length(checksum) = 32),
+            applied_at INTEGER NOT NULL CHECK (applied_at >= 0)
+        ) STRICT;",
+    )?;
+
+    let mut statement =
+        transaction.prepare("SELECT version, checksum FROM schema_migrations ORDER BY version")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
+    })?;
+    let mut applied = Vec::new();
+    for row in rows {
+        applied.push(row?);
+    }
+    drop(statement);
+
+    let expected = digest(&SHA256, MIGRATION_V1.as_bytes());
+    match applied.as_slice() {
+        [] => {
+            transaction.execute_batch(MIGRATION_V1)?;
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| StoreError::ClockBeforeEpoch)?
+                .as_secs();
+            let now = i64::try_from(now).map_err(|_| StoreError::ClockBeforeEpoch)?;
+            transaction.execute(
+                "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
+                params![1_i64, expected.as_ref(), now],
+            )?;
+        }
+        [(1, checksum)] if checksum.as_slice() == expected.as_ref() => {}
+        [(version, _)] if *version != 1 => {
+            return Err(StoreError::UnsupportedSchemaVersion(*version));
+        }
+        _ => return Err(StoreError::MigrationChecksumMismatch),
+    }
+
+    transaction.commit()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
+
+    struct TestDirectory(std::path::PathBuf);
+
+    impl TestDirectory {
+        fn new() -> Self {
+            let sequence = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "syntrakey-durable-store-{}-{sequence}",
+                std::process::id()
+            ));
+            fs::create_dir(&path).expect("create test directory");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+                .expect("restrict test directory");
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn insert_principal(connection: &Connection) {
+        connection
+            .execute(
+                "INSERT INTO principals(principal_id, status, created_at) VALUES ('p1', 'active', 1)",
+                [],
+            )
+            .expect("insert principal");
+    }
+
+    fn insert_credential(
+        connection: &Connection,
+        backup_eligible: i64,
+        backup_state: i64,
+        sign_count: i64,
+    ) -> rusqlite::Result<()> {
+        connection.execute(
+            "INSERT INTO credentials(
+                credential_id, principal_id, credential_id_digest, public_key,
+                sign_count, backup_eligible, backup_state, state_version, created_at
+            ) VALUES ('c1', 'p1', ?1, X'0102', ?2, ?3, ?4, 1, 1)",
+            params![[0x11_u8; 32].as_slice(), sign_count, backup_eligible, backup_state],
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn opens_with_required_sqlite_runtime_settings_and_schema() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open durable store");
+        assert_eq!(store.schema_version().expect("schema version"), 1);
+        assert!(parse_sqlite_version(store.sqlite_version()).expect("version") >= MIN_SQLITE_VERSION);
+        store.integrity_check().expect("integrity check");
+        let connection = store.connection.lock().expect("connection lock");
+        let journal_mode: String = connection
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .expect("journal mode");
+        let synchronous: i64 = connection
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .expect("synchronous");
+        assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+        assert_eq!(synchronous, 2);
+    }
+
+    #[test]
+    fn migration_checksum_is_verified_on_reopen() {
+        let directory = TestDirectory::new();
+        {
+            let store = DurableStore::open(directory.path()).expect("open");
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute(
+                    "UPDATE schema_migrations SET checksum = zeroblob(32) WHERE version = 1",
+                    [],
+                )
+                .expect("tamper migration checksum");
+        }
+        assert!(matches!(
+            DurableStore::open(directory.path()),
+            Err(StoreError::MigrationChecksumMismatch)
+        ));
+    }
+
+    #[test]
+    fn database_symlinks_are_rejected() {
+        use std::os::unix::fs::symlink;
+        let directory = TestDirectory::new();
+        let target = directory.path().join("outside.sqlite3");
+        fs::write(&target, b"not a database").expect("create target");
+        symlink(&target, directory.path().join(DATABASE_FILE)).expect("create symlink");
+        assert!(matches!(
+            DurableStore::open(directory.path()),
+            Err(StoreError::UnsafeDatabaseFile)
+        ));
+    }
+
+    #[test]
+    fn insecure_state_directory_permissions_are_rejected() {
+        let directory = TestDirectory::new();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o750))
+            .expect("relax permissions");
+        assert!(matches!(
+            DurableStore::open(directory.path()),
+            Err(StoreError::UnsafeStateDirectory)
+        ));
+    }
+
+    #[test]
+    fn credential_counter_accepts_full_u32_and_rejects_out_of_range() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        insert_credential(&connection, 1, 1, i64::from(u32::MAX))
+            .expect("maximum u32 counter");
+        assert!(insert_credential(&connection, 1, 1, i64::from(u32::MAX) + 1).is_err());
+        assert!(insert_credential(&connection, 1, 1, -1).is_err());
+    }
+
+    #[test]
+    fn backup_state_cannot_be_true_when_backup_eligibility_is_false() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        assert!(insert_credential(&connection, 0, 1, 0).is_err());
+        insert_credential(&connection, 0, 0, 0).expect("valid non-backup credential");
+    }
+
+    #[test]
+    fn backup_eligibility_is_immutable_after_registration() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+        assert!(connection
+            .execute("UPDATE credentials SET backup_eligible = 0 WHERE credential_id = 'c1'", [])
+            .is_err());
+    }
+
+    #[test]
+    fn evidence_rows_are_append_only() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        let connection = store.connection.lock().expect("connection lock");
+        connection
+            .execute(
+                "INSERT INTO evidence_events(
+                    event_id, event_type, entity_id, payload_digest,
+                    previous_digest, event_digest, created_at
+                ) VALUES ('e1', 'test', 'entity-1', zeroblob(32), zeroblob(32), zeroblob(32), 1)",
+                [],
+            )
+            .expect("insert evidence");
+        assert!(connection
+            .execute("UPDATE evidence_events SET event_type = 'changed' WHERE event_id = 'e1'", [])
+            .is_err());
+        assert!(connection
+            .execute("DELETE FROM evidence_events WHERE event_id = 'e1'", [])
+            .is_err());
+    }
+
+    #[test]
+    fn challenge_consumption_cannot_be_reverted() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+        connection
+            .execute(
+                "INSERT INTO approval_challenges(
+                    challenge_id, challenge_digest, principal_id, credential_id_digest,
+                    request_id, session_id, purpose, scope_digest, trust_epoch,
+                    expires_at, consumed_at, created_at
+                ) VALUES ('ch1', zeroblob(32), 'p1', ?1, 'req1', 'session1',
+                          'authentication', zeroblob(32), 1, 100, NULL, 1)",
+                params![[0x11_u8; 32].as_slice()],
+            )
+            .expect("insert challenge");
+        connection
+            .execute("UPDATE approval_challenges SET consumed_at = 2 WHERE challenge_id = 'ch1'", [])
+            .expect("consume challenge");
+        assert!(connection
+            .execute("UPDATE approval_challenges SET consumed_at = NULL WHERE challenge_id = 'ch1'", [])
+            .is_err());
+    }
+}
