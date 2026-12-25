@@ -351,7 +351,10 @@ impl DurableStore {
     /// Run SQLite's structural integrity check. This does not prove freshness
     /// or anti-rollback; those require a separate trusted anchor.
     pub fn integrity_check(&self) -> Result<(), StoreError> {
-        let connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
         let result: String =
             connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
         if result == "ok" {
