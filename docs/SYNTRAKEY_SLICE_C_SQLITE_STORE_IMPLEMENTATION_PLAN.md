@@ -21,30 +21,38 @@ Implement the persistence foundation required for SyntraKey's single-host coordi
 
 The store must not be wired into the Guardian read-only review CLI or any existing side-effect path. No caller may receive a usable grant handle from Slice C.
 
-## 2. Dependency and driver selection gate
+## 2. Approved dependency and toolchain architecture
 
-The implementation must use a synchronous SQLite API behind a small internal abstraction; no async runtime is required for the single host coordinator.
+**Maintainer decision: Option 1 approved (2026-12-25).** Preserve the Guardian core at Rust 1.88 and make the separate SyntraKey RP/durable-storage service Rust 1.89 minimum. The service communicates with Guardian through the already designed local IPC boundary. Do not raise the Guardian root package MSRV.
 
-**Compatibility finding (2026-12-25):** upstream `rusqlite` 0.44.0 declares Rust 1.89.0 as its minimum and bundles SQLite 3.55.0; 0.43.0 also declares Rust 1.89.0. The current `libsqlite3-sys` 0.41.0 package declares Rust 1.88.0, but that lower-level FFI package is not itself a safe high-level connection API. Therefore, do not add `rusqlite 0.44` to the Guardian root crate while its MSRV remains 1.88. The current documentation confirms that bundled SQLite avoids relying on an older system library, but compilation time rises because SQLite C sources are built locally. 
+Use the maintained high-level `rusqlite` 0.44.0 API with its `bundled` feature in the isolated durable-store package. Upstream declares Rust 1.89.0 and bundles SQLite 3.55.0 through `libsqlite3-sys` 0.41.0. The bundled source avoids dependence on an arbitrary system SQLite installation; it adds native compilation time and must be measured under the project's constrained build budget. Keep extension loading and unnecessary optional SQLite features disabled. Pin the direct dependency and commit the service/store lockfile; review the complete resolved dependency and license graph before accepting the implementation.
 
-This creates an explicit driver/MSRV decision gate for Slice C:
+### Package and boundary requirements
 
-1. Preserve Guardian core at Rust 1.88 and isolate the RP/durable-store service as a separate executable with a Rust 1.89 toolchain, communicating only through the already designed local IPC boundary; or
-2. Identify and verify a maintained safe SQLite wrapper that supports Rust 1.88 while bundling a sufficiently current SQLite release and passes the repository's license/security policy.
+- Keep the Guardian root package at `rust-version = "1.88"`; do not add `rusqlite`, `libsqlite3-sys`, or the durable-store crate to its dependency graph.
+- Give `syntrakey-rp-service` an independent Cargo manifest/workspace and lockfile with `rust-version = "1.89"`. It must not become a member or dependency of the Guardian root workspace.
+- Give `syntrakey-durable-store` its own isolated package with `rust-version = "1.89"`; only this package owns the SQLite connection and transaction implementation.
+- The RP service depends on the durable-store API and the RustCrypto WebAuthn adapter. It remains one service process; do not create a separate SQLite daemon.
+- Keep the existing Rust 1.88/OpenSSL 3 adapter package independently buildable and tested as an adapter compatibility target. Keep the Rust 1.89+/RustCrypto adapter independently tested. The production RP/durable-storage service target is Rust 1.89+ and selects RustCrypto; do not claim that the complete durable RP service runs on Rust 1.88.
+- The existing backend selector/build script must remain explicit about its scope: it selects and tests adapter packages, not the minimum toolchain for the durable RP service. Add a separate service build/check entry point that fails closed below Rust 1.89.
+- CI must prove that Guardian root checks pass on Rust 1.88, the OpenSSL 3 adapter remains green on Rust 1.88, and the complete RP service plus durable-store pass on Rust 1.89 and stable. Run formatting, check, tests, Clippy with `-D warnings`, CodeQL, and third-party license policy on the appropriate targets.
+- Preserve the existing local IPC trust boundary. Do not expose database paths, SQLite handles, credentials, or grant-issuance operations to the Guardian agent/client channels.
 
-Do not silently raise the whole repository MSRV, weaken the SQLite version, add handwritten unsafe FFI, or create a second database backend to bypass this decision. Record the selected option and its impact on the existing Rust 1.88/OpenSSL 3 versus Rust 1.89+/RustCrypto backend selection before writing runtime storage code. The decision remains **OPEN**; no dependency has been added.
+This decision does not authorize production WebAuthn ingress, approvals, grants, or side effects. No dependency or runtime code is added by this planning document alone.
 
-Before adding a dependency, compare the current maintained `rusqlite` release and its `libsqlite3-sys` configuration against:
+### Dependency acceptance checks
 
-- Rust 1.88 MSRV and the repository's exact toolchain matrix.
-- Third-party license policy and transitive dependency graph.
-- Whether SQLite is bundled or dynamically linked to the supported Debian system library.
-- The SQLite version and compile/runtime behavior on Debian 13.
-- Build time, binary size, memory use, and reproducibility on the fanless 8 GB target.
+Before implementation is accepted, verify:
 
-Preferred initial posture: a pinned, audited SQLite binding and deterministic SQLite version. If bundled SQLite materially increases build/resource cost, evaluate system linking only with an explicit minimum SQLite version check at startup and a supported package baseline. Do not silently accept an arbitrary host SQLite version. Record the chosen feature flags and lockfile in the implementation PR; do not guess dependency versions in this plan.
+- Exact Rust 1.89 MSRV and current stable compatibility for the RP service and durable-store.
+- Guardian root and shared core remain independently buildable/testable on Rust 1.88.
+- RustCrypto service dependency graph contains no OpenSSL/OpenSSL-sys; the separate OpenSSL 3 adapter remains independently tested on Rust 1.88.
+- Full resolved dependency graph, license policy, advisories, and lockfile are reviewed.
+- Bundled SQLite version is exactly the expected locked release and runtime reports/validates its effective version.
+- No extension-loading feature or unneeded optional SQLite capability is enabled.
+- Build time, binary size, memory use, and reproducibility are measured with `CARGO_BUILD_JOBS=2` on the constrained target or an equivalent CI resource limit.
 
-The coordinator owns one bounded connection pool (or a single serialized writer connection plus bounded readers). SQLite remains single-host only. Network filesystems are rejected.
+SQLite remains single-host only. Network filesystems are rejected. The coordinator owns one bounded connection pool (or a single serialized writer connection plus bounded readers).
 
 ## 3. Database file and connection invariants
 
@@ -176,7 +184,9 @@ Do not add public production test hooks solely to seed impossible states. Keep f
 
 Slice C is complete only when:
 
-- The exact Rust 1.88 MSRV, stable, formatting, tests, Clippy, CodeQL, and third-party license policy checks pass.
+- Guardian core/root passes its Rust 1.88 MSRV and stable formatting, tests, Clippy, CodeQL, and third-party license policy checks.
+- The Rust 1.88/OpenSSL 3 adapter remains green as an independent compatibility target; the Rust 1.89+/RustCrypto adapter remains green.
+- The isolated RP service and durable-store pass Rust 1.89 and stable formatting, check, tests, Clippy, CodeQL, and third-party license policy checks.
 - Schema, migration, file safety, transaction, crash/restart, concurrency, and evidence tests pass.
 - Independent review confirms database constraints duplicate critical application invariants.
 - Supported Debian 13 filesystem/VFS behavior is tested on the target rig before deployment claims.
@@ -186,4 +196,4 @@ A passing unit-test suite does not prove power-loss durability, filesystem corre
 
 ## 11. Next step
 
-After review of this plan, implement the isolated `syntrakey/durable-store` crate and schema/migration tests as a separate code checkpoint. Do not wire it into RP ingress or issue grants. Slice D and Slice E remain separate plans and approvals.
+Implement the isolated `syntrakey/durable-store` package and the standalone Rust 1.89+ `syntrakey-rp-service` package as separate, reviewable code checkpoints. Add the pinned bundled SQLite dependency only to the durable-store package. Keep the service non-authorizing and do not wire it into browser ingress or issue grants. Slice D and Slice E remain separate plans and approvals.
