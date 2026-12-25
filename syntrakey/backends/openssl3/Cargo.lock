@@ -722,7 +722,11 @@ version = "0.1.0"
 name = "syntrakey-webauthn-backend-openssl3"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "serde_json",
  "syntrakey-webauthn-backend-api",
+ "url",
+ "uuid",
  "webauthn-rs",
 ]
 

@@ -1675,7 +1675,11 @@ version = "0.1.0"
 name = "syntrakey-webauthn-backend-rustcrypto"
 version = "0.1.0"
 dependencies = [
+ "base64 0.21.7",
+ "serde_json",
  "syntrakey-webauthn-backend-api",
+ "url",
+ "uuid",
  "webauthn-rs",
 ]
 
