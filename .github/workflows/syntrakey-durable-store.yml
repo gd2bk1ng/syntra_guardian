@@ -36,11 +36,8 @@ jobs:
           rustup toolchain install 1.89.0 --profile minimal --component rustfmt --component clippy
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
 
-      - name: Generate initial isolated lockfile
-        run: cargo +1.89.0 generate-lockfile --manifest-path syntrakey/durable-store/Cargo.toml
-
-      - name: Format sources for bootstrap checkpoint
-        run: cargo +1.89.0 fmt --manifest-path syntrakey/durable-store/Cargo.toml
+      - name: Format check
+        run: cargo +1.89.0 fmt --manifest-path syntrakey/durable-store/Cargo.toml -- --check
 
       - name: Check Rust 1.89
         run: cargo +1.89.0 check --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --locked
@@ -59,12 +56,3 @@ jobs:
 
       - name: Clippy stable
         run: cargo +stable clippy --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --all-features --locked -- -D warnings
-
-      - name: Emit generated lockfile and formatting diff for checkpoint capture
-        run: |
-          echo "=== RUSTFMT_DIFF_BEGIN ==="
-          git diff -- syntrakey/durable-store/src/lib.rs
-          echo "=== RUSTFMT_DIFF_END ==="
-          echo "=== CARGO_LOCK_BEGIN ==="
-          cat syntrakey/durable-store/Cargo.lock
-          echo "=== CARGO_LOCK_END ==="
