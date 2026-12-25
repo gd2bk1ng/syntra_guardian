@@ -1,5 +1,5 @@
 name: SyntraKey adapter lockfile bootstrap
-# Re-run after applying the explicit credential conversion to both call sites.
+# Re-run after making excluded credential conversion Clippy-clean on both versions.
 
 on:
   push:
