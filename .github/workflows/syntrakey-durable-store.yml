@@ -60,5 +60,11 @@ jobs:
       - name: Clippy stable
         run: cargo +stable clippy --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --all-features --locked -- -D warnings
 
-      - name: Emit formatted source and generated lockfile for checkpoint capture
-        run: tar -czf /tmp/syntrakey-durable-store-bootstrap.tar.gz syntrakey/durable-store/Cargo.lock syntrakey/durable-store/src/lib.rs && base64 -w0 /tmp/syntrakey-durable-store-bootstrap.tar.gz
+      - name: Emit generated lockfile and formatting diff for checkpoint capture
+        run: |
+          echo "=== RUSTFMT_DIFF_BEGIN ==="
+          git diff -- syntrakey/durable-store/src/lib.rs
+          echo "=== RUSTFMT_DIFF_END ==="
+          echo "=== CARGO_LOCK_BEGIN ==="
+          cat syntrakey/durable-store/Cargo.lock
+          echo "=== CARGO_LOCK_END ==="
