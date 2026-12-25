@@ -794,7 +794,10 @@ impl DurableStore {
             return Err(StoreError::InvalidInput("authentication challenge"));
         }
 
-        let mut connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let principal: Option<(String, i64)> = transaction
             .query_row(
@@ -874,7 +877,10 @@ impl DurableStore {
             return Err(StoreError::InvalidInput("authentication commit"));
         }
 
-        let mut connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let challenge = transaction
             .query_row(
