@@ -798,30 +798,38 @@ mod tests {
         );
 
         insert_credential(&connection, 1, 0, 0).expect("insert credential");
-        connection.execute(
-            "INSERT INTO approval_challenges(
+        connection
+            .execute(
+                "INSERT INTO approval_challenges(
                 challenge_id, challenge_digest, principal_id, credential_id_digest,
                 request_id, session_id, purpose, scope_digest, trust_epoch,
                 expires_at, consumed_at, created_at
             ) VALUES ('ch-deny', zeroblob(32), 'p1', ?1, 'req-deny', 'session-deny',
                       'authentication', zeroblob(32), 2, 100, 2, 1)",
-            params![[0x11_u8; 32].as_slice()],
-        ).expect("insert consumed denial challenge");
-        connection.execute(
-            "INSERT INTO authorization_events(
+                params![[0x11_u8; 32].as_slice()],
+            )
+            .expect("insert consumed denial challenge");
+        connection
+            .execute(
+                "INSERT INTO authorization_events(
                 event_id, challenge_id, request_id, principal_id, credential_id_digest,
                 scope_digest, trust_epoch, created_at, outcome, denial_reason
             ) VALUES ('event-deny', 'ch-deny', 'req-deny', 'p1', ?1, zeroblob(32),
                       2, 3, 'deny', 'policy_denied')",
-            params![[0x11_u8; 32].as_slice()],
-        ).expect("insert denial event");
-        assert!(connection.execute(
-            "INSERT INTO grants(
+                params![[0x11_u8; 32].as_slice()],
+            )
+            .expect("insert denial event");
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO grants(
                 grant_id, authorization_event_id, request_id, scope_digest,
                 generation, expires_at, created_at
             ) VALUES ('grant-deny', 'event-deny', 'req-deny', zeroblob(32), 1, 100, 3)",
-            [],
-        ).is_err());
+                    [],
+                )
+                .is_err()
+        );
     }
 
     #[test]
@@ -878,31 +886,41 @@ mod tests {
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 0, 0).expect("insert credential");
-        connection.execute(
-            "INSERT INTO approval_challenges(
+        connection
+            .execute(
+                "INSERT INTO approval_challenges(
                 challenge_id, challenge_digest, principal_id, credential_id_digest,
                 request_id, session_id, purpose, scope_digest, trust_epoch,
                 expires_at, consumed_at, created_at
             ) VALUES ('ch1', zeroblob(32), 'p1', ?1, 'req1', 'session1',
                       'authentication', zeroblob(32), 1, 100, 2, 1)",
-            params![[0x11_u8; 32].as_slice()],
-        ).expect("insert consumed challenge");
-        assert!(connection.execute(
-            "INSERT INTO authorization_events(
+                params![[0x11_u8; 32].as_slice()],
+            )
+            .expect("insert consumed challenge");
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO authorization_events(
                 event_id, challenge_id, request_id, principal_id, credential_id_digest,
                 scope_digest, trust_epoch, created_at, outcome
             ) VALUES ('event-invalid', 'ch1', 'req1', 'p1', ?1, zeroblob(32),
                       1, 3, 'deny')",
-            params![[0x11_u8; 32].as_slice()],
-        ).is_err());
-        assert!(connection.execute(
-            "INSERT INTO authorization_events(
+                    params![[0x11_u8; 32].as_slice()],
+                )
+                .is_err()
+        );
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO authorization_events(
                 event_id, challenge_id, request_id, principal_id, credential_id_digest,
                 scope_digest, trust_epoch, created_at, outcome, denial_reason
             ) VALUES ('event-invalid-reason', 'ch1', 'req1', 'p1', ?1, zeroblob(32),
                       1, 3, 'deny', 'unbounded-client-text')",
-            params![[0x11_u8; 32].as_slice()],
-        ).is_err());
+                    params![[0x11_u8; 32].as_slice()],
+                )
+                .is_err()
+        );
     }
 
     #[test]
