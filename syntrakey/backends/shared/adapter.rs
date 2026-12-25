@@ -45,11 +45,12 @@ enum PendingCeremony {
 
 /// A concrete WebAuthn relying-party adapter.
 ///
-/// This first implementation deliberately keeps library ceremony state in
-/// process memory. It is suitable for isolated integration/testing only until
-/// Guardian supplies a durable, encrypted, multi-process ceremony store and
-/// atomically coordinates challenge consumption, revocation, counter updates,
-/// and grant issuance.
+/// Library ceremony state is deliberately kept server-side in bounded process
+/// memory. Production use requires an enforced single-process runtime, same-process
+/// start/finish routing, and invalidation of all in-flight ceremonies on restart.
+/// Multi-worker deployments require a shared protected state store. In either
+/// mode, challenge consumption, revocation, counter updates, and grant issuance
+/// must be coordinated atomically by Guardian.
 pub struct Backend {
     webauthn: Webauthn,
     backend_id: &'static str,
