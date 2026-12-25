@@ -370,6 +370,8 @@ impl WebauthnBackend for Backend {
             credential_id: result.cred_id().as_ref().to_vec(),
             updated_credential_state,
             user_verified: result.user_verified(),
+            backup_eligible: result.backup_eligible(),
+            backup_state: result.backup_state(),
             sign_count: result.counter(),
         })
     }
