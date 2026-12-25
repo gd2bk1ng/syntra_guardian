@@ -4,7 +4,7 @@ pub use syntrakey_webauthn_backend_api as api;
 #[path = "../../shared/adapter.rs"]
 mod adapter;
 
-pub use adapter::Backend;
+pub use adapter::{Backend, VerifiedAuthentication};
 
 /// Backend selected for the Rust 1.88 compatibility line.
 pub const BACKEND_ID: &str = "openssl3";
