@@ -995,9 +995,7 @@ impl DurableStore {
 
         if denial.is_none() {
             let stored = credential.as_ref().ok_or(StoreError::CredentialNotFound)?;
-            if stored.credential_state.is_none()
-                || commit.expected_credential_state_version <= 0
-            {
+            if stored.credential_state.is_none() || commit.expected_credential_state_version <= 0 {
                 denial = Some(AuthenticationDenialReason::CredentialStateStale);
             } else if (if commit.verified.backup_eligible {
                 1_i64
