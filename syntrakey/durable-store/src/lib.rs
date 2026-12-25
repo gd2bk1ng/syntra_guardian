@@ -1011,7 +1011,7 @@ impl DurableStore {
                     credential_digest,
                     challenge.principal_id,
                     commit.expected_credential_state_version,
-                    i64::from(commit.verified.backup_eligible),
+                    if commit.verified.backup_eligible { 1_i64 } else { 0_i64 },
                 ],
             )?;
             if updated != 1 {
