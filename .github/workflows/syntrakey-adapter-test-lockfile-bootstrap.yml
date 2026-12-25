@@ -1,0 +1,69 @@
+name: SyntraKey adapter test lockfile bootstrap
+
+on:
+  push:
+    branches:
+      - architecture/syntrakey-dual-webauthn-backend
+    paths:
+      - .github/workflows/syntrakey-adapter-test-lockfile-bootstrap.yml
+
+permissions:
+  contents: write
+
+jobs:
+  lockfiles-and-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+
+      - name: Install OpenSSL 3 development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Install Rust toolchains
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
+          rustup toolchain install 1.89.0 --profile minimal --component rustfmt --component clippy
+
+      - name: Regenerate isolated lockfiles
+        run: |
+          cargo +1.88.0 generate-lockfile --manifest-path syntrakey/backends/openssl3/Cargo.toml
+          cargo +1.89.0 generate-lockfile --manifest-path syntrakey/backends/rustcrypto/Cargo.toml
+
+      - name: Verify OpenSSL 3 backend and signed protocol tests
+        run: |
+          cargo +1.88.0 fmt --manifest-path syntrakey/backends/openssl3/Cargo.toml -- --check
+          cargo +1.88.0 check --manifest-path syntrakey/backends/openssl3/Cargo.toml --locked
+          cargo +1.88.0 test --manifest-path syntrakey/backends/openssl3/Cargo.toml --locked
+          cargo +1.88.0 clippy --manifest-path syntrakey/backends/openssl3/Cargo.toml --locked -- -D warnings
+
+      - name: Verify RustCrypto backend and signed protocol tests
+        run: |
+          cargo +1.89.0 fmt --manifest-path syntrakey/backends/rustcrypto/Cargo.toml -- --check
+          cargo +1.89.0 check --manifest-path syntrakey/backends/rustcrypto/Cargo.toml --locked
+          cargo +1.89.0 test --manifest-path syntrakey/backends/rustcrypto/Cargo.toml --locked
+          cargo +1.89.0 clippy --manifest-path syntrakey/backends/rustcrypto/Cargo.toml --locked -- -D warnings
+
+      - name: Commit updated lockfiles on the latest branch tip
+        run: |
+          mkdir -p /tmp/syntrakey-generated-lockfiles
+          cp syntrakey/backends/openssl3/Cargo.lock /tmp/syntrakey-generated-lockfiles/openssl3.lock
+          cp syntrakey/backends/rustcrypto/Cargo.lock /tmp/syntrakey-generated-lockfiles/rustcrypto.lock
+          git fetch origin architecture/syntrakey-dual-webauthn-backend
+          git checkout -B architecture/syntrakey-dual-webauthn-backend origin/architecture/syntrakey-dual-webauthn-backend
+          cp /tmp/syntrakey-generated-lockfiles/openssl3.lock syntrakey/backends/openssl3/Cargo.lock
+          cp /tmp/syntrakey-generated-lockfiles/rustcrypto.lock syntrakey/backends/rustcrypto/Cargo.lock
+          git add syntrakey/backends/openssl3/Cargo.lock syntrakey/backends/rustcrypto/Cargo.lock
+          if git diff --cached --quiet; then
+            echo "No lockfile changes required."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build(syntrakey): lock software authenticator test fixtures"
+          git push origin architecture/syntrakey-dual-webauthn-backend
