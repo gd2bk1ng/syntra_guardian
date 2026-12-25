@@ -38,12 +38,29 @@ pub struct VerifiedAuthentication {
 }
 
 impl AuthenticationVerification for VerifiedAuthentication {
-    fn credential_id(&self) -> &[u8] { &self.credential_id }
-    fn updated_credential_state(&self) -> &[u8] { &self.updated_credential_state }
-    fn user_verified(&self) -> bool { self.user_verified }
-    fn backup_eligible(&self) -> bool { self.backup_eligible }
-    fn backup_state(&self) -> bool { self.backup_state }
-    fn sign_count(&self) -> u32 { self.sign_count }
+    fn credential_id(&self) -> &[u8] {
+        &self.credential_id
+    }
+
+    fn updated_credential_state(&self) -> &[u8] {
+        &self.updated_credential_state
+    }
+
+    fn user_verified(&self) -> bool {
+        self.user_verified
+    }
+
+    fn backup_eligible(&self) -> bool {
+        self.backup_eligible
+    }
+
+    fn backup_state(&self) -> bool {
+        self.backup_state
+    }
+
+    fn sign_count(&self) -> u32 {
+        self.sign_count
+    }
 }
 
 const CEREMONY_TTL: Duration = Duration::from_secs(120);
