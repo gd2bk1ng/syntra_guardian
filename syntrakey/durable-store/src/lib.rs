@@ -736,7 +736,7 @@ mod tests {
     fn opens_with_required_sqlite_runtime_settings_and_schema() {
         let directory = TestDirectory::new();
         let store = DurableStore::open(directory.path()).expect("open durable store");
-        assert_eq!(store.schema_version().expect("schema version"), 2);
+        assert_eq!(store.schema_version().expect("schema version"), 3);
         assert!(
             parse_sqlite_version(store.sqlite_version()).expect("version") >= MIN_SQLITE_VERSION
         );
@@ -803,7 +803,7 @@ mod tests {
             .expect("restrict v1 database permissions");
 
         let store = DurableStore::open(directory.path()).expect("upgrade v1 database");
-        assert_eq!(store.schema_version().expect("schema version"), 2);
+        assert_eq!(store.schema_version().expect("schema version"), 3);
         let connection = store.connection.lock().expect("connection lock");
         let trust_epoch: i64 = connection
             .query_row(
@@ -996,6 +996,70 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn schema_v3_stores_opaque_credential_state_and_immutable_request_digest() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        assert_eq!(store.schema_version().expect("schema version"), 3);
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+        connection
+            .execute(
+                "UPDATE credentials SET credential_state = ?1 WHERE credential_id = 'c1'",
+                params![b"opaque-passkey-state".as_slice()],
+            )
+            .expect("store opaque credential state");
+        let state: Vec<u8> = connection
+            .query_row(
+                "SELECT credential_state FROM credentials WHERE credential_id = 'c1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read opaque credential state");
+        assert_eq!(state, b"opaque-passkey-state");
+
+        connection
+            .execute(
+                "INSERT INTO approval_challenges(
+                    challenge_id, challenge_digest, principal_id, credential_id_digest,
+                    request_id, session_id, purpose, scope_digest, trust_epoch,
+                    expires_at, consumed_at, created_at, request_digest
+                ) VALUES ('ch-v3', zeroblob(32), 'p1', ?1, 'req-v3', 'session-v3',
+                          'authentication', zeroblob(32), 1, 100, NULL, 1, ?2)",
+                params![[0x11_u8; 32].as_slice(), [0x22_u8; 32].as_slice()],
+            )
+            .expect("insert request-bound challenge");
+        assert!(
+            connection
+                .execute(
+                    "UPDATE approval_challenges SET request_digest = zeroblob(32)
+                     WHERE challenge_id = 'ch-v3'",
+                    [],
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn migration_v3_checksum_is_verified_on_reopen() {
+        let directory = TestDirectory::new();
+        {
+            let store = DurableStore::open(directory.path()).expect("open");
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute(
+                    "UPDATE schema_migrations SET checksum = zeroblob(32) WHERE version = 3",
+                    [],
+                )
+                .expect("tamper v3 migration checksum");
+        }
+        assert!(matches!(
+            DurableStore::open(directory.path()),
+            Err(StoreError::MigrationChecksumMismatch)
+        ));
     }
 
     #[test]
