@@ -720,10 +720,30 @@ mod tests {
         ));
 
         for oversized in [
-            ChallengeLimits { total: MAX_TOTAL_CHALLENGES + 1, per_principal: 1, per_request: 1, per_host: 1 },
-            ChallengeLimits { total: 1, per_principal: MAX_PER_PRINCIPAL + 1, per_request: 1, per_host: 1 },
-            ChallengeLimits { total: 1, per_principal: 1, per_request: MAX_PER_REQUEST + 1, per_host: 1 },
-            ChallengeLimits { total: 1, per_principal: 1, per_request: 1, per_host: MAX_PER_HOST + 1 },
+            ChallengeLimits {
+                total: MAX_TOTAL_CHALLENGES + 1,
+                per_principal: 1,
+                per_request: 1,
+                per_host: 1,
+            },
+            ChallengeLimits {
+                total: 1,
+                per_principal: MAX_PER_PRINCIPAL + 1,
+                per_request: 1,
+                per_host: 1,
+            },
+            ChallengeLimits {
+                total: 1,
+                per_principal: 1,
+                per_request: MAX_PER_REQUEST + 1,
+                per_host: 1,
+            },
+            ChallengeLimits {
+                total: 1,
+                per_principal: 1,
+                per_request: 1,
+                per_host: MAX_PER_HOST + 1,
+            },
         ] {
             assert!(matches!(
                 ChallengeStore::new(FakeClock::new(), Duration::from_secs(120), oversized),
