@@ -102,8 +102,7 @@ pub fn load_config(path: &str) -> Result<ServiceConfig, ConfigError> {
     if contents.len() as u64 > CONFIG_MAX_BYTES {
         return Err(ConfigError::UntrustedFile);
     }
-    let config: ServiceConfig =
-        toml::from_str(&contents).map_err(|_| ConfigError::Invalid)?;
+    let config: ServiceConfig = toml::from_str(&contents).map_err(|_| ConfigError::Invalid)?;
     Ok(config)
 }
 
@@ -185,9 +184,9 @@ impl Drop for BoundSocket {
 
 fn bind_socket(path: &Path, service_uid: u32) -> io::Result<BoundSocket> {
     validate_absolute_path(path)?;
-    let parent = path.parent().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "socket parent is required")
-    })?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "socket parent is required"))?;
     let metadata = fs::symlink_metadata(parent)?;
     if !metadata.file_type().is_dir()
         || metadata.uid() != service_uid
@@ -262,8 +261,12 @@ fn handle_connection(
 ) -> io::Result<()> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    let credentials = getsockopt(&stream, PeerCredentials)
-        .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "peer credentials unavailable"))?;
+    let credentials = getsockopt(&stream, PeerCredentials).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "peer credentials unavailable",
+        )
+    })?;
     let peer_uid = credentials.uid();
     if !policy.permits(channel, peer_uid) {
         return write_response(&mut stream, WireResponse::new("peer_denied", backend_id));
@@ -271,7 +274,12 @@ fn handle_connection(
 
     let request = match read_request(&mut stream) {
         Ok(request) => request,
-        Err(_) => return write_response(&mut stream, WireResponse::new("invalid_request", backend_id)),
+        Err(_) => {
+            return write_response(
+                &mut stream,
+                WireResponse::new("invalid_request", backend_id),
+            );
+        }
     };
     let response = process_request(channel, request, backend_id);
     write_response(&mut stream, response)
@@ -301,9 +309,15 @@ fn process_request(
     if request.version != 1 {
         return WireResponse::new("unsupported_protocol_version", backend_id);
     }
-    if request.agent_correlation_id.as_deref().is_some_and(|value| {
-        value.is_empty() || value.len() > 128 || !value.bytes().all(|byte| byte.is_ascii_graphic())
-    }) {
+    if request
+        .agent_correlation_id
+        .as_deref()
+        .is_some_and(|value| {
+            value.is_empty()
+                || value.len() > 128
+                || !value.bytes().all(|byte| byte.is_ascii_graphic())
+        })
+    {
         return WireResponse::new("invalid_request", backend_id);
     }
     match (channel, request.operation.as_str()) {
@@ -401,7 +415,10 @@ mod tests {
             operation: "request_approval".to_owned(),
             agent_correlation_id: Some("bad\nvalue".to_owned()),
         };
-        assert_eq!(process_request(Channel::Agent, input, BACKEND).status, "invalid_request");
+        assert_eq!(
+            process_request(Channel::Agent, input, BACKEND).status,
+            "invalid_request"
+        );
     }
 
     #[test]
@@ -435,13 +452,15 @@ mod tests {
         assert!(valid.validate(1001).is_err());
         assert!(valid.validate(1002).is_err());
         assert!(valid.validate(0).is_err());
-        assert!(ServiceConfig {
-            version: 1,
-            agent_uid: 1001,
-            approval_uid: 1001,
-        }
-        .validate(1003)
-        .is_err());
+        assert!(
+            ServiceConfig {
+                version: 1,
+                agent_uid: 1001,
+                approval_uid: 1001,
+            }
+            .validate(1003)
+            .is_err()
+        );
     }
 
     #[test]
@@ -483,7 +502,9 @@ mod tests {
         let exchange = |policy: PeerPolicy| {
             let mut client = UnixStream::connect(&socket_path).unwrap();
             let payload = serde_json::to_vec(&request("status")).unwrap();
-            client.write_all(&(payload.len() as u32).to_be_bytes()).unwrap();
+            client
+                .write_all(&(payload.len() as u32).to_be_bytes())
+                .unwrap();
             client.write_all(&payload).unwrap();
 
             let (server, _) = bound.listener.accept().unwrap();

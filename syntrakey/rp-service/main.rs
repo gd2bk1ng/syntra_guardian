@@ -5,7 +5,7 @@ mod service;
 
 use std::process::ExitCode;
 
-use syntrakey_webauthn_backend::{api::WebauthnBackend, Backend};
+use syntrakey_webauthn_backend::{Backend, api::WebauthnBackend};
 
 const RP_ID: &str = "localhost";
 const RP_ORIGIN: &str = "http://localhost:8765";
