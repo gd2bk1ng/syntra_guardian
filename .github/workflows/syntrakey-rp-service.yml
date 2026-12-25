@@ -46,6 +46,9 @@ jobs:
       - name: Generate isolated lockfile (bootstrap checkpoint)
         working-directory: syntrakey/rp-service
         run: cargo +${{ matrix.toolchain }} generate-lockfile
+      - name: Verify dependency graph fingerprint
+        working-directory: syntrakey/rp-service
+        run: sha256sum --check Cargo.lock.sha256
       - name: Format RP service workspace
         run: cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/rp-service/Cargo.toml -- --check
       - name: Format backend adapter and API
