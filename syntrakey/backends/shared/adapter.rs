@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 use url::{Host, Url};
 use uuid::Uuid;
@@ -99,9 +99,7 @@ impl Backend {
     }
 
     fn validate_text(value: &str) -> bool {
-        !value.is_empty()
-            && value.len() <= MAX_NAME_BYTES
-            && !value.chars().any(char::is_control)
+        !value.is_empty() && value.len() <= MAX_NAME_BYTES && !value.chars().any(char::is_control)
     }
 
     fn extract_challenge(options_json: &[u8]) -> Result<[u8; 32], BackendError> {
@@ -169,9 +167,10 @@ impl WebauthnBackend for Backend {
         if !Self::validate_text(request.user_name)
             || !Self::validate_text(request.user_display_name)
             || request.exclude_credential_ids.len() > MAX_EXCLUDED_CREDENTIALS
-            || request.exclude_credential_ids.iter().any(|id| {
-                id.is_empty() || id.len() > MAX_CREDENTIAL_ID_BYTES
-            })
+            || request
+                .exclude_credential_ids
+                .iter()
+                .any(|id| id.is_empty() || id.len() > MAX_CREDENTIAL_ID_BYTES)
         {
             return Err(BackendError::InvalidInput);
         }
@@ -266,15 +265,12 @@ impl WebauthnBackend for Backend {
         })
     }
 
-    fn start_authentication(
-        &self,
-        credential_state: &[u8],
-    ) -> Result<CeremonyStart, BackendError> {
+    fn start_authentication(&self, credential_state: &[u8]) -> Result<CeremonyStart, BackendError> {
         if credential_state.is_empty() || credential_state.len() > MAX_CREDENTIAL_STATE_BYTES {
             return Err(BackendError::InvalidInput);
         }
-        let passkey: Passkey =
-            serde_json::from_slice(credential_state).map_err(|_| BackendError::CredentialStateInvalid)?;
+        let passkey: Passkey = serde_json::from_slice(credential_state)
+            .map_err(|_| BackendError::CredentialStateInvalid)?;
         let credential_id = passkey.cred_id().as_ref().to_vec();
         if credential_id.is_empty() || credential_id.len() > MAX_CREDENTIAL_ID_BYTES {
             return Err(BackendError::CredentialStateInvalid);
