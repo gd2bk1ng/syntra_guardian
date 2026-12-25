@@ -3,7 +3,10 @@
 #[path = "service.rs"]
 mod service;
 
+use std::path::Path;
 use std::process::ExitCode;
+
+use syntrakey_durable_store::DurableStore;
 
 use syntrakey_webauthn_backend::{Backend, api::WebauthnBackend};
 
@@ -43,6 +46,20 @@ fn main() -> ExitCode {
     if check_only {
         println!("configuration valid; authorization remains disabled");
         return ExitCode::SUCCESS;
+    }
+
+    // Open and validate durable state before accepting any local IPC traffic.
+    // The handle stays alive for the service lifetime; no authorization API is exposed.
+    let _store = match DurableStore::open(Path::new("/var/lib/syntra-guardian-auth")) {
+        Ok(store) => store,
+        Err(_) => {
+            eprintln!("syntrakey-rp-service: durable state unavailable or unsafe");
+            return ExitCode::from(2);
+        }
+    };
+    if _store.integrity_check().is_err() {
+        eprintln!("syntrakey-rp-service: durable state integrity check failed");
+        return ExitCode::from(2);
     }
 
     let backend = match Backend::new(RP_ID, RP_ORIGIN) {
