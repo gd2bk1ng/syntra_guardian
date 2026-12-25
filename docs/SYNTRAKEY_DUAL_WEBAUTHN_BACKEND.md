@@ -40,7 +40,7 @@ The adapter currently:
 - applies a 120-second ceremony lifetime and a 1,024-pending-ceremony capacity ceiling;
 - verifies browser responses through the high-level `webauthn-rs` API;
 - rejects authentication results without user verification;
-- updates and returns the serialized passkey credential state after successful authentication;
+- updates and returns the serialized passkey credential state after successful authentication;\n- returns the WebAuthn backup-eligibility (BE) and backup-state (BS) flags so Guardian policy can distinguish potentially syncable credentials from their current backup state;
 - bounds response, credential-state, credential-ID, and display-name inputs;
 - uses generic fail-closed error categories rather than returning raw WebAuthn payloads.
 
@@ -69,7 +69,7 @@ Backend selection must not change:
 - RP ID and origin validation;
 - signature verification and accepted algorithm policy;
 - user-presence and user-verification requirements;
-- credential lifecycle, uniqueness, revocation, and counter handling;
+- credential lifecycle, uniqueness, revocation, and counter handling;\n- explicit policy treatment of backup eligibility (BE) and backup state (BS), rather than silently assuming every passkey is hardware-bound;
 - trust epoch and authorization-document checks;
 - attestation policy and metadata trust configuration;
 - audit events, generic error handling, or fail-closed behavior.
