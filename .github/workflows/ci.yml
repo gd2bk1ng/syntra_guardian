@@ -31,6 +31,18 @@ jobs:
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
           rustup default stable
 
+      - name: Test SyntraKey backend selector
+        run: sh tests/syntrakey-backend-selector.sh
+
+      - name: Format shared SyntraKey backend API
+        run: cargo fmt --manifest-path syntrakey/backend-api/Cargo.toml -- --check
+
+      - name: Test shared SyntraKey backend API
+        run: cargo test --manifest-path syntrakey/backend-api/Cargo.toml
+
+      - name: Clippy shared SyntraKey backend API
+        run: cargo clippy --manifest-path syntrakey/backend-api/Cargo.toml -- -D warnings
+
       - name: Format
         run: cargo fmt --all -- --check
 
@@ -56,10 +68,97 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust 1.88.0
-        run: rustup toolchain install 1.88.0 --profile minimal
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
 
       - name: Check with Rust 1.88.0
         run: cargo +1.88.0 check --all-targets --locked
 
       - name: Test with Rust 1.88.0
         run: cargo +1.88.0 test --all-targets --locked
+
+      - name: Format shared SyntraKey backend API with Rust 1.88.0
+        run: cargo +1.88.0 fmt --manifest-path syntrakey/backend-api/Cargo.toml -- --check
+
+      - name: Test shared SyntraKey backend API with Rust 1.88.0
+        run: cargo +1.88.0 test --manifest-path syntrakey/backend-api/Cargo.toml
+
+      - name: Clippy shared SyntraKey backend API with Rust 1.88.0
+        run: cargo +1.88.0 clippy --manifest-path syntrakey/backend-api/Cargo.toml -- -D warnings
+
+  syntrakey-openssl3:
+    name: SyntraKey WebAuthn (Rust 1.88 / OpenSSL 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install OpenSSL 3 development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Install Rust 1.88.0
+        run: rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
+
+      - name: Format OpenSSL backend
+        run: cargo +1.88.0 fmt --manifest-path syntrakey/backends/openssl3/Cargo.toml -- --check
+
+      - name: Clippy OpenSSL backend
+        run: cargo +1.88.0 clippy --manifest-path syntrakey/backends/openssl3/Cargo.toml --locked -- -D warnings
+
+      - name: Verify OpenSSL 3 dependency graph
+        run: |
+          set -euo pipefail
+          openssl_version="$(pkg-config --modversion openssl)"
+          case "$openssl_version" in
+            3.*) echo "OpenSSL $openssl_version detected." ;;
+            *) echo "Expected OpenSSL 3, found $openssl_version." >&2; exit 1 ;;
+          esac
+          cargo +1.88.0 tree --all-targets --manifest-path syntrakey/backends/openssl3/Cargo.toml --locked | grep -Eq '(^|[[:space:]])openssl v'
+
+      - name: Check OpenSSL backend
+        run: RUSTUP_TOOLCHAIN=1.88.0 sh scripts/syntrakey-build-webauthn-backend.sh check
+
+      - name: Test OpenSSL backend package
+        run: RUSTUP_TOOLCHAIN=1.88.0 sh scripts/syntrakey-build-webauthn-backend.sh test
+
+  syntrakey-rustcrypto:
+    name: SyntraKey WebAuthn (Rust 1.89 / RustCrypto)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.89.0
+        run: rustup toolchain install 1.89.0 --profile minimal --component rustfmt --component clippy
+
+      - name: Format RustCrypto backend
+        run: cargo +1.89.0 fmt --manifest-path syntrakey/backends/rustcrypto/Cargo.toml -- --check
+
+      - name: Clippy RustCrypto backend
+        run: cargo +1.89.0 clippy --manifest-path syntrakey/backends/rustcrypto/Cargo.toml --locked -- -D warnings
+
+      - name: Verify RustCrypto dependency graph excludes OpenSSL
+        run: |
+          set -euo pipefail
+          if cargo +1.89.0 tree --all-targets --manifest-path syntrakey/backends/rustcrypto/Cargo.toml --locked | grep -Eq '(^|[[:space:]])(openssl|openssl-sys) v'; then
+            echo "OpenSSL dependency leaked into the RustCrypto graph." >&2
+            exit 1
+          fi
+
+      - name: Check RustCrypto backend
+        run: RUSTUP_TOOLCHAIN=1.89.0 sh scripts/syntrakey-build-webauthn-backend.sh check
+
+      - name: Test RustCrypto backend package
+        run: RUSTUP_TOOLCHAIN=1.89.0 sh scripts/syntrakey-build-webauthn-backend.sh test
