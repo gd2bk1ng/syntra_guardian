@@ -49,6 +49,10 @@ pub struct VerifiedAuthentication {
     pub updated_credential_state: Vec<u8>,
     /// Must be true before Guardian permits any authorization decision.
     pub user_verified: bool,
+    /// WebAuthn backup eligibility (BE): whether this credential may be multi-device/syncable.
+    pub backup_eligible: bool,
+    /// WebAuthn backup state (BS): whether this credential currently reports as backed up.
+    pub backup_state: bool,
     pub sign_count: u32,
 }
 
