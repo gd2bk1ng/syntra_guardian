@@ -142,7 +142,7 @@ impl PeerPolicy {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct WireRequest {
     version: u16,
@@ -151,23 +151,23 @@ struct WireRequest {
     agent_correlation_id: Option<String>,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 struct WireResponse {
     version: u16,
-    status: &'static str,
-    mode: &'static str,
+    status: String,
+    mode: String,
     authorization_enabled: bool,
-    backend_id: &'static str,
+    backend_id: String,
 }
 
 impl WireResponse {
     fn new(status: &'static str, backend_id: &'static str) -> Self {
         Self {
             version: 1,
-            status,
-            mode: "non_authorizing",
+            status: status.to_owned(),
+            mode: "non_authorizing".to_owned(),
             authorization_enabled: false,
-            backend_id,
+            backend_id: backend_id.to_owned(),
         }
     }
 }
