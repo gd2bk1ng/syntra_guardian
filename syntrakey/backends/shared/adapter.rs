@@ -191,8 +191,7 @@ impl WebauthnBackend for Backend {
         let excluded: Vec<CredentialID> = request
             .exclude_credential_ids
             .iter()
-            .cloned()
-            .map(CredentialID::from)
+            .map(|id| CredentialID::from(id.as_slice()))
             .collect();
         let exclude_credentials = if excluded.is_empty() {
             None
