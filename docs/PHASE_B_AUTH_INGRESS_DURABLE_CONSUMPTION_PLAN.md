@@ -288,7 +288,7 @@ Consumed authorization identifiers must not be deleted merely to reduce database
 
 ### 7.3 Credential state and signature-counter concurrency
 
-The credential record must preserve the WebAuthn state needed to validate subsequent assertions, not merely the public key and revocation status. At minimum it stores the most recently accepted `signCount` as the protocol's unsigned 32-bit value, the credential's backup-eligibility (`BE`) flag, the latest backup-state (`BS`) flag, and a monotonically increasing host-side credential-state version. The initial counter and BE/BS values are captured during registration. BE is immutable for the credential; BS may change and is refreshed from successfully verified authenticator data.
+The credential record must preserve the WebAuthn state needed to validate subsequent assertions, not merely the public key and revocation status. At minimum it stores the most recently accepted `signCount` as the protocol's unsigned 32-bit value, the credential's backup-eligibility (`BE`) flag, the latest backup-state (`BS`) flag, and a monotonically increasing host-side credential-state version. The initial counter and BE/BS values are captured during registration. BE is immutable for the credential and must match the value recorded at registration; BS may change and is refreshed from successfully verified authenticator data. The invalid combination BE=0/BS=1 is rejected.
 
 Counter policy must follow WebAuthn semantics:
 
@@ -301,6 +301,8 @@ Counter policy must follow WebAuthn semantics:
 Assertion verification may occur outside the write transaction using a snapshot of the credential public key and state version. Inside the issuance transaction, re-read the credential row and require it to remain active, bound to the same principal, and at the same state version/revocation version used for verification. Re-evaluate the verified counter against the current stored counter; if another assertion or revocation changed the row, do not apply a stale update. Resolve the race by aborting this attempt and requiring a fresh ceremony/reverification against current state. Never let two concurrent assertions overwrite each other's counter state.
 
 For an accepted assertion, update `signCount`, BS, and the credential-state version in the same transaction as challenge consumption, authorization-event insertion, grant creation, and grant-issued evidence. A rollback therefore cannot leave a partially advanced credential state alongside an unissued grant, and a committed grant cannot omit the corresponding credential-state transition. Registration initializes this state in its own separate, non-agent-callable enrollment transaction.
+
+Normative reference: [W3C Web Authentication Level 3, Recommendation](https://www.w3.org/TR/2026/REC-webauthn-3/), especially §6.1.1 (signature counters), §6.1.3 (credential backup state), and the assertion-verification procedure. The relying-party anomaly response remains an explicit local risk-policy decision.
 
 ## 8. Atomic issuance transaction
 
