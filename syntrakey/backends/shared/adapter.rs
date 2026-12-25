@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use serde_json::Value;
-use url::Url;
+use url::{Host, Url};
 use uuid::Uuid;
 use webauthn_rs::prelude::{
     CredentialID, Passkey, PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
@@ -52,6 +52,7 @@ enum PendingCeremony {
 /// and grant issuance.
 pub struct Backend {
     webauthn: Webauthn,
+    backend_id: &'static str,
     ceremonies: Mutex<HashMap<CeremonyId, PendingCeremony>>,
 }
 
@@ -62,12 +63,29 @@ impl Backend {
             return Err(BackendError::InvalidInput);
         }
         let origin = Url::parse(rp_origin).map_err(|_| BackendError::InvalidInput)?;
+        let loopback_http = origin.scheme() == "http"
+            && matches!(
+                origin.host(),
+                Some(Host::Domain("localhost"))
+                    | Some(Host::Ipv4(address)) if address.is_loopback()
+            );
+        let secure_origin = origin.scheme() == "https" || loopback_http;
+        if !secure_origin
+            || origin.path() != "/"
+            || !origin.username().is_empty()
+            || origin.password().is_some()
+            || origin.query().is_some()
+            || origin.fragment().is_some()
+        {
+            return Err(BackendError::InvalidInput);
+        }
         let builder =
             WebauthnBuilder::new(rp_id, &origin).map_err(|_| BackendError::InvalidInput)?;
         let webauthn = builder.build().map_err(|_| BackendError::InvalidInput)?;
 
         Ok(Self {
             webauthn,
+            backend_id: env!("CARGO_PKG_NAME"),
             ceremonies: Mutex::new(HashMap::new()),
         })
     }
@@ -140,7 +158,7 @@ impl Backend {
 
 impl WebauthnBackend for Backend {
     fn backend_id(&self) -> &'static str {
-        "webauthn-rs"
+        self.backend_id
     }
 
     fn start_registration(
