@@ -282,7 +282,7 @@ impl WebauthnBackend for Backend {
         }
         let passkey: Passkey = serde_json::from_slice(credential_state)
             .map_err(|_| BackendError::CredentialStateInvalid)?;
-        let credential_id = passkey.cred_id().as_ref().to_vec();
+        let credential_id = Self::credential_id_bytes(passkey.cred_id());
         if credential_id.is_empty() || credential_id.len() > MAX_CREDENTIAL_ID_BYTES {
             return Err(BackendError::CredentialStateInvalid);
         }
