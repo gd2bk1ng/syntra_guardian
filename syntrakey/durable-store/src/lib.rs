@@ -414,13 +414,23 @@ impl Display for StoreError {
                 write!(formatter, "SQLite integrity check failed: {result}")
             }
             Self::ClockBeforeEpoch => formatter.write_str("system clock is before the Unix epoch"),
-            Self::InvalidInput(field) => write!(formatter, "durable-store input is invalid: {field}"),
+            Self::InvalidInput(field) => {
+                write!(formatter, "durable-store input is invalid: {field}")
+            }
             Self::PrincipalNotActive => formatter.write_str("principal is not active"),
             Self::CredentialNotFound => formatter.write_str("credential is not available"),
-            Self::ChallengeNotFound => formatter.write_str("authentication challenge was not found"),
-            Self::ChallengeAlreadyConsumed => formatter.write_str("authentication challenge is already consumed"),
-            Self::WrongChallengePurpose => formatter.write_str("challenge purpose does not permit authentication"),
-            Self::CredentialStateConflict => formatter.write_str("credential state changed during authentication commit"),
+            Self::ChallengeNotFound => {
+                formatter.write_str("authentication challenge was not found")
+            }
+            Self::ChallengeAlreadyConsumed => {
+                formatter.write_str("authentication challenge is already consumed")
+            }
+            Self::WrongChallengePurpose => {
+                formatter.write_str("challenge purpose does not permit authentication")
+            }
+            Self::CredentialStateConflict => {
+                formatter.write_str("credential state changed during authentication commit")
+            }
             Self::Unavailable => formatter.write_str("durable-store connection is unavailable"),
         }
     }
@@ -547,7 +557,9 @@ pub struct AuthenticationCommit {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthenticationCommitOutcome {
-    Authenticated { event_id: String },
+    Authenticated {
+        event_id: String,
+    },
     Denied {
         event_id: String,
         reason: AuthenticationDenialReason,
@@ -686,7 +698,10 @@ impl DurableStore {
         if !valid_identifier(&registration.principal_id, 128) || registration.created_at < 0 {
             return Err(StoreError::InvalidInput("principal registration"));
         }
-        let connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
         connection.execute(
             "INSERT INTO principals(principal_id, status, created_at)
              VALUES (?1, 'active', ?2)",
@@ -713,7 +728,10 @@ impl DurableStore {
             return Err(StoreError::InvalidInput("credential registration"));
         }
 
-        let mut connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let status: Option<String> = transaction
             .query_row(
@@ -738,8 +756,16 @@ impl DurableStore {
                 registration.credential_id_digest.as_slice(),
                 registration.public_key,
                 i64::from(registration.sign_count),
-                if registration.backup_eligible { 1_i64 } else { 0_i64 },
-                if registration.backup_state { 1_i64 } else { 0_i64 },
+                if registration.backup_eligible {
+                    1_i64
+                } else {
+                    0_i64
+                },
+                if registration.backup_state {
+                    1_i64
+                } else {
+                    0_i64
+                },
                 registration.created_at,
                 registration.credential_state,
             ],
@@ -930,25 +956,24 @@ impl DurableStore {
             .credential_id_digest
             .as_deref()
             .ok_or(StoreError::WrongChallengePurpose)?;
-        let credential: Option<(String, i64, i64, i64, Option<i64>, Option<Vec<u8>>)> =
-            transaction
-                .query_row(
-                    "SELECT principal_id, sign_count, backup_eligible, backup_state,
-                            revoked_at, credential_state
-                     FROM credentials WHERE credential_id_digest = ?1",
-                    params![credential_digest],
-                    |row| {
-                        Ok((
-                            row.get(0)?,
-                            row.get(1)?,
-                            row.get(2)?,
-                            row.get(3)?,
-                            row.get(4)?,
-                            row.get(5)?,
-                        ))
-                    },
-                )
-                .optional()?;
+        let credential: Option<(String, i64, i64, i64, Option<i64>, Option<Vec<u8>>)> = transaction
+            .query_row(
+                "SELECT principal_id, sign_count, backup_eligible, backup_state,
+                        revoked_at, credential_state
+                 FROM credentials WHERE credential_id_digest = ?1",
+                params![credential_digest],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
+            )
+            .optional()?;
         if denial.is_none() {
             match credential.as_ref() {
                 Some((owner, _, _, _, Some(_), _)) if owner == &challenge.principal_id => {
@@ -965,11 +990,13 @@ impl DurableStore {
         if denial.is_none() {
             let (_, stored_counter, stored_be, stored_bs, _, stored_state) =
                 credential.as_ref().ok_or(StoreError::CredentialNotFound)?;
-            if stored_state.is_none()
-                || commit.expected_credential_state_version <= 0
-            {
+            if stored_state.is_none() || commit.expected_credential_state_version <= 0 {
                 denial = Some(AuthenticationDenialReason::CredentialStateStale);
-            } else if if commit.verified.backup_eligible { 1_i64 } else { 0_i64 } != *stored_be
+            } else if (if commit.verified.backup_eligible {
+                1_i64
+            } else {
+                0_i64
+            }) != *stored_be
                 || (commit.verified.backup_state && !commit.verified.backup_eligible)
                 || (*stored_bs != 0 && *stored_be == 0)
             {
@@ -1020,11 +1047,19 @@ impl DurableStore {
                 params![
                     commit.verified.credential_state,
                     i64::from(commit.verified.sign_count),
-                    if commit.verified.backup_state { 1_i64 } else { 0_i64 },
+                    if commit.verified.backup_state {
+                        1_i64
+                    } else {
+                        0_i64
+                    },
                     credential_digest,
                     challenge.principal_id,
                     commit.expected_credential_state_version,
-                    if commit.verified.backup_eligible { 1_i64 } else { 0_i64 },
+                    if commit.verified.backup_eligible {
+                        1_i64
+                    } else {
+                        0_i64
+                    },
                 ],
             )?;
             if updated != 1 {
@@ -1120,9 +1155,7 @@ struct StoredChallenge {
 }
 
 fn valid_identifier(value: &str, maximum: usize) -> bool {
-    !value.is_empty()
-        && value.len() <= maximum
-        && value.bytes().all(|byte| byte.is_ascii_graphic())
+    !value.is_empty() && value.len() <= maximum && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 fn valid_digest(value: &[u8; 32]) -> bool {
@@ -1146,7 +1179,13 @@ fn authentication_payload_digest(
     append_field(&mut payload, challenge.challenge_id.as_bytes());
     append_field(&mut payload, challenge.challenge_digest.as_slice());
     append_field(&mut payload, challenge.principal_id.as_bytes());
-    append_field(&mut payload, challenge.credential_id_digest.as_deref().unwrap_or_default());
+    append_field(
+        &mut payload,
+        challenge
+            .credential_id_digest
+            .as_deref()
+            .unwrap_or_default(),
+    );
     append_field(&mut payload, challenge.request_id.as_bytes());
     append_field(&mut payload, challenge.session_id.as_bytes());
     append_field(&mut payload, challenge.request_digest.as_slice());
@@ -1790,7 +1829,8 @@ mod tests {
     }
 
     #[test]
-    fn authentication_commit_atomically_consumes_challenge_updates_credential_and_appends_evidence() {
+    fn authentication_commit_atomically_consumes_challenge_updates_credential_and_appends_evidence()
+    {
         let (_directory, store) = setup_authentication_store(0);
         let outcome = store
             .commit_authentication(authentication_commit("event-auth", 2, 1, true, 1))
@@ -1838,7 +1878,8 @@ mod tests {
     }
 
     #[test]
-    fn verified_assertion_without_uv_is_consumed_and_recorded_as_denial_without_credential_update() {
+    fn verified_assertion_without_uv_is_consumed_and_recorded_as_denial_without_credential_update()
+    {
         let (_directory, store) = setup_authentication_store(0);
         let outcome = store
             .commit_authentication(authentication_commit("event-uv-deny", 2, 1, false, 1))
@@ -1915,9 +1956,11 @@ mod tests {
                 .expect("install evidence failure trigger");
         }
 
-        assert!(store
-            .commit_authentication(authentication_commit("event-rollback", 2, 1, true, 1))
-            .is_err());
+        assert!(
+            store
+                .commit_authentication(authentication_commit("event-rollback", 2, 1, true, 1))
+                .is_err()
+        );
 
         let connection = store.connection.lock().expect("connection lock");
         let consumed_at: Option<i64> = connection
@@ -1940,7 +1983,9 @@ mod tests {
         assert_eq!(counter, 0);
         assert_eq!(version, 1);
         let event_count: i64 = connection
-            .query_row("SELECT COUNT(*) FROM authorization_events", [], |row| row.get(0))
+            .query_row("SELECT COUNT(*) FROM authorization_events", [], |row| {
+                row.get(0)
+            })
             .expect("count rolled-back events");
         assert_eq!(event_count, 0);
     }
