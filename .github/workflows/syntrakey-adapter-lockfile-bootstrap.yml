@@ -1,5 +1,5 @@
 name: SyntraKey adapter lockfile bootstrap
-# Re-run after the ceremony cancellation test correction.
+# Re-run after the Rustfmt import-order correction.
 
 on:
   push:
