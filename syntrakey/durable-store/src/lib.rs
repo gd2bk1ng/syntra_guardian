@@ -1,9 +1,9 @@
 //! Isolated, single-host durable state foundation for SyntraKey.
 //!
-//! This crate owns its SQLite connection and schema. It deliberately exposes
-//! no raw connection, arbitrary SQL, grant issuance, or authorization API.
-//! This checkpoint establishes safe startup checks, deterministic migrations,
-//! schema constraints, and integrity inspection. It is not wired to RP ingress.
+//! This crate owns its SQLite connection and schema. It exposes narrow typed
+//! registration/challenge operations and an atomic verified-authentication
+//! state commit, but no raw connection, arbitrary SQL, grant issuance, or
+//! operation dispatch. The RP service is not wired to browser ingress.
 
 #![forbid(unsafe_code)]
 #![cfg(unix)]
