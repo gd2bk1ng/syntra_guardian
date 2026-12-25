@@ -530,6 +530,8 @@ pub struct AuthenticationChallenge {
 
 /// Values copied only from the selected adapter's opaque verification result.
 pub struct VerifiedCredentialUpdate {
+    /// Digest of the credential ID returned by the cryptographic verifier.
+    pub verified_credential_id_digest: [u8; 32],
     pub credential_state: Vec<u8>,
     pub sign_count: u32,
     pub backup_eligible: bool,
@@ -811,16 +813,19 @@ impl DurableStore {
             _ => return Err(StoreError::PrincipalNotActive),
         }
 
-        let credential_owner: Option<(String, Option<i64>)> = transaction
+        let credential_owner: Option<(String, Option<i64>, bool)> = transaction
             .query_row(
-                "SELECT principal_id, revoked_at FROM credentials
-                 WHERE credential_id_digest = ?1",
+                "SELECT principal_id, revoked_at, credential_state IS NOT NULL
+                 FROM credentials WHERE credential_id_digest = ?1",
                 params![challenge.credential_id_digest.as_slice()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
         match credential_owner {
-            Some((owner, None)) if owner == challenge.principal_id => {}
+            Some((owner, None, true)) if owner == challenge.principal_id => {}
+            Some((owner, None, false)) if owner == challenge.principal_id => {
+                return Err(StoreError::CredentialStateConflict);
+            }
             _ => return Err(StoreError::CredentialNotFound),
         }
 
@@ -871,6 +876,7 @@ impl DurableStore {
             || commit.expected_credential_state_version <= 0
             || !valid_identifier(&commit.event_id, 128)
             || commit.created_at < 0
+            || !valid_digest(&commit.verified.verified_credential_id_digest)
             || commit.verified.credential_state.len() > 65_536
             || (commit.verified.user_verified && commit.verified.credential_state.is_empty())
         {
@@ -991,6 +997,13 @@ impl DurableStore {
                 None => denial = Some(AuthenticationDenialReason::CredentialRevoked),
                 _ => {}
             }
+        }
+
+        if denial.is_none()
+            && commit.verified.verified_credential_id_digest.as_slice()
+                != credential_digest
+        {
+            denial = Some(AuthenticationDenialReason::ChallengeBindingMismatch);
         }
 
         if denial.is_none() {
@@ -1202,6 +1215,7 @@ fn authentication_payload_digest(
     );
     append_field(&mut payload, challenge.request_id.as_bytes());
     append_field(&mut payload, challenge.session_id.as_bytes());
+    append_field(&mut payload, update.verified_credential_id_digest.as_slice());
     append_field(&mut payload, challenge.request_digest.as_slice());
     append_field(&mut payload, challenge.scope_digest.as_slice());
     payload.extend_from_slice(&challenge.trust_epoch.to_be_bytes());
@@ -1503,7 +1517,8 @@ mod tests {
             event_id: event_id.to_owned(),
             created_at,
             verified: VerifiedCredentialUpdate {
-                credential_state: b"passkey-state-v2".to_vec(),
+                verified_credential_id_digest: [0x11; 32],
+            credential_state: b"passkey-state-v2".to_vec(),
                 sign_count,
                 backup_eligible: true,
                 backup_state: false,
@@ -1889,6 +1904,33 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
             .expect("count evidence events");
         assert_eq!(evidence_count, 1);
+    }
+
+    #[test]
+    fn verifier_credential_id_mismatch_is_consumed_as_binding_denial() {
+        let (_directory, store) = setup_authentication_store(0);
+        let mut commit = authentication_commit("event-credential-mismatch", 2, 1, true, 1);
+        commit.verified.verified_credential_id_digest = [0x77; 32];
+        let outcome = store.commit_authentication(commit).expect("record mismatch denial");
+        assert_eq!(
+            outcome,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-credential-mismatch".to_owned(),
+                reason: AuthenticationDenialReason::ChallengeBindingMismatch,
+            }
+        );
+        let connection = store.connection.lock().expect("connection lock");
+        let (state, counter, version): (Vec<u8>, i64, i64) = connection
+            .query_row(
+                "SELECT credential_state, sign_count, state_version
+                 FROM credentials WHERE credential_id = 'credential-auth'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read unchanged credential");
+        assert_eq!(state, b"passkey-state-v1");
+        assert_eq!(counter, 0);
+        assert_eq!(version, 1);
     }
 
     #[test]
