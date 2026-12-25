@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ring::digest::{SHA256, digest};
-use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use rustix::process::geteuid;
 
 const DATABASE_FILE: &str = "syntrakey.sqlite3";
@@ -367,6 +367,13 @@ pub enum StoreError {
     UnsupportedSchemaVersion(i64),
     IntegrityCheckFailed(String),
     ClockBeforeEpoch,
+    InvalidInput(&'static str),
+    PrincipalNotActive,
+    CredentialNotFound,
+    ChallengeNotFound,
+    ChallengeAlreadyConsumed,
+    WrongChallengePurpose,
+    CredentialStateConflict,
     Unavailable,
 }
 
@@ -398,6 +405,13 @@ impl Display for StoreError {
                 write!(formatter, "SQLite integrity check failed: {result}")
             }
             Self::ClockBeforeEpoch => formatter.write_str("system clock is before the Unix epoch"),
+            Self::InvalidInput(field) => write!(formatter, "durable-store input is invalid: {field}"),
+            Self::PrincipalNotActive => formatter.write_str("principal is not active"),
+            Self::CredentialNotFound => formatter.write_str("credential is not available"),
+            Self::ChallengeNotFound => formatter.write_str("authentication challenge was not found"),
+            Self::ChallengeAlreadyConsumed => formatter.write_str("authentication challenge is already consumed"),
+            Self::WrongChallengePurpose => formatter.write_str("challenge purpose does not permit authentication"),
+            Self::CredentialStateConflict => formatter.write_str("credential state changed during authentication commit"),
             Self::Unavailable => formatter.write_str("durable-store connection is unavailable"),
         }
     }
@@ -423,6 +437,112 @@ impl From<rusqlite::Error> for StoreError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Sqlite(error)
     }
+}
+
+/// Denial categories persisted for a cryptographically verified assertion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthenticationDenialReason {
+    ChallengeBindingMismatch,
+    ChallengeExpired,
+    PrincipalRevoked,
+    CredentialRevoked,
+    CredentialStateStale,
+    TrustEpochChanged,
+    ScopeMismatch,
+    CounterAnomaly,
+    ApprovalMissing,
+    ApprovalInvalid,
+    UserVerificationRequired,
+    PolicyDenied,
+}
+
+impl AuthenticationDenialReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::ChallengeBindingMismatch => "challenge_binding_mismatch",
+            Self::ChallengeExpired => "challenge_expired",
+            Self::PrincipalRevoked => "principal_revoked",
+            Self::CredentialRevoked => "credential_revoked",
+            Self::CredentialStateStale => "credential_state_stale",
+            Self::TrustEpochChanged => "trust_epoch_changed",
+            Self::ScopeMismatch => "scope_mismatch",
+            Self::CounterAnomaly => "counter_anomaly",
+            Self::ApprovalMissing => "approval_missing",
+            Self::ApprovalInvalid => "approval_invalid",
+            Self::UserVerificationRequired => "user_verification_required",
+            Self::PolicyDenied => "policy_denied",
+        }
+    }
+}
+
+/// Server-created principal identity.
+pub struct PrincipalRegistration {
+    pub principal_id: String,
+    pub created_at: i64,
+}
+
+/// A verified credential ready to be persisted after registration.
+pub struct CredentialRegistration {
+    pub credential_id: String,
+    pub principal_id: String,
+    pub credential_id_digest: [u8; 32],
+    pub public_key: Vec<u8>,
+    pub credential_state: Vec<u8>,
+    pub sign_count: u32,
+    pub backup_eligible: bool,
+    pub backup_state: bool,
+    pub created_at: i64,
+}
+
+/// Exact server-owned binding for an authentication ceremony.
+pub struct AuthenticationChallenge {
+    pub challenge_id: String,
+    pub challenge_digest: [u8; 32],
+    pub principal_id: String,
+    pub credential_id_digest: [u8; 32],
+    pub request_id: String,
+    pub session_id: String,
+    pub request_digest: [u8; 32],
+    pub scope_digest: [u8; 32],
+    pub trust_epoch: i64,
+    pub expires_at: i64,
+    pub created_at: i64,
+}
+
+/// Values copied only from the selected adapter's opaque verification result.
+pub struct VerifiedCredentialUpdate {
+    pub credential_state: Vec<u8>,
+    pub sign_count: u32,
+    pub backup_eligible: bool,
+    pub backup_state: bool,
+    pub user_verified: bool,
+}
+
+/// Coordinator-owned expected binding and one verified WebAuthn result.
+pub struct AuthenticationCommit {
+    pub challenge_id: String,
+    pub challenge_digest: [u8; 32],
+    pub principal_id: String,
+    pub credential_id_digest: [u8; 32],
+    pub request_id: String,
+    pub session_id: String,
+    pub request_digest: [u8; 32],
+    pub scope_digest: [u8; 32],
+    pub trust_epoch: i64,
+    pub expected_credential_state_version: i64,
+    pub event_id: String,
+    /// One trusted clock sample used for expiry and all committed timestamps.
+    pub created_at: i64,
+    pub verified: VerifiedCredentialUpdate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AuthenticationCommitOutcome {
+    Authenticated { event_id: String },
+    Denied {
+        event_id: String,
+        reason: AuthenticationDenialReason,
+    },
 }
 
 /// A single-connection, single-host durable store.
