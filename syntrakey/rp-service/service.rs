@@ -472,11 +472,22 @@ mod tests {
     }
 
     #[test]
-    fn socket_parent_must_be_service_owned_and_protected() {
+    fn socket_paths_must_be_absolute_and_parent_protected() {
         let path = Path::new("/tmp/socket.sock");
         assert!(validate_absolute_path(path).is_ok());
         assert!(validate_absolute_path(Path::new("../socket.sock")).is_err());
         assert!(validate_absolute_path(Path::new("/tmp/../socket.sock")).is_err());
+
+        let directory = std::env::temp_dir().join(format!(
+            "syntra-rp-unprotected-{}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        fs::set_permissions(&directory, Permissions::from_mode(0o777)).unwrap();
+        let socket_path = directory.join("agent.sock");
+        let service_uid = nix::unistd::geteuid().as_raw();
+        assert!(bind_socket(&socket_path, service_uid).is_err());
+        fs::remove_dir(&directory).unwrap();
     }
 
     #[test]
