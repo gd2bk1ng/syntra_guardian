@@ -282,9 +282,11 @@ fn spawn_connection(
     limit: usize,
 ) {
     if active
-        .fetch_update(std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire, |current| {
-            (current < limit).then_some(current + 1)
-        })
+        .fetch_update(
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+            |current| (current < limit).then_some(current + 1),
+        )
         .is_err()
     {
         // The per-channel budget is full. Drop this connection without
@@ -501,28 +503,37 @@ mod tests {
         for _ in 0..MAX_AGENT_CONNECTIONS {
             assert!(
                 agent
-                    .fetch_update(std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire, |current| {
-                        (current < MAX_AGENT_CONNECTIONS).then_some(current + 1)
-                    })
+                    .fetch_update(
+                        std::sync::atomic::Ordering::AcqRel,
+                        std::sync::atomic::Ordering::Acquire,
+                        |current| (current < MAX_AGENT_CONNECTIONS).then_some(current + 1),
+                    )
                     .is_ok()
             );
         }
         assert!(
             agent
-                .fetch_update(std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire, |current| {
-                    (current < MAX_AGENT_CONNECTIONS).then_some(current + 1)
-                })
+                .fetch_update(
+                    std::sync::atomic::Ordering::AcqRel,
+                    std::sync::atomic::Ordering::Acquire,
+                    |current| (current < MAX_AGENT_CONNECTIONS).then_some(current + 1),
+                )
                 .is_err()
         );
 
         // Saturating the agent channel must not consume approval capacity.
-        assert_eq!(agent.load(std::sync::atomic::Ordering::Acquire), MAX_AGENT_CONNECTIONS);
+        assert_eq!(
+            agent.load(std::sync::atomic::Ordering::Acquire),
+            MAX_AGENT_CONNECTIONS
+        );
         assert_eq!(approval.load(std::sync::atomic::Ordering::Acquire), 0);
         assert!(
             approval
-                .fetch_update(std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire, |current| {
-                    (current < MAX_APPROVAL_CONNECTIONS).then_some(current + 1)
-                })
+                .fetch_update(
+                    std::sync::atomic::Ordering::AcqRel,
+                    std::sync::atomic::Ordering::Acquire,
+                    |current| (current < MAX_APPROVAL_CONNECTIONS).then_some(current + 1),
+                )
                 .is_ok()
         );
     }
