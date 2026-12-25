@@ -1,0 +1,66 @@
+name: SyntraKey RP service (Rust 1.89+)
+
+on:
+  pull_request:
+    paths:
+      - "syntrakey/rp-service/**"
+      - "syntrakey/backends/rustcrypto/**"
+      - "syntrakey/backends/shared/**"
+      - "syntrakey/backend-api/**"
+      - "syntrakey/durable-store/**"
+      - ".github/workflows/syntrakey-rp-service.yml"
+  push:
+    branches: [main]
+    paths:
+      - "syntrakey/rp-service/**"
+      - "syntrakey/backends/rustcrypto/**"
+      - "syntrakey/backends/shared/**"
+      - "syntrakey/backend-api/**"
+      - "syntrakey/durable-store/**"
+      - ".github/workflows/syntrakey-rp-service.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syntrakey-rp-service-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Rust ${{ matrix.toolchain }} RP service
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ["1.89.0", "stable"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: rustfmt, clippy
+      - name: Generate isolated lockfile (bootstrap checkpoint)
+        working-directory: syntrakey/rp-service
+        run: cargo generate-lockfile
+      - name: Format RP service workspace
+        run: cargo fmt --manifest-path syntrakey/rp-service/Cargo.toml -- --check
+      - name: Format backend adapter and API
+        run: |
+          cargo fmt --manifest-path syntrakey/backends/rustcrypto/Cargo.toml -- --check
+          cargo fmt --manifest-path syntrakey/backend-api/Cargo.toml -- --check
+      - name: Check
+        run: cargo check --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --locked
+      - name: Test
+        run: cargo test --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --locked
+      - name: Clippy
+        run: cargo clippy --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --all-features --locked -- -D warnings
+      - name: Preserve generated lockfile for review
+        if: matrix.toolchain == 'stable' && success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: syntrakey-rp-service-cargo-lock
+          path: syntrakey/rp-service/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
