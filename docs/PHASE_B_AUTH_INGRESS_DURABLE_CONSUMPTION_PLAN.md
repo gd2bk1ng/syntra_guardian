@@ -434,6 +434,11 @@ The implementation plan must include deterministic tests for:
 - A valid assertion for one scope cannot authorize a changed repository, revision, operation, path, budget, policy digest, network rule, or expiry.
 - Model output, repository files, PR comments, forged JSON, and unsigned records cannot complete approval.
 - Enrollment, credential rotation, and recovery cannot be initiated by the agent.
+- Counterless credentials with stored/new `signCount=0) are accepted; a transition from zero to a positive counter is persisted; a strictly advancing non-zero counter is accepted.
+- A non-increasing counter when either value is non-zero produces the configured anomaly outcome and stable evidence reason; it never silently passes or automatically revokes the credential.
+- Backup-eligible credentials are not rejected solely because BE=1; BE changes after registration and the invalid BE=0/BS=1 combination are rejected.
+- BS changes are persisted only from successfully verified authenticator data; registration initializes signCount/BE/BS.
+- A stale credential-state version, concurrent assertion update, or concurrent revocation prevents a stale counter write or grant issuance.
 
 ### Replay and concurrency
 - Exact assertion/challenge replay denied.
