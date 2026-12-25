@@ -334,7 +334,7 @@ impl WebauthnBackend for Backend {
             }
         };
         if *expires_at <= Instant::now() {
-            ceremonies.remove(&ceremony_id);
+            let _ = ceremonies.remove(&ceremony_id);
             return Err(BackendError::CeremonyNotFoundOrExpired);
         }
         if passkey.cred_id().as_ref() != expected_credential_id.as_slice() {
@@ -352,7 +352,7 @@ impl WebauthnBackend for Backend {
 
         // A cryptographically valid response consumes the ceremony even if
         // Guardian's mandatory UV policy rejects its result.
-        ceremonies.remove(&ceremony_id);
+        let _ = ceremonies.remove(&ceremony_id);
         if !result.user_verified() {
             return Err(BackendError::VerificationFailed);
         }
