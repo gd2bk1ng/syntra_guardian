@@ -110,7 +110,6 @@ impl Backend {
         <CredentialID as AsRef<[u8]>>::as_ref(credential_id) == expected
     }
 
-
     fn extract_challenge(options_json: &[u8]) -> Result<[u8; 32], BackendError> {
         let value: Value =
             serde_json::from_slice(options_json).map_err(|_| BackendError::BackendUnavailable)?;
