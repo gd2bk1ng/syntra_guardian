@@ -838,7 +838,7 @@ mod tests {
     fn schema_v2_tracks_trust_epoch_and_denial_events_cannot_issue_grants() {
         let directory = TestDirectory::new();
         let store = DurableStore::open(directory.path()).expect("open");
-        assert_eq!(store.schema_version().expect("schema version"), 2);
+        assert_eq!(store.schema_version().expect("schema version"), 3);
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         let epoch: i64 = connection
