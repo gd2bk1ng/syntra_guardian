@@ -962,30 +962,30 @@ impl DurableStore {
             .credential_id_digest
             .as_deref()
             .ok_or(StoreError::WrongChallengePurpose)?;
-        let credential: Option<(String, i64, i64, i64, Option<i64>, Option<Vec<u8>>)> = transaction
+        let credential: Option<StoredCredential> = transaction
             .query_row(
                 "SELECT principal_id, sign_count, backup_eligible, backup_state,
                         revoked_at, credential_state
                  FROM credentials WHERE credential_id_digest = ?1",
                 params![credential_digest],
                 |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
+                    Ok(StoredCredential {
+                        principal_id: row.get(0)?,
+                        sign_count: row.get(1)?,
+                        backup_eligible: row.get(2)?,
+                        backup_state: row.get(3)?,
+                        revoked_at: row.get(4)?,
+                        credential_state: row.get(5)?,
+                    })
                 },
             )
             .optional()?;
         if denial.is_none() {
             match credential.as_ref() {
-                Some((owner, _, _, _, Some(_), _)) if owner == &challenge.principal_id => {
+                Some(stored) if stored.revoked_at.is_some() => {
                     denial = Some(AuthenticationDenialReason::CredentialRevoked);
                 }
-                Some((owner, _, _, _, None, _)) if owner != &challenge.principal_id => {
+                Some(stored) if stored.principal_id != challenge.principal_id => {
                     denial = Some(AuthenticationDenialReason::CredentialRevoked);
                 }
                 None => denial = Some(AuthenticationDenialReason::CredentialRevoked),
@@ -994,23 +994,24 @@ impl DurableStore {
         }
 
         if denial.is_none() {
-            let (_, stored_counter, stored_be, stored_bs, _, stored_state) =
-                credential.as_ref().ok_or(StoreError::CredentialNotFound)?;
-            if stored_state.is_none() || commit.expected_credential_state_version <= 0 {
+            let stored = credential.as_ref().ok_or(StoreError::CredentialNotFound)?;
+            if stored.credential_state.is_none()
+                || commit.expected_credential_state_version <= 0
+            {
                 denial = Some(AuthenticationDenialReason::CredentialStateStale);
             } else if (if commit.verified.backup_eligible {
                 1_i64
             } else {
                 0_i64
-            }) != *stored_be
+            }) != stored.backup_eligible
                 || (commit.verified.backup_state && !commit.verified.backup_eligible)
-                || (*stored_bs != 0 && *stored_be == 0)
+                || (stored.backup_state != 0 && stored.backup_eligible == 0)
             {
                 denial = Some(AuthenticationDenialReason::PolicyDenied);
             } else if !commit.verified.user_verified {
                 denial = Some(AuthenticationDenialReason::UserVerificationRequired);
-            } else if *stored_counter > 0
-                && u64::from(commit.verified.sign_count) <= *stored_counter as u64
+            } else if stored.sign_count > 0
+                && u64::from(commit.verified.sign_count) <= stored.sign_count as u64
             {
                 denial = Some(AuthenticationDenialReason::CounterAnomaly);
             }
@@ -1142,6 +1143,15 @@ impl DurableStore {
             Err(StoreError::IntegrityCheckFailed(result))
         }
     }
+}
+
+struct StoredCredential {
+    principal_id: String,
+    sign_count: i64,
+    backup_eligible: i64,
+    backup_state: i64,
+    revoked_at: Option<i64>,
+    credential_state: Option<Vec<u8>>,
 }
 
 struct StoredChallenge {
