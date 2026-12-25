@@ -1,6 +1,6 @@
 # SyntraKey WebAuthn Adapter Contract
 
-**Status:** Adapter implementation in progress. Both isolated backend crates now share a concrete high-level WebAuthn adapter, but durable ceremony storage, parity/security tests, production ingress integration, and hardware validation remain open. This is not production-ready.
+**Status:** Both concrete backend adapters have passed formatting, compilation, seven unit tests, and Clippy with warnings denied on their respective pinned toolchains. Separate lockfiles are committed. Production ingress integration, durable credential lifecycle transactions, full parity/negative tests, and hardware validation remain open. This is not production-ready.
 
 ## 1. Protocol role
 
@@ -17,45 +17,25 @@ References:
 
 ## 2. Common high-level API surface
 
-A dependency-free shared interface crate now lives at
-`syntrakey/backend-api`. It defines the backend trait, opaque ceremony IDs,
-the exact 32-byte challenge returned with browser options, and normalized
-registration/authentication results. Both isolated backend packages depend on
-and re-export this contract. The interface crate is compiled and tested under
-the stable and Rust 1.88 CI jobs.
+A dependency-free shared interface crate lives at `syntrakey/backend-api`. It defines the backend trait, ceremony IDs, the exact 32-byte challenge returned with browser options, and normalized registration/authentication results. Both isolated backend packages depend on and re-export this contract.
 
-The two backend crates now compile the shared high-level implementation from
-`syntrakey/backends/shared/adapter.rs`. It starts passkey registration and
-authentication, retains typed library state in a bounded process-local map,
-extracts the exact 32-byte challenge from browser options, verifies browser
-responses through the library, enforces verified UV, and returns updated
-credential state plus counter and backup flags. Both packages remain isolated
-so each resolves only its pinned verifier line.
+The concrete shared implementation is `syntrakey/backends/shared/adapter.rs`, compiled separately against:
+- Rust 1.88.x / OpenSSL 3 / `webauthn-rs = 0.5.5`;
+- Rust 1.89+ / RustCrypto / `webauthn-rs = 0.6.3`.
 
-The current map is process-local and cannot provide restart or multi-worker
-replay protection. This is an implementation slice for isolated validation,
-not the production relying-party service.
+The adapter starts passkey registration and authentication, retains typed library state in a bounded process-local map, extracts the exact 32-byte challenge from browser options, verifies browser responses through the high-level library, requires verified UV, and returns updated credential state, counter, and backup flags. It rejects insecure non-loopback HTTP origins, malformed inputs, oversized state, and expired or unknown ceremony IDs.
 
+The current map is process-local and protected by a mutex. It is valid only under an explicit single-process deployment contract. A process restart invalidates every in-flight ceremony; users must start again. Multiple workers must not run independent maps. If horizontal/multi-worker operation is introduced, it requires a shared protected state store and cross-process atomic consumption.
 
-The two isolated packages must expose one backend-neutral contract while keeping the concrete dependency types private to each package.
+The adapter itself does not issue grants, activate credentials, or decide account policy.
 
-The reviewed high-level flow is:
-- Construct a `Webauthn` instance from the exact RP ID and allowed origin using `WebauthnBuilder`.
-- Start registration with `start_passkey_registration`; retain the paired `PasskeyRegistration` server-side.
-- Finish registration with `finish_passkey_registration`; enforce credential-ID uniqueness before activation.
-- Start authentication with `start_passkey_authentication`; retain the paired `PasskeyAuthentication` server-side.
-- Finish authentication with `finish_passkey_authentication`; only a successful cryptographic result may proceed to SyntraKey's final policy boundary.
-- Require `AuthenticationResult::user_verified()` to be true. The library's assertion verification enforces user presence; Guardian still explicitly checks the returned verified UV result.
-
-The adapter contract must not leak concrete 0.5.5/0.6.3 types into Guardian's shared policy layer. Normalize only verified facts needed by policy: credential identifier, user-verification result, counter, backup eligibility (BE), backup state (BS), updated credential state, and an opaque ceremony handle.
-
-The safe high-level `Passkey` API does not expose registration-time BE/BS directly. The adapter returns BE/BS from the first successful assertion. Production enrollment must therefore keep the credential pending until that assertion is verified and the explicit synchronization policy is applied. BE indicates potential multi-device/sync eligibility; BS indicates current backup state. Do not assume a passkey is hardware-bound.
+The safe high-level `Passkey` API does not expose registration-time BE/BS directly. The adapter returns BE/BS from the first successful assertion. Production enrollment must therefore keep a new credential pending until that assertion is verified and the explicit synchronization policy is applied. BE indicates potential multi-device/sync eligibility; BS indicates current backup state. Do not assume a passkey is hardware-bound.
 
 Do not use the security-key convenience flow without a separately reviewed configuration proof. The 0.5.5 source review found security-key helpers default to UV Preferred, while the generic passkey flow defaults to Required. Preferred is incompatible with Guardian's mandatory-UV policy. A passkey flow must still be exercised with the selected roaming YubiKey and supported browsers; its use must not imply that every browser classifies the authenticator as intended.
 
 ## 3. Exact challenge correlation is mandatory
 
-The library creates the WebAuthn challenge as part of its start-registration/start-authentication call. The paired library state must be retained server-side and must never be reconstructed from client input.
+The library creates the WebAuthn challenge as part of its start-registration/start-authentication call. The paired library state is retained server-side and must never be reconstructed from client input.
 
 SyntraKey's challenge store must bind the **exact challenge generated by the WebAuthn library** to:
 - session, request, principal, host, and coordinator audience;
@@ -64,55 +44,62 @@ SyntraKey's challenge store must bind the **exact challenge generated by the Web
 - exact RP ID and origin;
 - credential-ID digest for authentication.
 
-The current challenge prototype's `issue()` method generates its own random challenge. That API cannot simply be called alongside the library's start method: the resulting values would differ. Before integration, add a narrowly scoped method that accepts the library-generated challenge bytes, validates the exact expected length, hashes them, and stores only the digest plus the full binding. It must reject malformed input and collisions, retain the one-time semantics, and never log or persist the raw challenge beyond the ceremony response/state requirements.
+The challenge-state slice now provides `bind_library_challenge()`. It accepts the exact 32-byte library challenge, validates its length, stores only its digest with the complete binding, and rejects malformed or duplicate live challenges. The shared adapter extracts the challenge from serialized browser options, strictly decodes base64url, and rejects any value that is not exactly 32 bytes.
 
-The adapter must extract the challenge from the serialized WebAuthn options using the documented protocol representation, decode it strictly as base64url, and verify its expected length. Do not reach into private library internals or invent a second challenge. Add tests proving that the bytes sent to the browser, the bytes passed to the verifier, and the bytes keyed in the challenge store are identical.
+These components are **not yet wired together in production ingress**. The host must call `bind_library_challenge()` with the adapter's exact returned challenge and complete context. It must not call the ordinary challenge generator and accidentally create a second challenge. Add integration tests proving that browser options, verifier state, and challenge-store binding all refer to identical bytes.
 
 ## 4. Required ceremony ordering
 
 ### Registration
 
 1. Validate the host-owned approval session and immutable authorization-document context.
-2. Start registration through the high-level library with UV Required.
-3. Extract the library-generated challenge and bind those exact bytes in challenge state.
-4. Retain the typed registration state server-side and return only the browser creation options.
+2. Start registration through the high-level adapter with the passkey flow's mandatory user-verification policy.
+3. Bind the exact returned library challenge with `bind_library_challenge()` and the complete authorization context.
+4. Retain the paired typed registration state server-side and return only browser creation options.
 5. On response, load the matching server-side state; reject missing, expired, mismatched, or already-consumed state.
 6. Finish registration through the high-level verifier.
 7. Enforce registration UP/UV policy, credential-ID global uniqueness, RP/origin/session/document binding, and all host-owned enrollment policy.
-8. Atomically activate/persist the credential and consume the challenge in the eventual shared durable transaction. Do not create an authorization result or grant from enrollment.
+8. Persist the new credential as **pending**. Do not activate it or create an authorization result/grant yet.
+9. Require a first successful assertion to obtain BE/BS, apply the explicit synchronization policy, then atomically activate the credential and consume the challenge. Enrollment itself issues no grant.
 
 If attestation conveyance is `none`, registration UP/UV bits are browser-delivered policy inputs, not cryptographically authenticated proof of authenticator identity or provenance. Do not describe them as attested hardware evidence.
 
 ### Authentication
 
 1. Validate the current host-owned approval session, active credential, principal, trust epoch, and immutable document context.
-2. Start authentication through the high-level library with UV Required.
+2. Start authentication through the high-level adapter.
 3. Bind the exact library-generated challenge bytes to the complete challenge context and retain the typed authentication state server-side.
 4. On response, load the exact paired state and run high-level signature, challenge, RP-ID, origin, and authenticator-data verification.
 5. Require verified UP and `AuthenticationResult::user_verified() == true`; reject all missing, false, malformed, or contradictory verification facts.
-6. Validate credential ownership, revocation, trust epoch, document expiry, and current authorization policy.
-7. Consume the one-time challenge and update credential counter/state under one shared final-decision transaction. A per-process mutex alone is not sufficient for multiple workers or durable state.
-8. Only after that transaction succeeds may a separate, explicitly designed authorization-result path proceed. This adapter itself issues no grant or capability.
+6. Validate credential ownership, revocation, trust epoch, document expiry, and current authorization policy. Apply BE/BS policy and update the current BS state.
+7. Under one final-decision transaction, serialize credential-counter/state updates, consume the one-time challenge, recheck revocation/trust, and issue the authorization grant exactly once.
+8. Only after that transaction succeeds may the separate authorization-result path proceed. This adapter itself issues no grant or capability.
 
 A concurrent duplicate response may perform redundant cryptographic verification, but at most one final transaction may consume the challenge and update the credential. Credential-counter updates require compare-and-swap or equivalent serialization; do not blindly overwrite a newer counter.
 
-## 5. State persistence and secrecy
+## 5. State lifecycle and deployment contract
 
-The library warns that the paired registration/authentication state must be stored server-side. The adapter must not trust client-supplied ceremony state.
+The library warns that paired registration/authentication state must remain server-side. The adapter does not trust client-supplied ceremony state and intentionally does not enable `danger-allow-state-serialisation`.
 
-Before production integration, choose and document:
-- whether the service is single-process or multi-worker;
-- durable storage and restart behavior for ceremony state;
-- encryption/key management if typed state must be serialized;
-- atomic challenge consumption, credential counter update, revocation checks, and final authorization decision;
-- bounded retention, expiry cleanup, and safe handling of abandoned ceremonies.
+For the current local Syntra deployment, the bounded in-memory map can be used only if Guardian enforces:
+- exactly one active service process;
+- start and finish requests for a ceremony reach that same process;
+- all in-flight ceremonies are invalidated on process restart;
+- the challenge store and adapter map share the same process and lifecycle;
+- abandoned ceremonies expire and capacity remains bounded.
 
-Do not enable a dangerous state-serialization feature merely to make persistence convenient. First establish whether the typed state can remain in a bounded server-side store for the intended deployment. If serialization is unavoidable, it requires a separate threat model, authenticated encryption, key rotation/recovery design, and independent tests.
+A restart must fail closed and require the user to begin a fresh ceremony. Do not silently run multiple workers with independent maps.
+
+If a future deployment requires multiple workers, define a shared protected ceremony-state store, cross-process locking/atomic consumption, and restart semantics before enabling it. If typed library state must be serialized, it remains server-side, authenticated/encrypted at rest, versioned, access controlled, and covered by replay/tamper tests. Never expose serialized ceremony state to a browser or client.
+
+Credential records and final authorization state still require durable storage. The credential counter update, revocation/trust checks, challenge consumption, and grant issuance must be coordinated atomically by Guardian. The process-local ceremony map does not replace that transaction.
 
 ## 6. Backend parity requirements
 
-Both backend packages must run the same contract suite, including:
-- valid registration and assertion;
+Both backend packages must run the same contract suite. Current unit coverage is deliberately limited to option/challenge extraction, exact 32-byte challenge checks, cancellation, invalid input bounds, secure RP origins, and backend identity. It does not yet exercise a complete signed registration/assertion.
+
+Remaining parity tests include:
+- valid signed registration and assertion using a software authenticator fixture or real hardware;
 - wrong challenge, RP ID, origin, credential, principal, and purpose;
 - missing UP and missing UV;
 - UV Preferred or weakened policy rejected at configuration/test time;
@@ -121,14 +108,18 @@ Both backend packages must run the same contract suite, including:
 - two concurrent consumers with exactly one successful final commit;
 - credential revocation and trust-epoch changes during a ceremony;
 - credential counter rollback/race;
-- restart and multi-worker behavior for the chosen store;
+- restart invalidation for the single-process contract and multi-worker behavior if a shared store is later adopted;
 - no authorization side effects on any rejected path.
 
 The same browser and physical YubiKey test matrix must be run against both compiled backend variants where the target platform supports them. The earlier physical-key experiment did not validate manufacturer attestation trust.
 
 ## 7. Dependency reproducibility gates
 
-The exact direct versions are pinned, but the backend packages do not yet have committed independent lockfiles. Generate and commit one `Cargo.lock` per isolated package using the selected MSRV/toolchain, then make both backend CI jobs use `--locked`. Preserve separate dependency graphs and verify that the OpenSSL line does not enter the RustCrypto graph and vice versa.
+Separate lockfiles are committed:
+- `syntrakey/backends/openssl3/Cargo.lock`;
+- `syntrakey/backends/rustcrypto/Cargo.lock`.
+
+They were regenerated and verified with `--locked` on Rust 1.88.0/OpenSSL 3 and Rust 1.89.0/RustCrypto. Each backend passed formatting, check, seven unit tests, and Clippy with `-D warnings`. Persistent CI now checks backend formatting and Clippy in addition to the backend check/test commands.
 
 The RustCrypto adapter remains Rust 1.89+ only. The OpenSSL 3 adapter remains Rust 1.88.x. Guardian's root MSRV remains 1.88. Do not add either dependency to the root manifest or change the global MSRV as a shortcut.
 
