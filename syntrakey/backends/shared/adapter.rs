@@ -4,7 +4,7 @@
 //! dependency graphs. The library-owned ceremony state remains typed and
 //! process-local; it is never accepted from the browser.
 
-use std::collections::HashMap;
+use std::collections::{hash_map::Entry, HashMap};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -147,11 +147,16 @@ impl Backend {
             PendingCeremony::Registration { expires_at, .. }
             | PendingCeremony::Authentication { expires_at, .. } => *expires_at > now,
         });
-        if ceremonies.len() >= MAX_PENDING_CEREMONIES || ceremonies.contains_key(&ceremony_id) {
+        if ceremonies.len() >= MAX_PENDING_CEREMONIES {
             return Err(BackendError::CeremonyCapacityExceeded);
         }
-        ceremonies.insert(ceremony_id, pending);
-        Ok(())
+        match ceremonies.entry(ceremony_id) {
+            Entry::Vacant(entry) => {
+                entry.insert(pending);
+                Ok(())
+            }
+            Entry::Occupied(_) => Err(BackendError::CeremonyCapacityExceeded),
+        }
     }
 }
 
@@ -237,7 +242,7 @@ impl WebauthnBackend for Backend {
             }
         };
         if *expires_at <= Instant::now() {
-            ceremonies.remove(&ceremony_id);
+            let _ = ceremonies.remove(&ceremony_id);
             return Err(BackendError::CeremonyNotFoundOrExpired);
         }
 
@@ -247,9 +252,10 @@ impl WebauthnBackend for Backend {
             .webauthn
             .finish_passkey_registration(&response, state)
             .map_err(|_| BackendError::VerificationFailed)?;
+        let _ = ceremonies.remove(&ceremony_id);
         let credential_id = passkey.cred_id().as_ref().to_vec();
         if credential_id.is_empty() || credential_id.len() > MAX_CREDENTIAL_ID_BYTES {
-            ceremonies.remove(&ceremony_id);
+            let _ = ceremonies.remove(&ceremony_id);
             return Err(BackendError::VerificationFailed);
         }
         let credential_state =
@@ -373,7 +379,8 @@ impl WebauthnBackend for Backend {
     }
 
     fn cancel_ceremony(&self, ceremony_id: CeremonyId) -> Result<(), BackendError> {
-        self.ceremonies
+        let _ = self
+            .ceremonies
             .lock()
             .map_err(|_| BackendError::BackendUnavailable)?
             .remove(&ceremony_id);
