@@ -104,7 +104,13 @@ jobs:
           sudo apt-get install -y pkg-config libssl-dev
 
       - name: Install Rust 1.88.0
-        run: rustup toolchain install 1.88.0 --profile minimal
+        run: rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
+
+      - name: Format OpenSSL backend
+        run: cargo +1.88.0 fmt --manifest-path syntrakey/backends/openssl3/Cargo.toml -- --check
+
+      - name: Clippy OpenSSL backend
+        run: cargo +1.88.0 clippy --manifest-path syntrakey/backends/openssl3/Cargo.toml --locked -- -D warnings
 
       - name: Check OpenSSL backend dependency graph
         run: RUSTUP_TOOLCHAIN=1.88.0 sh scripts/syntrakey-build-webauthn-backend.sh check
@@ -125,7 +131,13 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust 1.89.0
-        run: rustup toolchain install 1.89.0 --profile minimal
+        run: rustup toolchain install 1.89.0 --profile minimal --component rustfmt --component clippy
+
+      - name: Format RustCrypto backend
+        run: cargo +1.89.0 fmt --manifest-path syntrakey/backends/rustcrypto/Cargo.toml -- --check
+
+      - name: Clippy RustCrypto backend
+        run: cargo +1.89.0 clippy --manifest-path syntrakey/backends/rustcrypto/Cargo.toml --locked -- -D warnings
 
       - name: Check RustCrypto backend dependency graph
         run: RUSTUP_TOOLCHAIN=1.89.0 sh scripts/syntrakey-build-webauthn-backend.sh check
