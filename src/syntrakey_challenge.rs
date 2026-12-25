@@ -665,7 +665,7 @@ mod tests {
             ChallengeLimits {
                 total: 8,
                 per_principal: 1,
-                per_request: 2,
+                per_request: 1,
                 per_host: 8,
             },
         )
@@ -685,7 +685,7 @@ mod tests {
             ChallengeLimits {
                 total: 8,
                 per_principal: 2,
-                per_request: 2,
+                per_request: 1,
                 per_host: 1,
             },
         )
