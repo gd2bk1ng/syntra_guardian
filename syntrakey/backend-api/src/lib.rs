@@ -41,19 +41,18 @@ pub struct RegisteredCredential {
     pub credential_state: Vec<u8>,
 }
 
-/// Result of a successfully verified authentication ceremony.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VerifiedAuthentication {
-    pub credential_id: Vec<u8>,
-    /// Updated opaque high-level library credential, including its new counter.
-    pub updated_credential_state: Vec<u8>,
-    /// Must be true before Guardian permits any authorization decision.
-    pub user_verified: bool,
-    /// WebAuthn backup eligibility (BE): whether this credential may be multi-device/syncable.
-    pub backup_eligible: bool,
-    /// WebAuthn backup state (BS): whether this credential currently reports as backed up.
-    pub backup_state: bool,
-    pub sign_count: u32,
+/// Read-only interface to a concrete adapter's opaque, successfully verified
+/// authentication result. Implementations own their result type and must keep
+/// its fields private, omit serde support, and expose no unchecked constructor.
+/// The RP service must bind a concrete backend at compile time; this trait is
+/// not an IPC format or a trust boundary against malicious linked code.
+pub trait AuthenticationVerification {
+    fn credential_id(&self) -> &[u8];
+    fn updated_credential_state(&self) -> &[u8];
+    fn user_verified(&self) -> bool;
+    fn backup_eligible(&self) -> bool;
+    fn backup_state(&self) -> bool;
+    fn sign_count(&self) -> u32;
 }
 
 /// Fail-closed categories; adapters must not return raw client payloads or secrets.
@@ -71,6 +70,10 @@ pub enum BackendError {
 /// state private and server-side; client-supplied ceremony IDs are lookup keys
 /// only and never substitute for the typed state created by the library.
 pub trait WebauthnBackend: Send + Sync {
+    /// Concrete adapter-owned proof type. Its constructor and fields remain
+    /// private to the selected backend crate and it is never deserialized.
+    type AuthenticationResult: AuthenticationVerification;
+
     /// Stable identifier for audit metadata.
     fn backend_id(&self) -> &'static str;
 
@@ -99,7 +102,7 @@ pub trait WebauthnBackend: Send + Sync {
         ceremony_id: CeremonyId,
         credential_state: &[u8],
         response_json: &[u8],
-    ) -> Result<VerifiedAuthentication, BackendError>;
+    ) -> Result<Self::AuthenticationResult, BackendError>;
 
     /// Explicitly discard an abandoned ceremony. Unknown handles are harmless.
     fn cancel_ceremony(&self, ceremony_id: CeremonyId) -> Result<(), BackendError>;
