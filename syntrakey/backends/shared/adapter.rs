@@ -19,10 +19,9 @@ use webauthn_rs::prelude::{
 };
 
 use syntrakey_webauthn_backend_api::{
-    BackendError, CeremonyId, CeremonyStart, RegisteredCredential, RegistrationRequest,
-    AuthenticationVerification, WebauthnBackend,
+    AuthenticationVerification, BackendError, CeremonyId, CeremonyStart, RegisteredCredential,
+    RegistrationRequest, WebauthnBackend,
 };
-
 
 /// Successful verifier output is owned by this concrete adapter. Its fields
 /// are intentionally private, it has no serde representation or public
