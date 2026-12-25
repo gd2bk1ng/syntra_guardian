@@ -23,7 +23,6 @@ use syntrakey_webauthn_backend_api::{
     RegistrationRequest, WebauthnBackend,
 };
 
-
 /// Successful verifier output is owned by this concrete adapter. Its fields
 /// are intentionally private, it has no serde representation or public
 /// constructor, and it is not Clone. The RP service binds this exact backend
