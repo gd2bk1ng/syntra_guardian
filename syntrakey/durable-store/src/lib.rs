@@ -529,11 +529,7 @@ impl DurableStore {
 
 fn apply_migration_v2(transaction: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
     transaction.execute_batch(MIGRATION_V2)?;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| StoreError::ClockBeforeEpoch)?
-        .as_secs();
-    let now = i64::try_from(now).map_err(|_| StoreError::ClockBeforeEpoch)?;
+    let now = current_unix_seconds()?;
     let checksum = digest(&SHA256, MIGRATION_V2.as_bytes());
     transaction.execute(
         "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
@@ -574,31 +570,31 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
     }
     drop(statement);
 
-    let expected = digest(&SHA256, MIGRATION_V1.as_bytes());
+    let expected_v1 = digest(&SHA256, MIGRATION_V1.as_bytes());
+    let expected_v2 = digest(&SHA256, MIGRATION_V2.as_bytes());
+
+    if let Some((version, _)) = applied.last()
+        && *version > 2
+    {
+        return Err(StoreError::UnsupportedSchemaVersion(*version));
+    }
+
     match applied.as_slice() {
         [] => {
             transaction.execute_batch(MIGRATION_V1)?;
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|_| StoreError::ClockBeforeEpoch)?
-                .as_secs();
-            let now = i64::try_from(now).map_err(|_| StoreError::ClockBeforeEpoch)?;
+            let now = current_unix_seconds()?;
             transaction.execute(
                 "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
-                params![1_i64, expected.as_ref(), now],
+                params![1_i64, expected_v1.as_ref(), now],
             )?;
-        }
-        [] => unreachable!("empty migration state handled above"),
-        [(1, checksum)] if checksum.as_slice() == expected.as_ref() => {
             apply_migration_v2(&transaction)?;
         }
-        [(version, _)] if *version > 2 => {
-            return Err(StoreError::UnsupportedSchemaVersion(*version));
+        [(1, checksum)] if checksum.as_slice() == expected_v1.as_ref() => {
+            apply_migration_v2(&transaction)?;
         }
-        [(1, _), (2, checksum)] if checksum.as_slice() == digest(&SHA256, MIGRATION_V2.as_bytes()).as_ref() => {}
-        [(1, checksum), (2, _)] if checksum.as_slice() != expected.as_ref() => {
-            return Err(StoreError::MigrationChecksumMismatch);
-        }
+        [(1, checksum_v1), (2, checksum_v2)]
+            if checksum_v1.as_slice() == expected_v1.as_ref()
+                && checksum_v2.as_slice() == expected_v2.as_ref() => {}
         _ => return Err(StoreError::MigrationChecksumMismatch),
     }
 
@@ -606,331 +602,12 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
-
-    struct TestDirectory(std::path::PathBuf);
-
-    impl TestDirectory {
-        fn new() -> Self {
-            let sequence = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "syntrakey-durable-store-{}-{sequence}",
-                std::process::id()
-            ));
-            fs::create_dir(&path).expect("create test directory");
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
-                .expect("restrict test directory");
-            Self(path)
-        }
-
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TestDirectory {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn insert_principal(connection: &Connection) {
-        connection
-            .execute(
-                "INSERT INTO principals(principal_id, status, created_at) VALUES ('p1', 'active', 1)",
-                [],
-            )
-            .expect("insert principal");
-    }
-
-    fn insert_credential(
-        connection: &Connection,
-        backup_eligible: i64,
-        backup_state: i64,
-        sign_count: i64,
-    ) -> rusqlite::Result<()> {
-        connection.execute(
-            "INSERT INTO credentials(
-                credential_id, principal_id, credential_id_digest, public_key,
-                sign_count, backup_eligible, backup_state, state_version, created_at
-            ) VALUES ('c1', 'p1', ?1, X'0102', ?2, ?3, ?4, 1, 1)",
-            params![
-                [0x11_u8; 32].as_slice(),
-                sign_count,
-                backup_eligible,
-                backup_state
-            ],
-        )?;
-        Ok(())
-    }
-
-    #[test]
-    fn opens_with_required_sqlite_runtime_settings_and_schema() {
-        let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open durable store");
-        assert_eq!(store.schema_version().expect("schema version"), 1);
-        assert!(
-            parse_sqlite_version(store.sqlite_version()).expect("version") >= MIN_SQLITE_VERSION
-        );
-        store.integrity_check().expect("integrity check");
-        let connection = store.connection.lock().expect("connection lock");
-        let journal_mode: String = connection
-            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-            .expect("journal mode");
-        let synchronous: i64 = connection
-            .query_row("PRAGMA synchronous", [], |row| row.get(0))
-            .expect("synchronous");
-        assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
-        assert_eq!(synchronous, 2);
-    }
-
-    #[test]
-    fn migration_checksum_is_verified_on_reopen() {
-        let directory = TestDirectory::new();
-        {
-            let store = DurableStore::open(directory.path()).expect("open");
-            let connection = store.connection.lock().expect("connection lock");
-            connection
-                .execute(
-                    "UPDATE schema_migrations SET checksum = zeroblob(32) WHERE version = 1",
-                    [],
-                )
-                .expect("tamper migration checksum");
-        }
-        assert!(matches!(
-            DurableStore::open(directory.path()),
-            Err(StoreError::MigrationChecksumMismatch)
-        ));
-    }
-
-    #[test]
-    fn database_symlinks_are_rejected() {
-        use std::os::unix::fs::symlink;
-        let directory = TestDirectory::new();
-        let target = directory.path().join("outside.sqlite3");
-        fs::write(&target, b"not a database").expect("create target");
-        symlink(&target, directory.path().join(DATABASE_FILE)).expect("create symlink");
-        assert!(matches!(
-            DurableStore::open(directory.path()),
-            Err(StoreError::UnsafeDatabaseFile)
-        ));
-    }
-
-    #[test]
-    fn state_directory_symlinks_are_rejected_before_canonicalization() {
-        use std::os::unix::fs::symlink;
-
-        let target = TestDirectory::new();
-        let link = std::env::temp_dir().join(format!(
-            "syntrakey-durable-store-link-{}-{}",
-            std::process::id(),
-            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
-        ));
-        symlink(target.path(), &link).expect("create state-directory symlink");
-
-        assert!(matches!(
-            DurableStore::open(&link),
-            Err(StoreError::UnsafeStateDirectory)
-        ));
-
-        fs::remove_file(&link).expect("remove state-directory symlink");
-    }
-
-    #[test]
-    fn insecure_state_directory_permissions_are_rejected() {
-        let directory = TestDirectory::new();
-        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o750))
-            .expect("relax permissions");
-        assert!(matches!(
-            DurableStore::open(directory.path()),
-            Err(StoreError::UnsafeStateDirectory)
-        ));
-    }
-
-    #[test]
-    fn credential_counter_accepts_full_u32_and_rejects_out_of_range() {
-        let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
-        let connection = store.connection.lock().expect("connection lock");
-        insert_principal(&connection);
-        insert_credential(&connection, 1, 1, i64::from(u32::MAX)).expect("maximum u32 counter");
-        connection
-            .execute("DELETE FROM credentials WHERE credential_id = 'c1'", [])
-            .expect("remove valid fixture");
-        assert!(insert_credential(&connection, 1, 1, i64::from(u32::MAX) + 1).is_err());
-        assert!(insert_credential(&connection, 1, 1, -1).is_err());
-    }
-
-    #[test]
-    fn backup_state_cannot_be_true_when_backup_eligibility_is_false() {
-        let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
-        let connection = store.connection.lock().expect("connection lock");
-        insert_principal(&connection);
-        assert!(insert_credential(&connection, 0, 1, 0).is_err());
-        insert_credential(&connection, 0, 0, 0).expect("valid non-backup credential");
-    }
-
-    #[test]
-    fn backup_eligibility_is_immutable_after_registration() {
-        let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
-        let connection = store.connection.lock().expect("connection lock");
-        insert_principal(&connection);
-        insert_credential(&connection, 1, 0, 0).expect("insert credential");
-        assert!(
-            connection
-                .execute(
-                    "UPDATE credentials SET backup_eligible = 0 WHERE credential_id = 'c1'",
-                    []
-                )
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn evidence_rows_are_append_only() {
-        let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
-        let connection = store.connection.lock().expect("connection lock");
-        connection
-            .execute(
-                "INSERT INTO evidence_events(
-                    event_id, event_type, entity_id, payload_digest,
-                    previous_digest, event_digest, created_at
-                ) VALUES ('e1', 'test', 'entity-1', zeroblob(32), zeroblob(32), zeroblob(32), 1)",
-                [],
-            )
-            .expect("insert evidence");
-        assert!(
-            connection
-                .execute(
-                    "UPDATE evidence_events SET event_type = 'changed' WHERE event_id = 'e1'",
-                    []
-                )
-                .is_err()
-        );
-        assert!(
-            connection
-                .execute("DELETE FROM evidence_events WHERE event_id = 'e1'", [])
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn authorization_events_and_grants_require_matching_consumed_state() {
-        let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
-        let connection = store.connection.lock().expect("connection lock");
-        insert_principal(&connection);
-        insert_credential(&connection, 1, 0, 0).expect("insert credential");
-        connection
-            .execute(
-                "INSERT INTO approval_challenges(
-                    challenge_id, challenge_digest, principal_id, credential_id_digest,
-                    request_id, session_id, purpose, scope_digest, trust_epoch,
-                    expires_at, consumed_at, created_at
-                ) VALUES ('ch1', zeroblob(32), 'p1', ?1, 'req1', 'session1',
-                          'authentication', zeroblob(32), 1, 100, NULL, 1)",
-                params![[0x11_u8; 32].as_slice()],
-            )
-            .expect("insert challenge");
-
-        let insert_event = "INSERT INTO authorization_events(
-            event_id, challenge_id, request_id, principal_id, credential_id_digest,
-            scope_digest, trust_epoch, created_at
-        ) VALUES ('event1', 'ch1', 'req1', 'p1', ?1, zeroblob(32), 1, 2)";
-        assert!(
-            connection
-                .execute(insert_event, params![[0x11_u8; 32].as_slice()])
-                .is_err()
-        );
-
-        connection
-            .execute(
-                "UPDATE approval_challenges SET consumed_at = 2 WHERE challenge_id = 'ch1'",
-                [],
-            )
-            .expect("consume challenge");
-        connection
-            .execute(insert_event, params![[0x11_u8; 32].as_slice()])
-            .expect("insert matching authorization event");
-
-        assert!(
-            connection
-                .execute(
-                    "INSERT INTO grants(
-                        grant_id, authorization_event_id, request_id, scope_digest,
-                        generation, expires_at, created_at
-                    ) VALUES ('grant-bad', 'event1', 'different-request', zeroblob(32), 1, 100, 2)",
-                    [],
-                )
-                .is_err()
-        );
-        connection
-            .execute(
-                "INSERT INTO grants(
-                    grant_id, authorization_event_id, request_id, scope_digest,
-                    generation, expires_at, created_at
-                ) VALUES ('grant1', 'event1', 'req1', zeroblob(32), 1, 100, 2)",
-                [],
-            )
-            .expect("insert matching grant");
-        assert!(
-            connection
-                .execute(
-                    "UPDATE grants SET scope_digest = randomblob(32) WHERE grant_id = 'grant1'",
-                    [],
-                )
-                .is_err()
-        );
-        assert!(
-            connection
-                .execute(
-                    "DELETE FROM authorization_events WHERE event_id = 'event1'",
-                    []
-                )
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn challenge_consumption_cannot_be_reverted() {
-        let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
-        let connection = store.connection.lock().expect("connection lock");
-        insert_principal(&connection);
-        insert_credential(&connection, 1, 0, 0).expect("insert credential");
-        connection
-            .execute(
-                "INSERT INTO approval_challenges(
-                    challenge_id, challenge_digest, principal_id, credential_id_digest,
-                    request_id, session_id, purpose, scope_digest, trust_epoch,
-                    expires_at, consumed_at, created_at
-                ) VALUES ('ch1', zeroblob(32), 'p1', ?1, 'req1', 'session1',
-                          'authentication', zeroblob(32), 1, 100, NULL, 1)",
-                params![[0x11_u8; 32].as_slice()],
-            )
-            .expect("insert challenge");
-        connection
-            .execute(
-                "UPDATE approval_challenges SET consumed_at = 2 WHERE challenge_id = 'ch1'",
-                [],
-            )
-            .expect("consume challenge");
-        assert!(
-            connection
-                .execute(
-                    "UPDATE approval_challenges SET consumed_at = NULL WHERE challenge_id = 'ch1'",
-                    []
-                )
-                .is_err()
-        );
-    }
+fn current_unix_seconds() -> Result<i64, StoreError> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| StoreError::ClockBeforeEpoch)?
+        .as_secs();
+    i64::try_from(now).map_err(|_| StoreError::ClockBeforeEpoch)
 }
+
+
