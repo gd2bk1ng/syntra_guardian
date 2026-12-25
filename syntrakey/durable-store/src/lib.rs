@@ -1189,6 +1189,7 @@ impl DurableStore {
             outcome.0,
             denial_reason,
             &commit.verified,
+            commit.expected_credential_state_version,
             commit.created_at,
         );
         append_evidence_event(
@@ -1276,6 +1277,7 @@ fn authentication_payload_digest(
     outcome: &str,
     denial_reason: Option<&str>,
     update: &VerifiedCredentialUpdate,
+    expected_credential_state_version: i64,
     created_at: i64,
 ) -> ring::digest::Digest {
     let mut payload = Vec::new();
@@ -1299,7 +1301,9 @@ fn authentication_payload_digest(
     append_field(&mut payload, challenge.request_digest.as_slice());
     append_field(&mut payload, challenge.scope_digest.as_slice());
     payload.extend_from_slice(&challenge.trust_epoch.to_be_bytes());
+    payload.extend_from_slice(&challenge.expires_at.to_be_bytes());
     payload.extend_from_slice(&challenge.created_at.to_be_bytes());
+    payload.extend_from_slice(&expected_credential_state_version.to_be_bytes());
     append_field(&mut payload, outcome.as_bytes());
     append_field(&mut payload, denial_reason.unwrap_or_default().as_bytes());
     payload.extend_from_slice(&update.sign_count.to_be_bytes());
@@ -2042,6 +2046,94 @@ mod tests {
             store.load_active_credential([0x11; 32]),
             Err(StoreError::CredentialNotFound)
         ));
+    }
+
+    #[test]
+    fn independent_connections_cannot_consume_one_challenge_twice() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let (directory, first_store) = setup_authentication_store(0);
+        let second_store = DurableStore::open(directory.path()).expect("open second connection");
+        let barrier = Arc::new(Barrier::new(2));
+        let first_barrier = Arc::clone(&barrier);
+        let second_barrier = Arc::clone(&barrier);
+        let first = thread::spawn(move || {
+            first_barrier.wait();
+            first_store.commit_authentication(authentication_commit("event-race-a", 2, 1, true, 1))
+        });
+        let second = thread::spawn(move || {
+            second_barrier.wait();
+            second_store.commit_authentication(authentication_commit("event-race-b", 2, 1, true, 1))
+        });
+        let outcomes = [
+            first.join().expect("first thread"),
+            second.join().expect("second thread"),
+        ];
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|outcome| matches!(outcome, Ok(AuthenticationCommitOutcome::Authenticated { .. })))
+                .count(),
+            1
+        );
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|outcome| matches!(outcome, Err(StoreError::ChallengeAlreadyConsumed)))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn evidence_chain_links_each_authentication_decision_to_the_previous_digest() {
+        let (_directory, store) = setup_authentication_store(0);
+        store
+            .commit_authentication(authentication_commit("event-chain-a", 2, 1, true, 1))
+            .expect("first authentication");
+        store
+            .create_authentication_challenge(AuthenticationChallenge {
+                challenge_id: "challenge-chain-b".to_owned(),
+                challenge_digest: [0x66; 32],
+                principal_id: "p-auth".to_owned(),
+                credential_id_digest: [0x11; 32],
+                request_id: "request-chain-b".to_owned(),
+                session_id: "session-auth".to_owned(),
+                request_digest: [0x77; 32],
+                scope_digest: [0x44; 32],
+                trust_epoch: 1,
+                expires_at: 100,
+                created_at: 3,
+            })
+            .expect("second challenge");
+        let mut second = authentication_commit("event-chain-b", 4, 2, true, 2);
+        second.challenge_id = "challenge-chain-b".to_owned();
+        second.challenge_digest = [0x66; 32];
+        second.request_id = "request-chain-b".to_owned();
+        second.request_digest = [0x77; 32];
+        store
+            .commit_authentication(second)
+            .expect("second authentication");
+
+        let connection = store.connection.lock().expect("connection lock");
+        let rows: Vec<(i64, Vec<u8>, Vec<u8>)> = {
+            let mut statement = connection
+                .prepare(
+                    "SELECT sequence, previous_digest, event_digest
+                     FROM evidence_events ORDER BY sequence",
+                )
+                .expect("prepare evidence query");
+            let mapped = statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                .expect("query evidence");
+            mapped.map(|row| row.expect("evidence row")).collect()
+        };
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].0, 1);
+        assert_eq!(rows[1].0, 2);
+        assert_eq!(rows[0].1, vec![0_u8; 32]);
+        assert_eq!(rows[1].1, rows[0].2);
     }
 
     #[test]
