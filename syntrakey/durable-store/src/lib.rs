@@ -300,6 +300,61 @@ WHEN NOT EXISTS (
 BEGIN SELECT RAISE(ABORT, 'grant requires a matching allowed authorization event'); END;
 "#;
 
+const MIGRATION_V3: &str = r#"
+ALTER TABLE credentials
+    ADD COLUMN credential_state BLOB
+    CHECK (credential_state IS NULL OR length(credential_state) BETWEEN 1 AND 65536);
+
+ALTER TABLE approval_challenges
+    ADD COLUMN request_digest BLOB NOT NULL
+    DEFAULT X'0000000000000000000000000000000000000000000000000000000000000000'
+    CHECK (length(request_digest) = 32);
+
+ALTER TABLE authorization_events
+    ADD COLUMN request_digest BLOB NOT NULL
+    DEFAULT X'0000000000000000000000000000000000000000000000000000000000000000'
+    CHECK (length(request_digest) = 32);
+
+DROP TRIGGER challenge_binding_immutable;
+CREATE TRIGGER challenge_binding_immutable
+BEFORE UPDATE OF challenge_digest, principal_id, credential_id_digest, request_id,
+                 session_id, purpose, scope_digest, trust_epoch, expires_at,
+                 request_digest, created_at
+ON approval_challenges
+WHEN NEW.challenge_digest IS NOT OLD.challenge_digest
+    OR NEW.principal_id IS NOT OLD.principal_id
+    OR NEW.credential_id_digest IS NOT OLD.credential_id_digest
+    OR NEW.request_id IS NOT OLD.request_id
+    OR NEW.session_id IS NOT OLD.session_id
+    OR NEW.purpose IS NOT OLD.purpose
+    OR NEW.scope_digest IS NOT OLD.scope_digest
+    OR NEW.trust_epoch IS NOT OLD.trust_epoch
+    OR NEW.expires_at IS NOT OLD.expires_at
+    OR NEW.request_digest IS NOT OLD.request_digest
+    OR NEW.created_at IS NOT OLD.created_at
+BEGIN
+    SELECT RAISE(ABORT, 'challenge binding is immutable');
+END;
+
+DROP TRIGGER authorization_event_requires_consumed_challenge;
+CREATE TRIGGER authorization_event_requires_consumed_challenge
+BEFORE INSERT ON authorization_events
+WHEN NOT EXISTS (
+    SELECT 1 FROM approval_challenges AS challenge
+    WHERE challenge.challenge_id = NEW.challenge_id
+      AND challenge.consumed_at IS NOT NULL
+      AND challenge.request_id = NEW.request_id
+      AND challenge.principal_id = NEW.principal_id
+      AND challenge.credential_id_digest = NEW.credential_id_digest
+      AND challenge.scope_digest = NEW.scope_digest
+      AND challenge.trust_epoch = NEW.trust_epoch
+      AND challenge.request_digest = NEW.request_digest
+)
+BEGIN
+    SELECT RAISE(ABORT, 'authorization event requires matching consumed challenge');
+END;
+"#;
+
 #[derive(Debug)]
 pub enum StoreError {
     Io(std::io::Error),
@@ -547,42 +602,62 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
 
     let expected_v1 = digest(&SHA256, MIGRATION_V1.as_bytes());
     let expected_v2 = digest(&SHA256, MIGRATION_V2.as_bytes());
+    let expected_v3 = digest(&SHA256, MIGRATION_V3.as_bytes());
     if let Some((version, _)) = applied.last()
-        && *version > 2
+        && *version > 3
     {
         return Err(StoreError::UnsupportedSchemaVersion(*version));
     }
     match applied.as_slice() {
         [] => {
             transaction.execute_batch(MIGRATION_V1)?;
-            let now = current_unix_seconds()?;
-            transaction.execute(
-                "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
-                params![1_i64, expected_v1.as_ref(), now],
-            )?;
+            record_migration(&transaction, 1, expected_v1.as_ref())?;
             apply_migration_v2(&transaction)?;
+            apply_migration_v3(&transaction)?;
         }
-        [(1, checksum)] if checksum.as_slice() == expected_v1.as_ref() => {
+        [(1, checksum_v1)] if checksum_v1.as_slice() == expected_v1.as_ref() => {
             apply_migration_v2(&transaction)?;
+            apply_migration_v3(&transaction)?;
         }
         [(1, checksum_v1), (2, checksum_v2)]
             if checksum_v1.as_slice() == expected_v1.as_ref()
-                && checksum_v2.as_slice() == expected_v2.as_ref() => {}
+                && checksum_v2.as_slice() == expected_v2.as_ref() =>
+        {
+            apply_migration_v3(&transaction)?;
+        }
+        [(1, checksum_v1), (2, checksum_v2), (3, checksum_v3)]
+            if checksum_v1.as_slice() == expected_v1.as_ref()
+                && checksum_v2.as_slice() == expected_v2.as_ref()
+                && checksum_v3.as_slice() == expected_v3.as_ref() => {}
         _ => return Err(StoreError::MigrationChecksumMismatch),
     }
     transaction.commit()?;
     Ok(())
 }
 
-fn apply_migration_v2(transaction: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
-    transaction.execute_batch(MIGRATION_V2)?;
+fn record_migration(
+    transaction: &rusqlite::Transaction<'_>,
+    version: i64,
+    checksum: &[u8],
+) -> Result<(), StoreError> {
     let now = current_unix_seconds()?;
-    let checksum = digest(&SHA256, MIGRATION_V2.as_bytes());
     transaction.execute(
         "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
-        params![2_i64, checksum.as_ref(), now],
+        params![version, checksum, now],
     )?;
     Ok(())
+}
+
+fn apply_migration_v2(transaction: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    transaction.execute_batch(MIGRATION_V2)?;
+    let checksum = digest(&SHA256, MIGRATION_V2.as_bytes());
+    record_migration(transaction, 2, checksum.as_ref())
+}
+
+fn apply_migration_v3(transaction: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    transaction.execute_batch(MIGRATION_V3)?;
+    let checksum = digest(&SHA256, MIGRATION_V3.as_bytes());
+    record_migration(transaction, 3, checksum.as_ref())
 }
 
 fn current_unix_seconds() -> Result<i64, StoreError> {
