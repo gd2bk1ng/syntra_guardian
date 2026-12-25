@@ -1000,8 +1000,7 @@ impl DurableStore {
         }
 
         if denial.is_none()
-            && commit.verified.verified_credential_id_digest.as_slice()
-                != credential_digest
+            && commit.verified.verified_credential_id_digest.as_slice() != credential_digest
         {
             denial = Some(AuthenticationDenialReason::ChallengeBindingMismatch);
         }
@@ -1215,7 +1214,10 @@ fn authentication_payload_digest(
     );
     append_field(&mut payload, challenge.request_id.as_bytes());
     append_field(&mut payload, challenge.session_id.as_bytes());
-    append_field(&mut payload, update.verified_credential_id_digest.as_slice());
+    append_field(
+        &mut payload,
+        update.verified_credential_id_digest.as_slice(),
+    );
     append_field(&mut payload, challenge.request_digest.as_slice());
     append_field(&mut payload, challenge.scope_digest.as_slice());
     payload.extend_from_slice(&challenge.trust_epoch.to_be_bytes());
@@ -1518,7 +1520,7 @@ mod tests {
             created_at,
             verified: VerifiedCredentialUpdate {
                 verified_credential_id_digest: [0x11; 32],
-            credential_state: b"passkey-state-v2".to_vec(),
+                credential_state: b"passkey-state-v2".to_vec(),
                 sign_count,
                 backup_eligible: true,
                 backup_state: false,
@@ -1911,7 +1913,9 @@ mod tests {
         let (_directory, store) = setup_authentication_store(0);
         let mut commit = authentication_commit("event-credential-mismatch", 2, 1, true, 1);
         commit.verified.verified_credential_id_digest = [0x77; 32];
-        let outcome = store.commit_authentication(commit).expect("record mismatch denial");
+        let outcome = store
+            .commit_authentication(commit)
+            .expect("record mismatch denial");
         assert_eq!(
             outcome,
             AuthenticationCommitOutcome::Denied {
