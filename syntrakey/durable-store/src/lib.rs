@@ -1370,6 +1370,76 @@ mod tests {
         Ok(())
     }
 
+    fn setup_authentication_store(initial_counter: u32) -> (TestDirectory, DurableStore) {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        store
+            .create_principal(PrincipalRegistration {
+                principal_id: "p-auth".to_owned(),
+                created_at: 1,
+            })
+            .expect("create principal");
+        store
+            .register_credential(CredentialRegistration {
+                credential_id: "credential-auth".to_owned(),
+                principal_id: "p-auth".to_owned(),
+                credential_id_digest: [0x11; 32],
+                public_key: vec![0x22; 32],
+                credential_state: b"passkey-state-v1".to_vec(),
+                sign_count: initial_counter,
+                backup_eligible: true,
+                backup_state: false,
+                created_at: 1,
+            })
+            .expect("register credential");
+        store
+            .create_authentication_challenge(AuthenticationChallenge {
+                challenge_id: "challenge-auth".to_owned(),
+                challenge_digest: [0x33; 32],
+                principal_id: "p-auth".to_owned(),
+                credential_id_digest: [0x11; 32],
+                request_id: "request-auth".to_owned(),
+                session_id: "session-auth".to_owned(),
+                request_digest: [0x55; 32],
+                scope_digest: [0x44; 32],
+                trust_epoch: 1,
+                expires_at: 100,
+                created_at: 1,
+            })
+            .expect("create authentication challenge");
+        (directory, store)
+    }
+
+    fn authentication_commit(
+        event_id: &str,
+        created_at: i64,
+        expected_version: i64,
+        user_verified: bool,
+        sign_count: u32,
+    ) -> AuthenticationCommit {
+        AuthenticationCommit {
+            challenge_id: "challenge-auth".to_owned(),
+            challenge_digest: [0x33; 32],
+            principal_id: "p-auth".to_owned(),
+            credential_id_digest: [0x11; 32],
+            request_id: "request-auth".to_owned(),
+            session_id: "session-auth".to_owned(),
+            request_digest: [0x55; 32],
+            scope_digest: [0x44; 32],
+            trust_epoch: 1,
+            expected_credential_state_version: expected_version,
+            event_id: event_id.to_owned(),
+            created_at,
+            verified: VerifiedCredentialUpdate {
+                credential_state: b"passkey-state-v2".to_vec(),
+                sign_count,
+                backup_eligible: true,
+                backup_state: false,
+                user_verified,
+            },
+        }
+    }
+
     #[test]
     fn opens_with_required_sqlite_runtime_settings_and_schema() {
         let directory = TestDirectory::new();
@@ -1698,6 +1768,162 @@ mod tests {
             DurableStore::open(directory.path()),
             Err(StoreError::MigrationChecksumMismatch)
         ));
+    }
+
+    #[test]
+    fn authentication_commit_atomically_consumes_challenge_updates_credential_and_appends_evidence() {
+        let (_directory, store) = setup_authentication_store(0);
+        let outcome = store
+            .commit_authentication(authentication_commit("event-auth", 2, 1, true, 1))
+            .expect("commit verified authentication");
+        assert_eq!(
+            outcome,
+            AuthenticationCommitOutcome::Authenticated {
+                event_id: "event-auth".to_owned()
+            }
+        );
+
+        let connection = store.connection.lock().expect("connection lock");
+        let consumed_at: Option<i64> = connection
+            .query_row(
+                "SELECT consumed_at FROM approval_challenges WHERE challenge_id = 'challenge-auth'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read challenge consumption");
+        assert_eq!(consumed_at, Some(2));
+        let (state, counter, version): (Vec<u8>, i64, i64) = connection
+            .query_row(
+                "SELECT credential_state, sign_count, state_version
+                 FROM credentials WHERE credential_id = 'credential-auth'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read updated credential");
+        assert_eq!(state, b"passkey-state-v2");
+        assert_eq!(counter, 1);
+        assert_eq!(version, 2);
+        let (outcome, denial): (String, Option<String>) = connection
+            .query_row(
+                "SELECT outcome, denial_reason FROM authorization_events WHERE event_id = 'event-auth'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read authorization event");
+        assert_eq!(outcome, "allow");
+        assert_eq!(denial, None);
+        let evidence_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
+            .expect("count evidence events");
+        assert_eq!(evidence_count, 1);
+    }
+
+    #[test]
+    fn verified_assertion_without_uv_is_consumed_and_recorded_as_denial_without_credential_update() {
+        let (_directory, store) = setup_authentication_store(0);
+        let outcome = store
+            .commit_authentication(authentication_commit("event-uv-deny", 2, 1, false, 1))
+            .expect("record UV policy denial");
+        assert_eq!(
+            outcome,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-uv-deny".to_owned(),
+                reason: AuthenticationDenialReason::UserVerificationRequired,
+            }
+        );
+
+        let connection = store.connection.lock().expect("connection lock");
+        let (state, counter, version): (Vec<u8>, i64, i64) = connection
+            .query_row(
+                "SELECT credential_state, sign_count, state_version
+                 FROM credentials WHERE credential_id = 'credential-auth'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read unchanged credential");
+        assert_eq!(state, b"passkey-state-v1");
+        assert_eq!(counter, 0);
+        assert_eq!(version, 1);
+        let (outcome, denial): (String, Option<String>) = connection
+            .query_row(
+                "SELECT outcome, denial_reason FROM authorization_events WHERE event_id = 'event-uv-deny'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read denial event");
+        assert_eq!(outcome, "deny");
+        assert_eq!(denial.as_deref(), Some("user_verification_required"));
+    }
+
+    #[test]
+    fn counter_anomaly_and_expired_challenge_are_one_shot_denials() {
+        let (_directory, store) = setup_authentication_store(5);
+        let outcome = store
+            .commit_authentication(authentication_commit("event-counter-deny", 2, 1, true, 5))
+            .expect("record counter anomaly");
+        assert_eq!(
+            outcome,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-counter-deny".to_owned(),
+                reason: AuthenticationDenialReason::CounterAnomaly,
+            }
+        );
+
+        let (_expired_directory, expired_store) = setup_authentication_store(0);
+        let outcome = expired_store
+            .commit_authentication(authentication_commit("event-expired", 100, 1, true, 1))
+            .expect("record expired challenge");
+        assert_eq!(
+            outcome,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-expired".to_owned(),
+                reason: AuthenticationDenialReason::ChallengeExpired,
+            }
+        );
+    }
+
+    #[test]
+    fn evidence_failure_rolls_back_challenge_consumption_credential_update_and_event() {
+        let (_directory, store) = setup_authentication_store(0);
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute_batch(
+                    "CREATE TRIGGER test_fail_evidence
+                     BEFORE INSERT ON evidence_events
+                     BEGIN SELECT RAISE(ABORT, 'injected evidence failure'); END;",
+                )
+                .expect("install evidence failure trigger");
+        }
+
+        assert!(store
+            .commit_authentication(authentication_commit("event-rollback", 2, 1, true, 1))
+            .is_err());
+
+        let connection = store.connection.lock().expect("connection lock");
+        let consumed_at: Option<i64> = connection
+            .query_row(
+                "SELECT consumed_at FROM approval_challenges WHERE challenge_id = 'challenge-auth'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read rolled-back challenge");
+        assert_eq!(consumed_at, None);
+        let (state, counter, version): (Vec<u8>, i64, i64) = connection
+            .query_row(
+                "SELECT credential_state, sign_count, state_version
+                 FROM credentials WHERE credential_id = 'credential-auth'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read rolled-back credential");
+        assert_eq!(state, b"passkey-state-v1");
+        assert_eq!(counter, 0);
+        assert_eq!(version, 1);
+        let event_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM authorization_events", [], |row| row.get(0))
+            .expect("count rolled-back events");
+        assert_eq!(event_count, 0);
     }
 
     #[test]
