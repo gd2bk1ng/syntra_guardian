@@ -46,6 +46,8 @@ The adapter currently:
 
 Both backends use the same adapter source so policy behavior does not drift between crypto implementations. The backend identity reported to audit consumers is derived from the compiling backend package name.
 
+The adapter returns backup eligibility (BE) and backup state (BS) from the first successful authentication result. The safe high-level `Passkey` API does not expose the registration-time BE/BS fields directly. Therefore a production enrollment flow must keep a new credential **pending** until its first successful assertion has supplied BE/BS, then apply the account's explicit synchronization policy before activating it. BE and BS are not interchangeable: BE indicates potential multi-device/sync eligibility; BS indicates current backup state. Do not infer that every passkey is hardware-bound.
+
 ## Important production blockers
 
 **The current ceremony map is process-local memory only.** It does not survive process restart and does not provide multi-process replay protection. It is an integration/testing slice, not a production persistence layer.
