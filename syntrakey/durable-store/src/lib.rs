@@ -724,9 +724,11 @@ mod tests {
             event_id, challenge_id, request_id, principal_id, credential_id_digest,
             scope_digest, trust_epoch, created_at
         ) VALUES ('event1', 'ch1', 'req1', 'p1', ?1, zeroblob(32), 1, 2)";
-        assert!(connection
-            .execute(insert_event, params![[0x11_u8; 32].as_slice()])
-            .is_err());
+        assert!(
+            connection
+                .execute(insert_event, params![[0x11_u8; 32].as_slice()])
+                .is_err()
+        );
 
         connection
             .execute(
@@ -738,15 +740,17 @@ mod tests {
             .execute(insert_event, params![[0x11_u8; 32].as_slice()])
             .expect("insert matching authorization event");
 
-        assert!(connection
-            .execute(
-                "INSERT INTO grants(
-                    grant_id, authorization_event_id, request_id, scope_digest,
-                    generation, expires_at, created_at
-                ) VALUES ('grant-bad', 'event1', 'different-request', zeroblob(32), 1, 100, 2)",
-                [],
-            )
-            .is_err());
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO grants(
+                        grant_id, authorization_event_id, request_id, scope_digest,
+                        generation, expires_at, created_at
+                    ) VALUES ('grant-bad', 'event1', 'different-request', zeroblob(32), 1, 100, 2)",
+                    [],
+                )
+                .is_err()
+        );
         connection
             .execute(
                 "INSERT INTO grants(
@@ -758,13 +762,18 @@ mod tests {
             .expect("insert matching grant");
         assert!(connection
             .execute(
-                "UPDATE grants SET scope_digest = substr(zeroblob(32), 1, 31) || X'01' WHERE grant_id = 'grant1'",
+                "UPDATE grants SET scope_digest = randomblob(32) WHERE grant_id = 'grant1'",
                 [],
             )
             .is_err());
-        assert!(connection
-            .execute("DELETE FROM authorization_events WHERE event_id = 'event1'", [])
-            .is_err());
+        assert!(
+            connection
+                .execute(
+                    "DELETE FROM authorization_events WHERE event_id = 'event1'",
+                    []
+                )
+                .is_err()
+        );
     }
 
     #[test]
