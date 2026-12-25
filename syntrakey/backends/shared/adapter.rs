@@ -19,9 +19,32 @@ use webauthn_rs::prelude::{
 };
 
 use syntrakey_webauthn_backend_api::{
-    BackendError, CeremonyId, CeremonyStart, RegisteredCredential, RegistrationRequest,
-    VerifiedAuthentication, WebauthnBackend,
+    AuthenticationVerification, BackendError, CeremonyId, CeremonyStart, RegisteredCredential,
+    RegistrationRequest, WebauthnBackend,
 };
+
+
+/// Successful verifier output is owned by this concrete adapter. Its fields
+/// are intentionally private, it has no serde representation or public
+/// constructor, and it is not Clone. The RP service binds this exact backend
+/// type at compile time and passes the result only to its private coordinator.
+pub struct VerifiedAuthentication {
+    credential_id: Vec<u8>,
+    updated_credential_state: Vec<u8>,
+    user_verified: bool,
+    backup_eligible: bool,
+    backup_state: bool,
+    sign_count: u32,
+}
+
+impl AuthenticationVerification for VerifiedAuthentication {
+    fn credential_id(&self) -> &[u8] { &self.credential_id }
+    fn updated_credential_state(&self) -> &[u8] { &self.updated_credential_state }
+    fn user_verified(&self) -> bool { self.user_verified }
+    fn backup_eligible(&self) -> bool { self.backup_eligible }
+    fn backup_state(&self) -> bool { self.backup_state }
+    fn sign_count(&self) -> u32 { self.sign_count }
+}
 
 const CEREMONY_TTL: Duration = Duration::from_secs(120);
 const MAX_PENDING_CEREMONIES: usize = 1_024;
@@ -170,6 +193,8 @@ impl Backend {
 }
 
 impl WebauthnBackend for Backend {
+    type AuthenticationResult = VerifiedAuthentication;
+
     fn backend_id(&self) -> &'static str {
         self.backend_id
     }
