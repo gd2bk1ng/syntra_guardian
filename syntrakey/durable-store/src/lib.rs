@@ -584,6 +584,17 @@ pub enum AuthenticationCommitOutcome {
     },
 }
 
+/// Verified head of the append-only evidence chain.
+///
+/// An empty chain is represented by sequence zero and the all-zero digest.
+/// This value can be compared with an independently stored anchor, but is not
+/// itself an anti-rollback anchor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EvidenceChainHead {
+    pub sequence: u64,
+    pub digest: [u8; 32],
+}
+
 /// A single-connection, single-host durable store.
 ///
 /// The connection is private and serialized. No public method currently
@@ -1217,6 +1228,74 @@ impl DurableStore {
         }
     }
 
+    /// Verify the complete evidence chain from sequence one through its head.
+    /// This detects internal edits and gaps, but cannot detect a valid suffix
+    /// deletion or replacement of the entire database without an external anchor.
+    pub fn verify_evidence_chain(&self) -> Result<EvidenceChainHead, StoreError> {
+        let connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let mut statement = connection.prepare(
+            "SELECT sequence, event_id, event_type, entity_id, payload_digest,\
+                    previous_digest, event_digest, created_at\
+             FROM evidence_events ORDER BY sequence ASC",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut expected_sequence = 1_i64;
+        let mut previous_digest = vec![0_u8; 32];
+        let mut head = EvidenceChainHead { sequence: 0, digest: [0_u8; 32] };
+
+        while let Some(row) = rows.next()? {
+            let sequence: i64 = row.get(0)?;
+            let event_id: String = row.get(1)?;
+            let event_type: String = row.get(2)?;
+            let entity_id: String = row.get(3)?;
+            let payload_digest: Vec<u8> = row.get(4)?;
+            let stored_previous_digest: Vec<u8> = row.get(5)?;
+            let stored_event_digest: Vec<u8> = row.get(6)?;
+            let created_at: i64 = row.get(7)?;
+
+            if sequence != expected_sequence {
+                return Err(StoreError::IntegrityCheckFailed(
+                    "evidence sequence is missing, duplicated, or reordered".to_owned(),
+                ));
+            }
+            if created_at < 0 || event_id.is_empty() || event_type.is_empty() || entity_id.is_empty()
+                || payload_digest.len() != 32 || stored_previous_digest.len() != 32
+                || stored_event_digest.len() != 32
+            {
+                return Err(StoreError::IntegrityCheckFailed(
+                    "evidence row contains invalid fields".to_owned(),
+                ));
+            }
+            if stored_previous_digest != previous_digest {
+                return Err(StoreError::IntegrityCheckFailed(
+                    "evidence previous-digest link does not match".to_owned(),
+                ));
+            }
+            let computed = evidence_event_digest(
+                sequence, &event_id, &stored_previous_digest, &payload_digest,
+                &event_type, &entity_id, created_at,
+            )?;
+            if computed.as_ref() != stored_event_digest.as_slice() {
+                return Err(StoreError::IntegrityCheckFailed(
+                    "evidence event digest does not match its contents".to_owned(),
+                ));
+            }
+            previous_digest = stored_event_digest;
+            head = EvidenceChainHead {
+                sequence: u64::try_from(sequence).map_err(|_| StoreError::IntegrityCheckFailed(
+                    "evidence sequence is invalid".to_owned(),
+                ))?,
+                digest: previous_digest.as_slice().try_into().map_err(|_| StoreError::IntegrityCheckFailed(
+                    "evidence digest length is invalid".to_owned(),
+                ))?,
+            };
+            expected_sequence = expected_sequence.checked_add(1).ok_or_else(|| {
+                StoreError::IntegrityCheckFailed("evidence sequence overflow".to_owned())
+            })?;
+        }
+        Ok(head)
+    }
+
     /// Run SQLite's structural integrity check. This does not prove freshness
     /// or anti-rollback; those require a separate trusted anchor.
     pub fn integrity_check(&self) -> Result<(), StoreError> {
@@ -1347,16 +1426,9 @@ fn append_evidence_event(
         ));
     }
 
-    let mut envelope = Vec::new();
-    envelope.extend_from_slice(b"syntrakey-evidence-chain-v1\0");
-    envelope.extend_from_slice(&sequence.to_be_bytes());
-    append_field(&mut envelope, event_id.as_bytes());
-    append_field(&mut envelope, previous_digest.as_slice());
-    append_field(&mut envelope, payload_digest);
-    append_field(&mut envelope, event_type.as_bytes());
-    append_field(&mut envelope, entity_id.as_bytes());
-    envelope.extend_from_slice(&created_at.to_be_bytes());
-    let event_digest = digest(&SHA256, &envelope);
+    let event_digest = evidence_event_digest(
+        sequence, event_id, &previous_digest, payload_digest, event_type, entity_id, created_at,
+    )?;
 
     transaction.execute(
         "INSERT INTO evidence_events(
@@ -1375,6 +1447,32 @@ fn append_evidence_event(
         ],
     )?;
     Ok(())
+}
+
+fn evidence_event_digest(
+    sequence: i64,
+    event_id: &str,
+    previous_digest: &[u8],
+    payload_digest: &[u8],
+    event_type: &str,
+    entity_id: &str,
+    created_at: i64,
+) -> Result<ring::digest::Digest, StoreError> {
+    if sequence <= 0 || created_at < 0 || previous_digest.len() != 32 || payload_digest.len() != 32 {
+        return Err(StoreError::IntegrityCheckFailed(
+            "evidence digest inputs are invalid".to_owned(),
+        ));
+    }
+    let mut envelope = Vec::new();
+    envelope.extend_from_slice(b"syntrakey-evidence-chain-v1\\0");
+    envelope.extend_from_slice(&sequence.to_be_bytes());
+    append_field(&mut envelope, event_id.as_bytes());
+    append_field(&mut envelope, previous_digest);
+    append_field(&mut envelope, payload_digest);
+    append_field(&mut envelope, event_type.as_bytes());
+    append_field(&mut envelope, entity_id.as_bytes());
+    envelope.extend_from_slice(&created_at.to_be_bytes());
+    Ok(digest(&SHA256, &envelope))
 }
 
 fn parse_sqlite_version(value: &str) -> Option<(u32, u32, u32)> {
@@ -2137,6 +2235,50 @@ mod tests {
         assert_eq!(rows[1].0, 2);
         assert_eq!(rows[0].1, vec![0_u8; 32]);
         assert_eq!(rows[1].1, rows[0].2);
+        let head = store.verify_evidence_chain().expect("verify evidence chain");
+        assert_eq!(head.sequence, 2);
+        assert_eq!(head.digest.as_slice(), rows[1].2.as_slice());
+    }
+
+    #[test]
+    fn evidence_chain_verification_detects_tampered_event_fields() {
+        let (_directory, store) = setup_authentication_store(0);
+        store.commit_authentication(authentication_commit("event-tamper", 2, 1, true, 1))
+            .expect("authentication");
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection.execute_batch(
+                "DROP TRIGGER evidence_events_no_update;\n                 UPDATE evidence_events SET event_type = 'tampered' WHERE sequence = 1;",
+            ).expect("tamper fixture");
+        }
+        assert!(matches!(store.verify_evidence_chain(), Err(StoreError::IntegrityCheckFailed(_))));
+    }
+
+    #[test]
+    fn evidence_chain_verification_detects_missing_prefix_rows() {
+        let (_directory, store) = setup_authentication_store(0);
+        store.commit_authentication(authentication_commit("event-gap-a", 2, 1, true, 1))
+            .expect("first authentication");
+        store.create_authentication_challenge(AuthenticationChallenge {
+            challenge_id: "challenge-gap-b".to_owned(), challenge_digest: [0x66; 32],
+            principal_id: "p-auth".to_owned(), credential_id_digest: [0x11; 32],
+            request_id: "request-gap-b".to_owned(), session_id: "session-auth".to_owned(),
+            request_digest: [0x77; 32], scope_digest: [0x44; 32], trust_epoch: 1,
+            expires_at: 100, created_at: 3,
+        }).expect("second challenge");
+        let mut second = authentication_commit("event-gap-b", 4, 2, true, 2);
+        second.challenge_id = "challenge-gap-b".to_owned();
+        second.challenge_digest = [0x66; 32];
+        second.request_id = "request-gap-b".to_owned();
+        second.request_digest = [0x77; 32];
+        store.commit_authentication(second).expect("second authentication");
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection.execute_batch(
+                "DROP TRIGGER evidence_events_no_delete;\n                 DELETE FROM evidence_events WHERE sequence = 1;",
+            ).expect("remove prefix fixture");
+        }
+        assert!(matches!(store.verify_evidence_chain(), Err(StoreError::IntegrityCheckFailed(_))));
     }
 
     #[test]
