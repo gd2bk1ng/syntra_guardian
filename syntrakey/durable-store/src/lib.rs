@@ -329,17 +329,28 @@ impl DurableStore {
     /// directory. The directory must be owned by the effective service UID
     /// and inaccessible to group/other users.
     pub fn open(state_directory: &Path) -> Result<Self, StoreError> {
-        let state_directory = fs::canonicalize(state_directory)?;
-        let directory_metadata = fs::symlink_metadata(&state_directory)?;
+        // Inspect the caller-supplied path before canonicalization: canonicalizing
+        // first would resolve a final-component symlink and hide that it was supplied.
+        let supplied_metadata = fs::symlink_metadata(state_directory)?;
+        if !supplied_metadata.file_type().is_dir() {
+            return Err(StoreError::UnsafeStateDirectory);
+        }
+        let canonical_directory = fs::canonicalize(state_directory)?;
+        if canonical_directory != state_directory {
+            // Reject symlinked parents and non-normalized paths as well.
+            return Err(StoreError::UnsafeStateDirectory);
+        }
+        let directory_metadata = fs::symlink_metadata(&canonical_directory)?;
         let effective_uid = geteuid().as_raw();
 
-        if !directory_metadata.is_dir()
+        if !directory_metadata.file_type().is_dir()
             || directory_metadata.uid() != effective_uid
             || directory_metadata.permissions().mode() & 0o077 != 0
             || directory_metadata.permissions().mode() & 0o700 != 0o700
         {
             return Err(StoreError::UnsafeStateDirectory);
         }
+        let state_directory = canonical_directory;
 
         let database_path = state_directory.join(DATABASE_FILE);
         match fs::symlink_metadata(&database_path) {
@@ -618,6 +629,26 @@ mod tests {
             DurableStore::open(directory.path()),
             Err(StoreError::UnsafeDatabaseFile)
         ));
+    }
+
+    #[test]
+    fn state_directory_symlinks_are_rejected_before_canonicalization() {
+        use std::os::unix::fs::symlink;
+
+        let target = TestDirectory::new();
+        let link = std::env::temp_dir().join(format!(
+            "syntrakey-durable-store-link-{}-{}",
+            std::process::id(),
+            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
+        ));
+        symlink(target.path(), &link).expect("create state-directory symlink");
+
+        assert!(matches!(
+            DurableStore::open(&link),
+            Err(StoreError::UnsafeStateDirectory)
+        ));
+
+        fs::remove_file(&link).expect("remove state-directory symlink");
     }
 
     #[test]
