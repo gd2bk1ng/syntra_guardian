@@ -315,6 +315,15 @@ ALTER TABLE authorization_events
     DEFAULT X'0000000000000000000000000000000000000000000000000000000000000000'
     CHECK (length(request_digest) = 32);
 
+DROP TRIGGER challenge_consumption_monotonic;
+CREATE TRIGGER challenge_consumption_monotonic
+BEFORE UPDATE OF consumed_at ON approval_challenges
+WHEN (OLD.consumed_at IS NOT NULL AND NEW.consumed_at IS NOT OLD.consumed_at)
+    OR (NEW.consumed_at IS NOT NULL AND NEW.consumed_at < OLD.created_at)
+BEGIN
+    SELECT RAISE(ABORT, 'challenge consumption is monotonic and not backdated');
+END;
+
 DROP TRIGGER challenge_binding_immutable;
 CREATE TRIGGER challenge_binding_immutable
 BEFORE UPDATE OF challenge_digest, principal_id, credential_id_digest, request_id,
@@ -845,7 +854,7 @@ impl DurableStore {
             .query_row(
                 "SELECT challenge_digest, principal_id, credential_id_digest,
                         request_id, session_id, purpose, scope_digest, trust_epoch,
-                        expires_at, consumed_at, request_digest
+                        expires_at, consumed_at, created_at, request_digest
                  FROM approval_challenges WHERE challenge_id = ?1",
                 params![commit.challenge_id],
                 |row| {
@@ -861,7 +870,8 @@ impl DurableStore {
                         trust_epoch: row.get(7)?,
                         expires_at: row.get(8)?,
                         consumed_at: row.get(9)?,
-                        request_digest: row.get(10)?,
+                        created_at: row.get(10)?,
+                        request_digest: row.get(11)?,
                     })
                 },
             )
@@ -873,6 +883,9 @@ impl DurableStore {
         }
         if challenge.purpose != "authentication" {
             return Err(StoreError::WrongChallengePurpose);
+        }
+        if commit.created_at < challenge.created_at {
+            return Err(StoreError::InvalidInput("authentication timestamp"));
         }
 
         let mut denial = None;
@@ -1102,6 +1115,7 @@ struct StoredChallenge {
     trust_epoch: i64,
     expires_at: i64,
     consumed_at: Option<i64>,
+    created_at: i64,
     request_digest: Vec<u8>,
 }
 
@@ -1138,6 +1152,7 @@ fn authentication_payload_digest(
     append_field(&mut payload, challenge.request_digest.as_slice());
     append_field(&mut payload, challenge.scope_digest.as_slice());
     payload.extend_from_slice(&challenge.trust_epoch.to_be_bytes());
+    payload.extend_from_slice(&challenge.created_at.to_be_bytes());
     append_field(&mut payload, outcome.as_bytes());
     append_field(&mut payload, denial_reason.unwrap_or_default().as_bytes());
     payload.extend_from_slice(&update.sign_count.to_be_bytes());
