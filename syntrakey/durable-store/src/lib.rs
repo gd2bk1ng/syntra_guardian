@@ -760,12 +760,14 @@ mod tests {
                 [],
             )
             .expect("insert matching grant");
-        assert!(connection
-            .execute(
-                "UPDATE grants SET scope_digest = randomblob(32) WHERE grant_id = 'grant1'",
-                [],
-            )
-            .is_err());
+        assert!(
+            connection
+                .execute(
+                    "UPDATE grants SET scope_digest = randomblob(32) WHERE grant_id = 'grant1'",
+                    [],
+                )
+                .is_err()
+        );
         assert!(
             connection
                 .execute(
