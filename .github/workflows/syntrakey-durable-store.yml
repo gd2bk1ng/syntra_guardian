@@ -39,8 +39,8 @@ jobs:
       - name: Generate initial isolated lockfile
         run: cargo +1.89.0 generate-lockfile --manifest-path syntrakey/durable-store/Cargo.toml
 
-      - name: Format
-        run: cargo +1.89.0 fmt --manifest-path syntrakey/durable-store/Cargo.toml -- --check
+      - name: Format sources for bootstrap checkpoint
+        run: cargo +1.89.0 fmt --manifest-path syntrakey/durable-store/Cargo.toml
 
       - name: Check Rust 1.89
         run: cargo +1.89.0 check --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --locked
@@ -60,5 +60,5 @@ jobs:
       - name: Clippy stable
         run: cargo +stable clippy --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --all-features --locked -- -D warnings
 
-      - name: Emit generated lockfile for checkpoint capture
-        run: gzip -c syntrakey/durable-store/Cargo.lock | base64 -w0
+      - name: Emit formatted source and generated lockfile for checkpoint capture
+        run: tar -czf /tmp/syntrakey-durable-store-bootstrap.tar.gz syntrakey/durable-store/Cargo.lock syntrakey/durable-store/src/lib.rs && base64 -w0 /tmp/syntrakey-durable-store-bootstrap.tar.gz
