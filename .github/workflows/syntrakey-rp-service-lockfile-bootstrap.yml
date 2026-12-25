@@ -36,6 +36,9 @@ jobs:
           cargo +1.88.0 generate-lockfile --manifest-path syntrakey/backends/openssl3/Cargo.toml
           cargo +1.89.0 generate-lockfile --manifest-path syntrakey/backends/rustcrypto/Cargo.toml
 
+      - name: Format shared service sources with Rust 1.88.0
+        run: cargo +1.88.0 fmt --manifest-path syntrakey/backends/openssl3/Cargo.toml
+
       - name: Verify OpenSSL 3 service and adapter
         run: |
           cargo +1.88.0 fmt --manifest-path syntrakey/backends/openssl3/Cargo.toml -- --check
@@ -59,7 +62,7 @@ jobs:
           git checkout -B implementation/syntrakey-local-rp-service-foundation origin/implementation/syntrakey-local-rp-service-foundation
           cp /tmp/syntrakey-rp-service-lockfiles/openssl3.lock syntrakey/backends/openssl3/Cargo.lock
           cp /tmp/syntrakey-rp-service-lockfiles/rustcrypto.lock syntrakey/backends/rustcrypto/Cargo.lock
-          git add syntrakey/backends/openssl3/Cargo.lock syntrakey/backends/rustcrypto/Cargo.lock
+          git add syntrakey/backends/openssl3/Cargo.lock syntrakey/backends/rustcrypto/Cargo.lock syntrakey/rp-service/main.rs syntrakey/rp-service/service.rs
           if git diff --cached --quiet; then
             echo "No lockfile changes required."
             exit 0
