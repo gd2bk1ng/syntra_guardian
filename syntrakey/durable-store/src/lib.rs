@@ -672,6 +672,406 @@ impl DurableStore {
         )?)
     }
 
+    /// Insert a new active principal with trust epoch 1.
+    pub fn create_principal(&self, registration: PrincipalRegistration) -> Result<(), StoreError> {
+        if !valid_identifier(&registration.principal_id, 128) || registration.created_at < 0 {
+            return Err(StoreError::InvalidInput("principal registration"));
+        }
+        let connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        connection.execute(
+            "INSERT INTO principals(principal_id, status, created_at)
+             VALUES (?1, 'active', ?2)",
+            params![registration.principal_id, registration.created_at],
+        )?;
+        Ok(())
+    }
+
+    /// Persist a credential only after its registration ceremony was verified.
+    pub fn register_credential(
+        &self,
+        registration: CredentialRegistration,
+    ) -> Result<(), StoreError> {
+        if !valid_identifier(&registration.credential_id, 256)
+            || !valid_identifier(&registration.principal_id, 128)
+            || !valid_digest(&registration.credential_id_digest)
+            || registration.public_key.is_empty()
+            || registration.public_key.len() > 8_192
+            || registration.credential_state.is_empty()
+            || registration.credential_state.len() > 65_536
+            || (registration.backup_state && !registration.backup_eligible)
+            || registration.created_at < 0
+        {
+            return Err(StoreError::InvalidInput("credential registration"));
+        }
+
+        let mut connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let status: Option<String> = transaction
+            .query_row(
+                "SELECT status FROM principals WHERE principal_id = ?1",
+                params![registration.principal_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if status.as_deref() != Some("active") {
+            return Err(StoreError::PrincipalNotActive);
+        }
+
+        transaction.execute(
+            "INSERT INTO credentials(
+                credential_id, principal_id, credential_id_digest, public_key,
+                sign_count, backup_eligible, backup_state, state_version,
+                revoked_at, created_at, credential_state
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, NULL, ?8, ?9)",
+            params![
+                registration.credential_id,
+                registration.principal_id,
+                registration.credential_id_digest.as_slice(),
+                registration.public_key,
+                i64::from(registration.sign_count),
+                i64::from(registration.backup_eligible),
+                i64::from(registration.backup_state),
+                registration.created_at,
+                registration.credential_state,
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Persist the exact server-owned binding for one authentication ceremony.
+    pub fn create_authentication_challenge(
+        &self,
+        challenge: AuthenticationChallenge,
+    ) -> Result<(), StoreError> {
+        if !valid_identifier(&challenge.challenge_id, 128)
+            || !valid_digest(&challenge.challenge_digest)
+            || !valid_identifier(&challenge.principal_id, 128)
+            || !valid_digest(&challenge.credential_id_digest)
+            || !valid_identifier(&challenge.request_id, 128)
+            || !valid_identifier(&challenge.session_id, 128)
+            || !valid_digest(&challenge.request_digest)
+            || !valid_digest(&challenge.scope_digest)
+            || challenge.trust_epoch <= 0
+            || challenge.created_at < 0
+            || challenge.expires_at <= challenge.created_at
+        {
+            return Err(StoreError::InvalidInput("authentication challenge"));
+        }
+
+        let mut connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let principal: Option<(String, i64)> = transaction
+            .query_row(
+                "SELECT status, trust_epoch FROM principals WHERE principal_id = ?1",
+                params![challenge.principal_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        match principal {
+            Some((status, epoch)) if status == "active" && epoch == challenge.trust_epoch => {}
+            _ => return Err(StoreError::PrincipalNotActive),
+        }
+
+        let credential_owner: Option<(String, Option<i64>)> = transaction
+            .query_row(
+                "SELECT principal_id, revoked_at FROM credentials
+                 WHERE credential_id_digest = ?1",
+                params![challenge.credential_id_digest.as_slice()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        match credential_owner {
+            Some((owner, None)) if owner == challenge.principal_id => {}
+            _ => return Err(StoreError::CredentialNotFound),
+        }
+
+        transaction.execute(
+            "INSERT INTO approval_challenges(
+                challenge_id, challenge_digest, principal_id, credential_id_digest,
+                request_id, session_id, purpose, scope_digest, trust_epoch,
+                expires_at, consumed_at, created_at, request_digest
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'authentication', ?7, ?8, ?9, NULL, ?10, ?11)",
+            params![
+                challenge.challenge_id,
+                challenge.challenge_digest.as_slice(),
+                challenge.principal_id,
+                challenge.credential_id_digest.as_slice(),
+                challenge.request_id,
+                challenge.session_id,
+                challenge.scope_digest.as_slice(),
+                challenge.trust_epoch,
+                challenge.expires_at,
+                challenge.created_at,
+                challenge.request_digest.as_slice(),
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Atomically consume a verified authentication challenge, update credential
+    /// state on success, record an allow/deny event, and append its evidence row.
+    ///
+    /// This operation does not issue a grant. It must be called only by the
+    /// private RP-service coordinator after the selected adapter returned its
+    /// opaque verification result. Invalid cryptographic assertions must never
+    /// be passed here; verified assertions that fail policy are durably denied.
+    pub fn commit_authentication(
+        &self,
+        commit: AuthenticationCommit,
+    ) -> Result<AuthenticationCommitOutcome, StoreError> {
+        if !valid_identifier(&commit.challenge_id, 128)
+            || !valid_digest(&commit.challenge_digest)
+            || !valid_identifier(&commit.principal_id, 128)
+            || !valid_digest(&commit.credential_id_digest)
+            || !valid_identifier(&commit.request_id, 128)
+            || !valid_identifier(&commit.session_id, 128)
+            || !valid_digest(&commit.request_digest)
+            || !valid_digest(&commit.scope_digest)
+            || commit.trust_epoch <= 0
+            || commit.expected_credential_state_version <= 0
+            || !valid_identifier(&commit.event_id, 128)
+            || commit.created_at < 0
+            || commit.verified.credential_state.len() > 65_536
+            || (commit.verified.user_verified && commit.verified.credential_state.is_empty())
+        {
+            return Err(StoreError::InvalidInput("authentication commit"));
+        }
+
+        let mut connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let challenge = transaction
+            .query_row(
+                "SELECT challenge_digest, principal_id, credential_id_digest,
+                        request_id, session_id, purpose, scope_digest, trust_epoch,
+                        expires_at, consumed_at, request_digest
+                 FROM approval_challenges WHERE challenge_id = ?1",
+                params![commit.challenge_id],
+                |row| {
+                    Ok(StoredChallenge {
+                        challenge_digest: row.get(0)?,
+                        principal_id: row.get(1)?,
+                        credential_id_digest: row.get(2)?,
+                        request_id: row.get(3)?,
+                        session_id: row.get(4)?,
+                        purpose: row.get(5)?,
+                        scope_digest: row.get(6)?,
+                        trust_epoch: row.get(7)?,
+                        expires_at: row.get(8)?,
+                        consumed_at: row.get(9)?,
+                        request_digest: row.get(10)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(StoreError::ChallengeNotFound)?;
+
+        if challenge.consumed_at.is_some() {
+            return Err(StoreError::ChallengeAlreadyConsumed);
+        }
+        if challenge.purpose != "authentication" {
+            return Err(StoreError::WrongChallengePurpose);
+        }
+
+        let mut denial = None;
+        if challenge.challenge_digest.as_slice() != commit.challenge_digest
+            || challenge.principal_id != commit.principal_id
+            || challenge.credential_id_digest.as_deref()
+                != Some(commit.credential_id_digest.as_slice())
+            || challenge.request_id != commit.request_id
+            || challenge.session_id != commit.session_id
+            || challenge.request_digest.as_slice() != commit.request_digest
+        {
+            denial = Some(AuthenticationDenialReason::ChallengeBindingMismatch);
+        } else if challenge.scope_digest.as_slice() != commit.scope_digest {
+            denial = Some(AuthenticationDenialReason::ScopeMismatch);
+        } else if challenge.trust_epoch != commit.trust_epoch {
+            denial = Some(AuthenticationDenialReason::TrustEpochChanged);
+        } else if challenge.expires_at <= commit.created_at {
+            denial = Some(AuthenticationDenialReason::ChallengeExpired);
+        }
+
+        let principal: Option<(String, i64)> = transaction
+            .query_row(
+                "SELECT status, trust_epoch FROM principals WHERE principal_id = ?1",
+                params![challenge.principal_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if denial.is_none() {
+            match principal {
+                Some((status, _)) if status == "revoked" => {
+                    denial = Some(AuthenticationDenialReason::PrincipalRevoked);
+                }
+                Some((status, epoch)) if status == "active" && epoch != challenge.trust_epoch => {
+                    denial = Some(AuthenticationDenialReason::TrustEpochChanged);
+                }
+                Some((status, _)) if status == "active" => {}
+                _ => denial = Some(AuthenticationDenialReason::PrincipalRevoked),
+            }
+        }
+
+        let credential_digest = challenge
+            .credential_id_digest
+            .as_deref()
+            .ok_or(StoreError::WrongChallengePurpose)?;
+        let credential: Option<(String, i64, i64, i64, Option<i64>, Option<Vec<u8>>)> =
+            transaction
+                .query_row(
+                    "SELECT principal_id, sign_count, backup_eligible, backup_state,
+                            revoked_at, credential_state
+                     FROM credentials WHERE credential_id_digest = ?1",
+                    params![credential_digest],
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                        ))
+                    },
+                )
+                .optional()?;
+        if denial.is_none() {
+            match credential.as_ref() {
+                Some((owner, _, _, _, Some(_), _)) if owner == &challenge.principal_id => {
+                    denial = Some(AuthenticationDenialReason::CredentialRevoked);
+                }
+                Some((owner, _, _, _, None, _)) if owner != &challenge.principal_id => {
+                    denial = Some(AuthenticationDenialReason::CredentialRevoked);
+                }
+                None => denial = Some(AuthenticationDenialReason::CredentialRevoked),
+                _ => {}
+            }
+        }
+
+        if denial.is_none() {
+            let (_, stored_counter, stored_be, stored_bs, _, stored_state) =
+                credential.as_ref().ok_or(StoreError::CredentialNotFound)?;
+            if stored_state.is_none()
+                || commit.expected_credential_state_version <= 0
+            {
+                denial = Some(AuthenticationDenialReason::CredentialStateStale);
+            } else if i64::from(commit.verified.backup_eligible) != *stored_be
+                || (commit.verified.backup_state && !commit.verified.backup_eligible)
+                || (*stored_bs != 0 && *stored_be == 0)
+            {
+                denial = Some(AuthenticationDenialReason::PolicyDenied);
+            } else if !commit.verified.user_verified {
+                denial = Some(AuthenticationDenialReason::UserVerificationRequired);
+            } else if *stored_counter > 0
+                && u64::from(commit.verified.sign_count) <= *stored_counter as u64
+            {
+                denial = Some(AuthenticationDenialReason::CounterAnomaly);
+            }
+        }
+
+        // State version is read under BEGIN IMMEDIATE, so no other SQLite
+        // writer can change it before the conditional update below.
+        if denial.is_none() {
+            let state_version: i64 = transaction.query_row(
+                "SELECT state_version FROM credentials WHERE credential_id_digest = ?1",
+                params![credential_digest],
+                |row| row.get(0),
+            )?;
+            if state_version != commit.expected_credential_state_version {
+                denial = Some(AuthenticationDenialReason::CredentialStateStale);
+            }
+        }
+
+        let consumed = transaction.execute(
+            "UPDATE approval_challenges SET consumed_at = ?1
+             WHERE challenge_id = ?2 AND consumed_at IS NULL",
+            params![commit.created_at, commit.challenge_id],
+        )?;
+        if consumed != 1 {
+            return Err(StoreError::ChallengeAlreadyConsumed);
+        }
+
+        let outcome = if let Some(reason) = denial {
+            ("deny", Some(reason))
+        } else {
+            let updated = transaction.execute(
+                "UPDATE credentials
+                 SET credential_state = ?1, sign_count = ?2, backup_state = ?3,
+                     state_version = state_version + 1
+                 WHERE credential_id_digest = ?4
+                   AND principal_id = ?5
+                   AND state_version = ?6
+                   AND revoked_at IS NULL
+                   AND backup_eligible = ?7",
+                params![
+                    commit.verified.credential_state,
+                    i64::from(commit.verified.sign_count),
+                    i64::from(commit.verified.backup_state),
+                    credential_digest,
+                    challenge.principal_id,
+                    commit.expected_credential_state_version,
+                    i64::from(commit.verified.backup_eligible),
+                ],
+            )?;
+            if updated != 1 {
+                return Err(StoreError::CredentialStateConflict);
+            }
+            ("allow", None)
+        };
+
+        let denial_reason = outcome.1.map(AuthenticationDenialReason::as_str);
+        transaction.execute(
+            "INSERT INTO authorization_events(
+                event_id, challenge_id, request_id, principal_id, credential_id_digest,
+                scope_digest, trust_epoch, created_at, outcome, denial_reason, request_digest
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                commit.event_id,
+                commit.challenge_id,
+                challenge.request_id,
+                challenge.principal_id,
+                credential_digest,
+                challenge.scope_digest,
+                challenge.trust_epoch,
+                commit.created_at,
+                outcome.0,
+                denial_reason,
+                challenge.request_digest,
+            ],
+        )?;
+
+        let payload_digest = authentication_payload_digest(
+            &challenge,
+            outcome.0,
+            denial_reason,
+            &commit.verified,
+            commit.created_at,
+        );
+        append_evidence_event(
+            &transaction,
+            &commit.event_id,
+            if outcome.0 == "allow" {
+                "authentication_allowed"
+            } else {
+                "authentication_denied"
+            },
+            &commit.challenge_id,
+            payload_digest.as_ref(),
+            commit.created_at,
+        )?;
+
+        transaction.commit()?;
+        match outcome.1 {
+            Some(reason) => Ok(AuthenticationCommitOutcome::Denied {
+                event_id: commit.event_id,
+                reason,
+            }),
+            None => Ok(AuthenticationCommitOutcome::Authenticated {
+                event_id: commit.event_id,
+            }),
+        }
+    }
+
     /// Run SQLite's structural integrity check. This does not prove freshness
     /// or anti-rollback; those require a separate trusted anchor.
     pub fn integrity_check(&self) -> Result<(), StoreError> {
