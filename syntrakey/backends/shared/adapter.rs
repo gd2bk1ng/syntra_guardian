@@ -102,6 +102,15 @@ impl Backend {
         !value.is_empty() && value.len() <= MAX_NAME_BYTES && !value.chars().any(char::is_control)
     }
 
+    fn credential_id_bytes(credential_id: &CredentialID) -> Vec<u8> {
+        <CredentialID as AsRef<[u8]>>::as_ref(credential_id).to_vec()
+    }
+
+    fn credential_id_matches(credential_id: &CredentialID, expected: &[u8]) -> bool {
+        <CredentialID as AsRef<[u8]>>::as_ref(credential_id) == expected
+    }
+
+
     fn extract_challenge(options_json: &[u8]) -> Result<[u8; 32], BackendError> {
         let value: Value =
             serde_json::from_slice(options_json).map_err(|_| BackendError::BackendUnavailable)?;
@@ -253,7 +262,7 @@ impl WebauthnBackend for Backend {
             .finish_passkey_registration(&response, state)
             .map_err(|_| BackendError::VerificationFailed)?;
         let _ = ceremonies.remove(&ceremony_id);
-        let credential_id = passkey.cred_id().as_ref().to_vec();
+        let credential_id = Self::credential_id_bytes(passkey.cred_id());
         if credential_id.is_empty() || credential_id.len() > MAX_CREDENTIAL_ID_BYTES {
             return Err(BackendError::VerificationFailed);
         }
@@ -337,7 +346,7 @@ impl WebauthnBackend for Backend {
             let _ = ceremonies.remove(&ceremony_id);
             return Err(BackendError::CeremonyNotFoundOrExpired);
         }
-        if passkey.cred_id().as_ref() != expected_credential_id.as_slice() {
+        if !Self::credential_id_matches(passkey.cred_id(), expected_credential_id.as_slice()) {
             return Err(BackendError::CredentialStateInvalid);
         }
 
@@ -346,7 +355,7 @@ impl WebauthnBackend for Backend {
             .webauthn
             .finish_passkey_authentication(&response, state)
             .map_err(|_| BackendError::VerificationFailed)?;
-        if result.cred_id().as_ref() != expected_credential_id.as_slice() {
+        if !Self::credential_id_matches(result.cred_id(), expected_credential_id.as_slice()) {
             return Err(BackendError::VerificationFailed);
         }
 
@@ -366,7 +375,7 @@ impl WebauthnBackend for Backend {
         }
 
         Ok(VerifiedAuthentication {
-            credential_id: result.cred_id().as_ref().to_vec(),
+            credential_id: Self::credential_id_bytes(result.cred_id()),
             updated_credential_state,
             user_verified: result.user_verified(),
             backup_eligible: result.backup_eligible(),
