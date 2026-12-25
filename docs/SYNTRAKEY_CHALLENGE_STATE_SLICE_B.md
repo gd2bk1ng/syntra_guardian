@@ -1,8 +1,10 @@
 # SyntraKey Slice B Challenge State Prototype
 
-Status: **IN PROGRESS — isolated reference implementation; not production authorization**
+Status: **IN PROGRESS — extracted reusable crate; not production authorization**
 
-This checkpoint adds `src/syntrakey_challenge.rs` as a private, independently testable process-local challenge-state primitive. It is intentionally not connected to WebAuthn HTTP ingress, the CLI, credential activation, authorization-result creation, or grant issuance.
+Implementation checkpoints: PR #119 (`syntrakey/challenge-state-slice-b-testable`) contains the capacity-hardened prototype; PR #123 (`syntrakey/challenge-store-crate-extraction`) extracts it into `syntrakey/challenge-store/`. Both are draft and unmerged. The crate CI has passed on PR #123 head `f3efa4afd55c466db5fd1eaf0466cf0137badd78`; the Rust CodeQL analysis was still running at this documentation update.
+
+The implementation now lives in the standalone Rust crate `syntrakey-challenge-store` at `syntrakey/challenge-store/`. It is independently testable and reusable, but deliberately remains process-local. The crate is not connected to WebAuthn HTTP ingress, the CLI, credential activation, authorization-result creation, or grant issuance.
 
 ## Implemented contract
 
@@ -18,7 +20,7 @@ This checkpoint adds `src/syntrakey_challenge.rs` as a private, independently te
 
 ## WebAuthn library challenge binding
 
-The module also exposes `bind_library_challenge` for the eventual RP adapter. The adapter must decode the exact 32-byte challenge emitted in the high-level WebAuthn library's browser options and pass those bytes to this method. The store hashes those bytes and binds them to the same full server-side context used by `issue`; it does not generate a replacement challenge. Wrong-length values and duplicate live challenge digests fail closed. Tests cover exact-value consumption, duplicate rejection, and malformed lengths.
+The crate exposes `bind_library_challenge` for the eventual RP adapter. The adapter must decode the exact 32-byte challenge emitted in the high-level WebAuthn library's browser options and pass those bytes to this method. The store hashes those bytes and binds them to the same full server-side context used by `issue`; it does not generate a replacement challenge. Wrong-length values and duplicate live challenge digests fail closed. Tests cover exact-value consumption, duplicate rejection, and malformed lengths.
 
 This API does not itself parse browser options, validate base64url, or prove that the caller extracted the correct field. Those responsibilities belong to the adapter and require end-to-end tests proving that the browser-visible challenge, verifier challenge, and stored challenge are byte-for-byte identical.
 
@@ -32,7 +34,7 @@ This API does not itself parse browser options, validate base64url, or prove tha
 
 ## Test plan in this checkpoint
 
-The module includes unit tests for successful one-time use, replay, wrong-purpose/binding rejection without burning the legitimate challenge, exact monotonic expiry, principal/credential/session/request invalidation, trust-epoch invalidation, registration-versus-authentication purpose rules, per-request/per-principal/per-host capacity limits, invalid configuration (including each absolute capacity ceiling) and oversized bindings, concurrent consumption, malformed challenge length, and automatic/explicit expiry reaping.
+The crate includes unit tests for successful one-time use, replay, wrong-purpose/binding rejection without burning the legitimate challenge, exact monotonic expiry, principal/credential/session/request invalidation, trust-epoch invalidation, registration-versus-authentication purpose rules, per-request/per-principal/per-host capacity limits, invalid configuration (including each absolute capacity ceiling) and oversized bindings, concurrent consumption, malformed challenge length, and automatic/explicit expiry reaping.
 
 CI must verify formatting, compilation, unit tests, Clippy, the declared Rust 1.88 MSRV, CodeQL, and dependency/license policy before this checkpoint is considered verified. A passing CI run proves this isolated code compiles and its tests pass; it does not prove WebAuthn handler integration or production readiness.
 
@@ -45,5 +47,6 @@ The constructor rejects zero limits and any configured value above the hard ceil
 - Review the capacity values and lifecycle semantics at the coordinator boundary.
 - Define the maintained WebAuthn verifier API and ensure the final consume operation occurs only after signature/origin/RP-ID/UP/UV/principal/document checks.
 - Add handler-level registration and authentication tests, including request parsing, CSRF/cross-origin behavior, session-proof handling, and no sensitive logging.
-- Define restart and multi-worker policy. If multiple workers are required, replace this map with a shared atomic store; do not emulate atomicity with per-process locks.
-- Keep durable grant issuance disconnected until its transaction and expiry/revocation serialization requirements are implemented and independently reviewed.
+- Use the existing `docs/PHASE_B_AUTH_INGRESS_DURABLE_CONSUMPTION_PLAN.md` as the authoritative architecture for SQLite-backed durable challenge/event consumption and grant issuance; do not create a parallel storage design.
+- Implement durable storage only as a separately reviewed slice with database-enforced uniqueness, atomic challenge/event/grant/evidence commit, crash/restart reconciliation, revocation serialization, and backup anti-rollback controls.
+- Keep durable grant issuance disconnected until that transaction and its expiry/revocation serialization requirements are implemented and independently reviewed.
