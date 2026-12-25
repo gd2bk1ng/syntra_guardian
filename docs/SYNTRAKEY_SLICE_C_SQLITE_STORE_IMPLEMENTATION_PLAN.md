@@ -81,15 +81,15 @@ Required database invariants:
 - Foreign-key enforcement is active on every connection.
 - Use explicit CHECK, UNIQUE, and FOREIGN KEY constraints; Rust prechecks are not a substitute.
 
-Represent WebAuthn `sign_count` without signed-integer ambiguity. Validate the full u32 range before binding to SQLite's signed 64-bit INTEGER representation; reject out-of-range values. Do not cast unchecked.
+Represent WebAuthn `sign_count` without signed-integer ambiguity. Validate the full u32 range before binding to SQLite's signed 64-bit INTEGER representation; reject out-of-range values. Do not cast unchecked. The schema must enforce `0 <= sign_count <= 4294967295`, boolean-domain checks for BE/BS, `BE=0 => BS=0`, and positive credential-state versions. Rust validation and SQL CHECK constraints must agree.
 
 The exact SQL, indexes, trigger policy, and canonical binary encodings are implementation deliverables and must be reviewed in the code PR. Never use SQLite triggers as a hidden substitute for the explicit Rust transaction state machine.
 
 ## 5. Transaction API and trust boundary
 
-The crate must not expose a generic public transaction closure or public method that lets an untrusted caller manufacture a verified authorization event. Keep the database connection and transaction types private.
+The crate must not expose a generic public transaction closure or public method that lets an untrusted IPC caller manufacture a verified authorization event. Keep the database connection and transaction types private.
 
-The coordinator-facing API should expose typed operations with validated input structures. The final issuance transaction must only be callable by the trusted coordinator after WebAuthn verification and immutable-scope validation. A forged JSON request, agent output, repository content, CLI argument, or IPC peer must not be convertible into a trusted verified-assertion value.
+The coordinator-facing API should expose typed operations with validated input structures. Where practical, accept a non-serializable verified-assertion type whose fields and constructor are private to the WebAuthn adapter; never deserialize this trust-bearing type from JSON or IPC. The final issuance transaction is invoked only by the trusted coordinator after WebAuthn verification and immutable-scope validation. The agent receives no database path, credentials, connection, or issuance IPC operation. The storage API is not a security boundary against arbitrary malicious code already executing inside the trusted coordinator process; OS/process isolation and the coordinator's narrow IPC contract enforce that boundary.
 
 For an accepted assertion, the single immediate transaction must:
 
