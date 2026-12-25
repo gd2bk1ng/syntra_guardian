@@ -1,0 +1,448 @@
+//! Shared high-level WebAuthn adapter implementation.
+//!
+//! This file is compiled separately against the pinned 0.5.5 and 0.6.3
+//! dependency graphs. The library-owned ceremony state remains typed and
+//! process-local; it is never accepted from the browser.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine as _;
+use serde_json::Value;
+use url::Url;
+use uuid::Uuid;
+use webauthn_rs::prelude::{
+    CredentialID, Passkey, PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
+    RegisterPublicKeyCredential, Webauthn, WebauthnBuilder,
+};
+
+use syntrakey_webauthn_backend_api::{
+    BackendError, CeremonyId, CeremonyStart, RegisteredCredential, RegistrationRequest,
+    VerifiedAuthentication, WebauthnBackend,
+};
+
+const CEREMONY_TTL: Duration = Duration::from_secs(120);
+const MAX_PENDING_CEREMONIES: usize = 1_024;
+const MAX_RESPONSE_BYTES: usize = 1_048_576;
+const MAX_CREDENTIAL_STATE_BYTES: usize = 65_536;
+const MAX_CREDENTIAL_ID_BYTES: usize = 1_024;
+const MAX_EXCLUDED_CREDENTIALS: usize = 64;
+const MAX_NAME_BYTES: usize = 256;
+
+enum PendingCeremony {
+    Registration {
+        state: PasskeyRegistration,
+        expires_at: Instant,
+    },
+    Authentication {
+        state: PasskeyAuthentication,
+        credential_id: Vec<u8>,
+        expires_at: Instant,
+    },
+}
+
+/// A concrete WebAuthn relying-party adapter.
+///
+/// This first implementation deliberately keeps library ceremony state in
+/// process memory. It is suitable for isolated integration/testing only until
+/// Guardian supplies a durable, encrypted, multi-process ceremony store and
+/// atomically coordinates challenge consumption, revocation, counter updates,
+/// and grant issuance.
+pub struct Backend {
+    webauthn: Webauthn,
+    ceremonies: Mutex<HashMap<CeremonyId, PendingCeremony>>,
+}
+
+impl Backend {
+    /// Construct an RP instance from explicitly configured RP ID and origin.
+    pub fn new(rp_id: &str, rp_origin: &str) -> Result<Self, BackendError> {
+        if rp_id.is_empty() || rp_id.len() > MAX_NAME_BYTES {
+            return Err(BackendError::InvalidInput);
+        }
+        let origin = Url::parse(rp_origin).map_err(|_| BackendError::InvalidInput)?;
+        let builder =
+            WebauthnBuilder::new(rp_id, &origin).map_err(|_| BackendError::InvalidInput)?;
+        let webauthn = builder.build().map_err(|_| BackendError::InvalidInput)?;
+
+        Ok(Self {
+            webauthn,
+            ceremonies: Mutex::new(HashMap::new()),
+        })
+    }
+
+    fn new_ceremony_id() -> CeremonyId {
+        let mut bytes = [0_u8; 32];
+        bytes[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+        bytes[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+        CeremonyId(bytes)
+    }
+
+    fn validate_text(value: &str) -> bool {
+        !value.is_empty()
+            && value.len() <= MAX_NAME_BYTES
+            && !value.chars().any(char::is_control)
+    }
+
+    fn extract_challenge(options_json: &[u8]) -> Result<[u8; 32], BackendError> {
+        let value: Value =
+            serde_json::from_slice(options_json).map_err(|_| BackendError::BackendUnavailable)?;
+        let encoded = value
+            .get("publicKey")
+            .and_then(|public_key| public_key.get("challenge"))
+            .and_then(Value::as_str)
+            .ok_or(BackendError::BackendUnavailable)?;
+        let decoded = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .map_err(|_| BackendError::BackendUnavailable)?;
+        decoded
+            .try_into()
+            .map_err(|_| BackendError::BackendUnavailable)
+    }
+
+    fn make_start(
+        options_json: Vec<u8>,
+        ceremony_id: CeremonyId,
+    ) -> Result<CeremonyStart, BackendError> {
+        if options_json.len() > MAX_RESPONSE_BYTES {
+            return Err(BackendError::BackendUnavailable);
+        }
+        let challenge = Self::extract_challenge(&options_json)?;
+        Ok(CeremonyStart {
+            options_json,
+            challenge,
+            ceremony_id,
+        })
+    }
+
+    fn insert_ceremony(
+        &self,
+        ceremony_id: CeremonyId,
+        pending: PendingCeremony,
+    ) -> Result<(), BackendError> {
+        let mut ceremonies = self
+            .ceremonies
+            .lock()
+            .map_err(|_| BackendError::BackendUnavailable)?;
+        let now = Instant::now();
+        ceremonies.retain(|_, item| match item {
+            PendingCeremony::Registration { expires_at, .. }
+            | PendingCeremony::Authentication { expires_at, .. } => *expires_at > now,
+        });
+        if ceremonies.len() >= MAX_PENDING_CEREMONIES || ceremonies.contains_key(&ceremony_id) {
+            return Err(BackendError::CeremonyCapacityExceeded);
+        }
+        ceremonies.insert(ceremony_id, pending);
+        Ok(())
+    }
+}
+
+impl WebauthnBackend for Backend {
+    fn backend_id(&self) -> &'static str {
+        "webauthn-rs"
+    }
+
+    fn start_registration(
+        &self,
+        request: RegistrationRequest<'_>,
+    ) -> Result<CeremonyStart, BackendError> {
+        if !Self::validate_text(request.user_name)
+            || !Self::validate_text(request.user_display_name)
+            || request.exclude_credential_ids.len() > MAX_EXCLUDED_CREDENTIALS
+            || request.exclude_credential_ids.iter().any(|id| {
+                id.is_empty() || id.len() > MAX_CREDENTIAL_ID_BYTES
+            })
+        {
+            return Err(BackendError::InvalidInput);
+        }
+
+        let excluded: Vec<CredentialID> = request
+            .exclude_credential_ids
+            .iter()
+            .cloned()
+            .map(CredentialID::from)
+            .collect();
+        let exclude_credentials = if excluded.is_empty() {
+            None
+        } else {
+            Some(excluded)
+        };
+
+        let user_id = Uuid::from_bytes(request.user_handle.0);
+        let (options, state) = self
+            .webauthn
+            .start_passkey_registration(
+                user_id,
+                request.user_name,
+                request.user_display_name,
+                exclude_credentials,
+            )
+            .map_err(|_| BackendError::BackendUnavailable)?;
+
+        let options_json =
+            serde_json::to_vec(&options).map_err(|_| BackendError::BackendUnavailable)?;
+        let ceremony_id = Self::new_ceremony_id();
+        let start = Self::make_start(options_json, ceremony_id)?;
+        self.insert_ceremony(
+            ceremony_id,
+            PendingCeremony::Registration {
+                state,
+                expires_at: Instant::now() + CEREMONY_TTL,
+            },
+        )?;
+        Ok(start)
+    }
+
+    fn finish_registration(
+        &self,
+        ceremony_id: CeremonyId,
+        response_json: &[u8],
+    ) -> Result<RegisteredCredential, BackendError> {
+        if response_json.is_empty() || response_json.len() > MAX_RESPONSE_BYTES {
+            return Err(BackendError::InvalidInput);
+        }
+        let response: RegisterPublicKeyCredential =
+            serde_json::from_slice(response_json).map_err(|_| BackendError::InvalidInput)?;
+
+        let mut ceremonies = self
+            .ceremonies
+            .lock()
+            .map_err(|_| BackendError::BackendUnavailable)?;
+        let pending = ceremonies
+            .get(&ceremony_id)
+            .ok_or(BackendError::CeremonyNotFoundOrExpired)?;
+        let (state, expires_at) = match pending {
+            PendingCeremony::Registration { state, expires_at } => (state, expires_at),
+            PendingCeremony::Authentication { .. } => {
+                return Err(BackendError::VerificationFailed);
+            }
+        };
+        if *expires_at <= Instant::now() {
+            ceremonies.remove(&ceremony_id);
+            return Err(BackendError::CeremonyNotFoundOrExpired);
+        }
+
+        // Keep the map lock through verification so concurrent finish calls
+        // cannot both complete the same successful ceremony.
+        let passkey = self
+            .webauthn
+            .finish_passkey_registration(&response, state)
+            .map_err(|_| BackendError::VerificationFailed)?;
+        let credential_id = passkey.cred_id().as_ref().to_vec();
+        if credential_id.is_empty() || credential_id.len() > MAX_CREDENTIAL_ID_BYTES {
+            ceremonies.remove(&ceremony_id);
+            return Err(BackendError::VerificationFailed);
+        }
+        let credential_state =
+            serde_json::to_vec(&passkey).map_err(|_| BackendError::BackendUnavailable)?;
+        if credential_state.len() > MAX_CREDENTIAL_STATE_BYTES {
+            ceremonies.remove(&ceremony_id);
+            return Err(BackendError::BackendUnavailable);
+        }
+        ceremonies.remove(&ceremony_id);
+        Ok(RegisteredCredential {
+            credential_id,
+            credential_state,
+        })
+    }
+
+    fn start_authentication(
+        &self,
+        credential_state: &[u8],
+    ) -> Result<CeremonyStart, BackendError> {
+        if credential_state.is_empty() || credential_state.len() > MAX_CREDENTIAL_STATE_BYTES {
+            return Err(BackendError::InvalidInput);
+        }
+        let passkey: Passkey =
+            serde_json::from_slice(credential_state).map_err(|_| BackendError::CredentialStateInvalid)?;
+        let credential_id = passkey.cred_id().as_ref().to_vec();
+        if credential_id.is_empty() || credential_id.len() > MAX_CREDENTIAL_ID_BYTES {
+            return Err(BackendError::CredentialStateInvalid);
+        }
+
+        let (options, state) = self
+            .webauthn
+            .start_passkey_authentication(std::slice::from_ref(&passkey))
+            .map_err(|_| BackendError::BackendUnavailable)?;
+        let options_json =
+            serde_json::to_vec(&options).map_err(|_| BackendError::BackendUnavailable)?;
+        let ceremony_id = Self::new_ceremony_id();
+        let start = Self::make_start(options_json, ceremony_id)?;
+        self.insert_ceremony(
+            ceremony_id,
+            PendingCeremony::Authentication {
+                state,
+                credential_id,
+                expires_at: Instant::now() + CEREMONY_TTL,
+            },
+        )?;
+        Ok(start)
+    }
+
+    fn finish_authentication(
+        &self,
+        ceremony_id: CeremonyId,
+        credential_state: &[u8],
+        response_json: &[u8],
+    ) -> Result<VerifiedAuthentication, BackendError> {
+        if credential_state.is_empty()
+            || credential_state.len() > MAX_CREDENTIAL_STATE_BYTES
+            || response_json.is_empty()
+            || response_json.len() > MAX_RESPONSE_BYTES
+        {
+            return Err(BackendError::InvalidInput);
+        }
+        let mut passkey: Passkey = serde_json::from_slice(credential_state)
+            .map_err(|_| BackendError::CredentialStateInvalid)?;
+        let response: PublicKeyCredential =
+            serde_json::from_slice(response_json).map_err(|_| BackendError::InvalidInput)?;
+
+        let mut ceremonies = self
+            .ceremonies
+            .lock()
+            .map_err(|_| BackendError::BackendUnavailable)?;
+        let pending = ceremonies
+            .get(&ceremony_id)
+            .ok_or(BackendError::CeremonyNotFoundOrExpired)?;
+        let (state, expected_credential_id, expires_at) = match pending {
+            PendingCeremony::Authentication {
+                state,
+                credential_id,
+                expires_at,
+            } => (state, credential_id, expires_at),
+            PendingCeremony::Registration { .. } => {
+                return Err(BackendError::VerificationFailed);
+            }
+        };
+        if *expires_at <= Instant::now() {
+            ceremonies.remove(&ceremony_id);
+            return Err(BackendError::CeremonyNotFoundOrExpired);
+        }
+        if passkey.cred_id().as_ref() != expected_credential_id.as_slice() {
+            return Err(BackendError::CredentialStateInvalid);
+        }
+
+        // The state lock serializes successful completion of this ceremony.
+        let result = self
+            .webauthn
+            .finish_passkey_authentication(&response, state)
+            .map_err(|_| BackendError::VerificationFailed)?;
+        if result.cred_id().as_ref() != expected_credential_id.as_slice() {
+            return Err(BackendError::VerificationFailed);
+        }
+
+        // A cryptographically valid response consumes the ceremony even if
+        // Guardian's mandatory UV policy rejects its result.
+        ceremonies.remove(&ceremony_id);
+        if !result.user_verified() {
+            return Err(BackendError::VerificationFailed);
+        }
+        if passkey.update_credential(&result).is_none() {
+            return Err(BackendError::CredentialStateInvalid);
+        }
+        let updated_credential_state =
+            serde_json::to_vec(&passkey).map_err(|_| BackendError::BackendUnavailable)?;
+        if updated_credential_state.len() > MAX_CREDENTIAL_STATE_BYTES {
+            return Err(BackendError::BackendUnavailable);
+        }
+
+        Ok(VerifiedAuthentication {
+            credential_id: result.cred_id().as_ref().to_vec(),
+            updated_credential_state,
+            user_verified: result.user_verified(),
+            sign_count: result.counter(),
+        })
+    }
+
+    fn cancel_ceremony(&self, ceremony_id: CeremonyId) -> Result<(), BackendError> {
+        self.ceremonies
+            .lock()
+            .map_err(|_| BackendError::BackendUnavailable)?
+            .remove(&ceremony_id);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use syntrakey_webauthn_backend_api::{RegistrationRequest, UserHandle};
+
+    fn backend() -> Backend {
+        Backend::new("localhost", "http://localhost:8765")
+            .expect("valid localhost RP configuration")
+    }
+
+    #[test]
+    fn registration_options_contain_the_exact_32_byte_challenge() {
+        let backend = backend();
+        let start = backend
+            .start_registration(RegistrationRequest {
+                user_handle: UserHandle([3; 16]),
+                user_name: "syntra-test",
+                user_display_name: "Syntra Test",
+                exclude_credential_ids: &[],
+            })
+            .expect("registration ceremony starts");
+
+        assert_eq!(start.challenge.len(), 32);
+        let value: Value = serde_json::from_slice(&start.options_json).unwrap();
+        let encoded = value["publicKey"]["challenge"].as_str().unwrap();
+        assert_eq!(URL_SAFE_NO_PAD.decode(encoded).unwrap(), start.challenge);
+        assert_ne!(start.ceremony_id, CeremonyId([0; 32]));
+    }
+
+    #[test]
+    fn cancel_discards_the_paired_server_side_registration_state() {
+        let backend = backend();
+        let start = backend
+            .start_registration(RegistrationRequest {
+                user_handle: UserHandle([4; 16]),
+                user_name: "syntra-test",
+                user_display_name: "Syntra Test",
+                exclude_credential_ids: &[],
+            })
+            .expect("registration ceremony starts");
+
+        backend.cancel_ceremony(start.ceremony_id).unwrap();
+        assert_eq!(
+            backend.finish_registration(start.ceremony_id, br#"{}"#),
+            Err(BackendError::CeremonyNotFoundOrExpired)
+        );
+    }
+
+    #[test]
+    fn registration_rejects_control_characters_and_oversized_names() {
+        let backend = backend();
+        let control = backend.start_registration(RegistrationRequest {
+            user_handle: UserHandle([5; 16]),
+            user_name: "bad\nname",
+            user_display_name: "Syntra Test",
+            exclude_credential_ids: &[],
+        });
+        assert!(matches!(control, Err(BackendError::InvalidInput)));
+
+        let long_name = "x".repeat(MAX_NAME_BYTES + 1);
+        let oversized = backend.start_registration(RegistrationRequest {
+            user_handle: UserHandle([6; 16]),
+            user_name: &long_name,
+            user_display_name: "Syntra Test",
+            exclude_credential_ids: &[],
+        });
+        assert!(matches!(oversized, Err(BackendError::InvalidInput)));
+    }
+
+    #[test]
+    fn malformed_or_oversized_credential_state_fails_closed() {
+        let backend = backend();
+        assert!(matches!(
+            backend.start_authentication(b"not-json"),
+            Err(BackendError::CredentialStateInvalid)
+        ));
+        assert!(matches!(
+            backend.start_authentication(&vec![0; MAX_CREDENTIAL_STATE_BYTES + 1]),
+            Err(BackendError::InvalidInput)
+        ));
+    }
+}
