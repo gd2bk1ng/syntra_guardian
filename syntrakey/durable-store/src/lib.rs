@@ -702,6 +702,72 @@ mod tests {
     }
 
     #[test]
+    fn authorization_events_and_grants_require_matching_consumed_state() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+        connection
+            .execute(
+                "INSERT INTO approval_challenges(
+                    challenge_id, challenge_digest, principal_id, credential_id_digest,
+                    request_id, session_id, purpose, scope_digest, trust_epoch,
+                    expires_at, consumed_at, created_at
+                ) VALUES ('ch1', zeroblob(32), 'p1', ?1, 'req1', 'session1',
+                          'authentication', zeroblob(32), 1, 100, NULL, 1)",
+                params![[0x11_u8; 32].as_slice()],
+            )
+            .expect("insert challenge");
+
+        let insert_event = "INSERT INTO authorization_events(
+            event_id, challenge_id, request_id, principal_id, credential_id_digest,
+            scope_digest, trust_epoch, created_at
+        ) VALUES ('event1', 'ch1', 'req1', 'p1', ?1, zeroblob(32), 1, 2)";
+        assert!(connection
+            .execute(insert_event, params![[0x11_u8; 32].as_slice()])
+            .is_err());
+
+        connection
+            .execute(
+                "UPDATE approval_challenges SET consumed_at = 2 WHERE challenge_id = 'ch1'",
+                [],
+            )
+            .expect("consume challenge");
+        connection
+            .execute(insert_event, params![[0x11_u8; 32].as_slice()])
+            .expect("insert matching authorization event");
+
+        assert!(connection
+            .execute(
+                "INSERT INTO grants(
+                    grant_id, authorization_event_id, request_id, scope_digest,
+                    generation, expires_at, created_at
+                ) VALUES ('grant-bad', 'event1', 'different-request', zeroblob(32), 1, 100, 2)",
+                [],
+            )
+            .is_err());
+        connection
+            .execute(
+                "INSERT INTO grants(
+                    grant_id, authorization_event_id, request_id, scope_digest,
+                    generation, expires_at, created_at
+                ) VALUES ('grant1', 'event1', 'req1', zeroblob(32), 1, 100, 2)",
+                [],
+            )
+            .expect("insert matching grant");
+        assert!(connection
+            .execute(
+                "UPDATE grants SET scope_digest = substr(zeroblob(32), 1, 31) || X'01' WHERE grant_id = 'grant1'",
+                [],
+            )
+            .is_err());
+        assert!(connection
+            .execute("DELETE FROM authorization_events WHERE event_id = 'event1'", [])
+            .is_err());
+    }
+
+    #[test]
     fn challenge_consumption_cannot_be_reverted() {
         let directory = TestDirectory::new();
         let store = DurableStore::open(directory.path()).expect("open");
