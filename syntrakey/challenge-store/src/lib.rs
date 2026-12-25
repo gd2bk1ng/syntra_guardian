@@ -178,10 +178,7 @@ impl<C: MonotonicClock> ChallengeStore<C> {
     }
 
     /// Issue a challenge with 256 bits from the operating-system CSPRNG.
-    pub fn issue(
-        &self,
-        binding: ChallengeBinding,
-    ) -> Result<IssuedChallenge, ChallengeError> {
+    pub fn issue(&self, binding: ChallengeBinding) -> Result<IssuedChallenge, ChallengeError> {
         if !binding.is_valid() {
             return Err(ChallengeError::InvalidBinding);
         }
