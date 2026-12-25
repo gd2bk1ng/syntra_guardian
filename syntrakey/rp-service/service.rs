@@ -273,6 +273,16 @@ impl Drop for ConnectionGuard {
     }
 }
 
+fn try_acquire_slot(active: &std::sync::atomic::AtomicUsize, limit: usize) -> bool {
+    active
+        .fetch_update(
+            std::sync::atomic::Ordering::AcqRel,
+            std::sync::atomic::Ordering::Acquire,
+            |current| (current < limit).then_some(current + 1),
+        )
+        .is_ok()
+}
+
 fn spawn_connection(
     stream: UnixStream,
     channel: Channel,
@@ -281,14 +291,7 @@ fn spawn_connection(
     active: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     limit: usize,
 ) {
-    if active
-        .fetch_update(
-            std::sync::atomic::Ordering::AcqRel,
-            std::sync::atomic::Ordering::Acquire,
-            |current| (current < limit).then_some(current + 1),
-        )
-        .is_err()
-    {
+    if !try_acquire_slot(&active, limit) {
         // The per-channel budget is full. Drop this connection without
         // affecting the other channel's independent worker budget.
         drop(stream);
@@ -501,25 +504,9 @@ mod tests {
         let approval = std::sync::atomic::AtomicUsize::new(0);
 
         for _ in 0..MAX_AGENT_CONNECTIONS {
-            assert!(
-                agent
-                    .fetch_update(
-                        std::sync::atomic::Ordering::AcqRel,
-                        std::sync::atomic::Ordering::Acquire,
-                        |current| (current < MAX_AGENT_CONNECTIONS).then_some(current + 1),
-                    )
-                    .is_ok()
-            );
+            assert!(try_acquire_slot(&agent, MAX_AGENT_CONNECTIONS));
         }
-        assert!(
-            agent
-                .fetch_update(
-                    std::sync::atomic::Ordering::AcqRel,
-                    std::sync::atomic::Ordering::Acquire,
-                    |current| (current < MAX_AGENT_CONNECTIONS).then_some(current + 1),
-                )
-                .is_err()
-        );
+        assert!(!try_acquire_slot(&agent, MAX_AGENT_CONNECTIONS));
 
         // Saturating the agent channel must not consume approval capacity.
         assert_eq!(
@@ -527,15 +514,7 @@ mod tests {
             MAX_AGENT_CONNECTIONS
         );
         assert_eq!(approval.load(std::sync::atomic::Ordering::Acquire), 0);
-        assert!(
-            approval
-                .fetch_update(
-                    std::sync::atomic::Ordering::AcqRel,
-                    std::sync::atomic::Ordering::Acquire,
-                    |current| (current < MAX_APPROVAL_CONNECTIONS).then_some(current + 1),
-                )
-                .is_ok()
-        );
+        assert!(try_acquire_slot(&approval, MAX_APPROVAL_CONNECTIONS));
     }
 
     #[test]
