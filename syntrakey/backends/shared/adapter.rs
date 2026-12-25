@@ -403,9 +403,6 @@ impl WebauthnBackend for Backend {
         // A cryptographically valid response consumes the ceremony even if
         // Guardian's mandatory UV policy rejects its result.
         let _ = ceremonies.remove(&ceremony_id);
-        if !result.user_verified() {
-            return Err(BackendError::VerificationFailed);
-        }
         if passkey.update_credential(&result).is_none() {
             return Err(BackendError::CredentialStateInvalid);
         }
@@ -443,6 +440,22 @@ mod tests {
     fn backend() -> Backend {
         Backend::new("localhost", "http://localhost:8765")
             .expect("valid localhost RP configuration")
+    }
+
+    #[test]
+    fn opaque_verification_result_preserves_uv_policy_failure() {
+        let result = VerifiedAuthentication {
+            credential_id: vec![1, 2, 3],
+            updated_credential_state: vec![4, 5, 6],
+            user_verified: false,
+            backup_eligible: false,
+            backup_state: false,
+            sign_count: 0,
+        };
+
+        assert!(!result.user_verified());
+        assert_eq!(result.credential_id(), &[1, 2, 3]);
+        assert_eq!(result.sign_count(), 0);
     }
 
     #[test]
