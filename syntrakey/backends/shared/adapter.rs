@@ -64,11 +64,12 @@ impl Backend {
         }
         let origin = Url::parse(rp_origin).map_err(|_| BackendError::InvalidInput)?;
         let loopback_http = origin.scheme() == "http"
-            && matches!(
-                origin.host(),
-                Some(Host::Domain("localhost"))
-                    | Some(Host::Ipv4(address)) if address.is_loopback()
-            );
+            && match origin.host() {
+                Some(Host::Domain("localhost")) => true,
+                Some(Host::Ipv4(address)) => address.is_loopback(),
+                Some(Host::Ipv6(address)) => address.is_loopback(),
+                _ => false,
+            };
         let secure_origin = origin.scheme() == "https" || loopback_http;
         if !secure_origin
             || origin.path() != "/"
