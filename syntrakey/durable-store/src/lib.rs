@@ -50,6 +50,17 @@ CREATE TABLE credentials (
     CHECK (backup_eligible = 1 OR backup_state = 0)
 ) STRICT;
 
+CREATE TRIGGER credentials_identity_immutable
+BEFORE UPDATE OF credential_id, principal_id, credential_id_digest, public_key, created_at ON credentials
+WHEN NEW.credential_id IS NOT OLD.credential_id
+    OR NEW.principal_id IS NOT OLD.principal_id
+    OR NEW.credential_id_digest IS NOT OLD.credential_id_digest
+    OR NEW.public_key IS NOT OLD.public_key
+    OR NEW.created_at IS NOT OLD.created_at
+BEGIN
+    SELECT RAISE(ABORT, 'credential identity is immutable');
+END;
+
 CREATE TRIGGER credentials_backup_eligibility_immutable
 BEFORE UPDATE OF backup_eligible ON credentials
 WHEN NEW.backup_eligible IS NOT OLD.backup_eligible
@@ -83,6 +94,24 @@ CREATE TABLE approval_challenges (
     )
 ) STRICT;
 
+CREATE TRIGGER challenge_binding_immutable
+BEFORE UPDATE OF challenge_digest, principal_id, credential_id_digest, request_id,
+                 session_id, purpose, scope_digest, trust_epoch, expires_at, created_at
+ON approval_challenges
+WHEN NEW.challenge_digest IS NOT OLD.challenge_digest
+    OR NEW.principal_id IS NOT OLD.principal_id
+    OR NEW.credential_id_digest IS NOT OLD.credential_id_digest
+    OR NEW.request_id IS NOT OLD.request_id
+    OR NEW.session_id IS NOT OLD.session_id
+    OR NEW.purpose IS NOT OLD.purpose
+    OR NEW.scope_digest IS NOT OLD.scope_digest
+    OR NEW.trust_epoch IS NOT OLD.trust_epoch
+    OR NEW.expires_at IS NOT OLD.expires_at
+    OR NEW.created_at IS NOT OLD.created_at
+BEGIN
+    SELECT RAISE(ABORT, 'challenge binding is immutable');
+END;
+
 CREATE TRIGGER challenge_consumption_monotonic
 BEFORE UPDATE OF consumed_at ON approval_challenges
 WHEN OLD.consumed_at IS NOT NULL AND NEW.consumed_at IS NOT OLD.consumed_at
@@ -111,6 +140,57 @@ CREATE TABLE grants (
     revoked_at INTEGER CHECK (revoked_at IS NULL OR revoked_at >= 0),
     created_at INTEGER NOT NULL CHECK (created_at >= 0)
 ) STRICT;
+
+CREATE TRIGGER authorization_event_requires_consumed_challenge
+BEFORE INSERT ON authorization_events
+WHEN NOT EXISTS (
+    SELECT 1 FROM approval_challenges AS challenge
+    WHERE challenge.challenge_id = NEW.challenge_id
+      AND challenge.consumed_at IS NOT NULL
+      AND challenge.request_id = NEW.request_id
+      AND challenge.principal_id = NEW.principal_id
+      AND challenge.credential_id_digest = NEW.credential_id_digest
+      AND challenge.scope_digest = NEW.scope_digest
+      AND challenge.trust_epoch = NEW.trust_epoch
+)
+BEGIN
+    SELECT RAISE(ABORT, 'authorization event requires matching consumed challenge');
+END;
+
+CREATE TRIGGER authorization_events_no_update
+BEFORE UPDATE ON authorization_events
+BEGIN
+    SELECT RAISE(ABORT, 'authorization events are immutable');
+END;
+
+CREATE TRIGGER authorization_events_no_delete
+BEFORE DELETE ON authorization_events
+BEGIN
+    SELECT RAISE(ABORT, 'authorization events are immutable');
+END;
+
+CREATE TRIGGER grant_matches_authorization_event
+BEFORE INSERT ON grants
+WHEN NOT EXISTS (
+    SELECT 1 FROM authorization_events AS event
+    WHERE event.event_id = NEW.authorization_event_id
+      AND event.request_id = NEW.request_id
+      AND event.scope_digest = NEW.scope_digest
+)
+BEGIN
+    SELECT RAISE(ABORT, 'grant must match its authorization event');
+END;
+
+CREATE TRIGGER grant_authority_immutable
+BEFORE UPDATE OF authorization_event_id, request_id, scope_digest, generation, expires_at ON grants
+WHEN NEW.authorization_event_id IS NOT OLD.authorization_event_id
+    OR NEW.request_id IS NOT OLD.request_id
+    OR NEW.scope_digest IS NOT OLD.scope_digest
+    OR NEW.generation IS NOT OLD.generation
+    OR NEW.expires_at IS NOT OLD.expires_at
+BEGIN
+    SELECT RAISE(ABORT, 'grant authority is immutable');
+END;
 
 CREATE TRIGGER grant_revocation_monotonic
 BEFORE UPDATE OF revoked_at ON grants
@@ -256,6 +336,7 @@ impl DurableStore {
         if !directory_metadata.is_dir()
             || directory_metadata.uid() != effective_uid
             || directory_metadata.permissions().mode() & 0o077 != 0
+            || directory_metadata.permissions().mode() & 0o700 != 0o700
         {
             return Err(StoreError::UnsafeStateDirectory);
         }
@@ -266,6 +347,7 @@ impl DurableStore {
                 if !metadata.file_type().is_file()
                     || metadata.uid() != effective_uid
                     || metadata.permissions().mode() & 0o077 != 0
+                    || metadata.permissions().mode() & 0o600 != 0o600
                 {
                     return Err(StoreError::UnsafeDatabaseFile);
                 }
