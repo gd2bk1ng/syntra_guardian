@@ -5,7 +5,7 @@
 //! protocol. The service reports authorization as disabled until the reviewed
 //! approval ingress and durable transaction store are integrated.
 
-use std::fs::{self, File, OpenOptions, Permissions};
+use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -264,7 +264,7 @@ fn handle_connection(
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     let credentials = getsockopt(&stream, PeerCredentials)
         .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "peer credentials unavailable"))?;
-    let peer_uid = credentials.uid().as_raw();
+    let peer_uid = credentials.uid();
     if !policy.permits(channel, peer_uid) {
         return write_response(&mut stream, WireResponse::new("peer_denied", backend_id));
     }
