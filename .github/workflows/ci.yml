@@ -112,7 +112,17 @@ jobs:
       - name: Clippy OpenSSL backend
         run: cargo +1.88.0 clippy --manifest-path syntrakey/backends/openssl3/Cargo.toml --locked -- -D warnings
 
-      - name: Check OpenSSL backend dependency graph
+      - name: Verify OpenSSL 3 dependency graph
+        run: |
+          set -euo pipefail
+          openssl_version="$(pkg-config --modversion openssl)"
+          case "$openssl_version" in
+            3.*) echo "OpenSSL $openssl_version detected." ;;
+            *) echo "Expected OpenSSL 3, found $openssl_version." >&2; exit 1 ;;
+          esac
+          cargo +1.88.0 tree --manifest-path syntrakey/backends/openssl3/Cargo.toml --locked | grep -Eq '(^|[[:space:]])openssl v'
+
+      - name: Check OpenSSL backend
         run: RUSTUP_TOOLCHAIN=1.88.0 sh scripts/syntrakey-build-webauthn-backend.sh check
 
       - name: Test OpenSSL backend package
@@ -139,7 +149,15 @@ jobs:
       - name: Clippy RustCrypto backend
         run: cargo +1.89.0 clippy --manifest-path syntrakey/backends/rustcrypto/Cargo.toml --locked -- -D warnings
 
-      - name: Check RustCrypto backend dependency graph
+      - name: Verify RustCrypto dependency graph excludes OpenSSL
+        run: |
+          set -euo pipefail
+          if cargo +1.89.0 tree --manifest-path syntrakey/backends/rustcrypto/Cargo.toml --locked | grep -Eq '(^|[[:space:]])(openssl|openssl-sys) v'; then
+            echo "OpenSSL dependency leaked into the RustCrypto graph." >&2
+            exit 1
+          fi
+
+      - name: Check RustCrypto backend
         run: RUSTUP_TOOLCHAIN=1.89.0 sh scripts/syntrakey-build-webauthn-backend.sh check
 
       - name: Test RustCrypto backend package
