@@ -84,7 +84,7 @@ The unit does not grant device access to `/dev/uhid` and does not implement the 
 
 Before any authorizing endpoint is enabled:
 
-1. Verify this service's strict config loading, socket ownership/mode, peer UID checks, channel separation, message framing, size limits, duplicate-field rejection, and fail-closed status.
+1. Complete filesystem-level verification of root-owned config loading in the packaged service environment. Current tests cover strict TOML parsing, duplicate/unknown config fields, UID separation, actual Unix peer credentials, socket mode, protected socket-parent rejection, message framing, size limits, duplicate-field rejection, and fail-closed status.
 2. Add a local approval client and a reviewed non-ambient session design. No cookies, CORS, URL tokens, browser persistent storage, or ambient approval credentials.
 3. Wire the canonical authorization document and ASCII-safe preview into a trusted presentation path; complete the B8 display-integrity adversarial tests.
 4. Integrate the exact 32-byte library challenge with the host challenge binding and full principal/session/request/host/purpose/trust-epoch/document binding.
@@ -99,6 +99,9 @@ Before any authorizing endpoint is enabled:
 - The process has separate agent and approval Unix sockets with kernel peer-credential checks.
 - The service has no network listener and cannot authorize or issue grants.
 - The systemd unit and strict root-owned configuration contract are templates, not installed deployment evidence.
-- Rust 1.88 / OpenSSL and Rust 1.89 / RustCrypto builds, tests, formatting, Clippy, lockfiles, CodeQL, and license policy remain pending on this branch.
+- **VERIFIED on service head `93912cd00824c157be55dec8eaa563127a8627d9`:** both backend toolchains pass formatting, check, tests, and Clippy. Each backend reports 7 adapter tests and 13 service tests passing.
+- **VERIFIED on the same head:** Guardian CI, Rust 1.88 MSRV, third-party license policy, CodeQL Actions, and aggregate CodeQL passed. Rust CodeQL analysis was still running at the time of this checkpoint.
+- Separate backend lockfiles are committed. The temporary lockfile-bootstrap workflow was removed after successful verification.
+- Root-owned on-disk configuration acceptance and Debian packaging/systemd deployment remain unverified; this branch contains templates, not an installed service.
 
 No production security claim is made by this foundation.
