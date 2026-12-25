@@ -2187,7 +2187,7 @@ mod tests {
             expires_at: 100,
             created_at: 1,
         });
-        assert!(matches!(result, Err(StoreError::CredentialNotFound)));
+        assert!(matches!(result, Err(StoreError::CredentialStateConflict)));
     }
 
     #[test]
