@@ -1,4 +1,5 @@
 name: SyntraKey adapter lockfile bootstrap
+# Re-run against each new adapter implementation checkpoint.
 
 on:
   push:
