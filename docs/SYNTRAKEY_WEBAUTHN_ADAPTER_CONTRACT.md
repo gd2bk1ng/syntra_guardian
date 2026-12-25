@@ -119,7 +119,7 @@ Separate lockfiles are committed:
 - `syntrakey/backends/openssl3/Cargo.lock`;
 - `syntrakey/backends/rustcrypto/Cargo.lock`.
 
-They were regenerated and verified with `--locked` on Rust 1.88.0/OpenSSL 3 and Rust 1.89.0/RustCrypto. Each backend passed formatting, check, seven unit tests, and Clippy with `-D warnings`. Persistent CI now checks backend formatting and Clippy in addition to the backend check/test commands.
+They were regenerated and verified with `--locked` on Rust 1.88.0/OpenSSL 3 and Rust 1.89.0/RustCrypto. Each backend passed formatting, check, seven unit tests, and Clippy with `-D warnings`. Persistent CI checks backend formatting and Clippy, asserts that the OpenSSL backend is linked against OpenSSL 3, and rejects any OpenSSL/OpenSSL-sys package in the RustCrypto dependency graph.
 
 The RustCrypto adapter remains Rust 1.89+ only. The OpenSSL 3 adapter remains Rust 1.88.x. Guardian's root MSRV remains 1.88. Do not add either dependency to the root manifest or change the global MSRV as a shortcut.
 
