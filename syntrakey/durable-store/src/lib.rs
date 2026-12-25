@@ -2073,7 +2073,10 @@ mod tests {
         assert_eq!(
             outcomes
                 .iter()
-                .filter(|outcome| matches!(outcome, Ok(AuthenticationCommitOutcome::Authenticated { .. })))
+                .filter(|outcome| matches!(
+                    outcome,
+                    Ok(AuthenticationCommitOutcome::Authenticated { .. })
+                ))
                 .count(),
             1
         );
