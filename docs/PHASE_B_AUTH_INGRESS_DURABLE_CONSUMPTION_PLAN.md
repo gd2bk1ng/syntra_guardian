@@ -382,12 +382,60 @@ Crash durability and backup anti-rollback are different properties.
 - SQLite transactions protect against ordinary process crashes and supported power-loss scenarios when the storage stack honors flush semantics.
 - A valid but stale backup can roll back consumed-event records and revocation state. Restoring it without detection can re-enable replay.
 - Backups must include a consistent database snapshot, schema/version metadata, and references to required key material; they must be encrypted and access-controlled.
-- Restore must verify a trust epoch against an independent anti-rollback anchor before the coordinator accepts authorization or capability operations.
-- Preferred anchor: a hardware-backed monotonic value or an independently protected service that cannot be rolled back with the database backup.
-- If no independent anti-rollback anchor is available, the system must not claim rollback-resistant recovery. A restore requires a documented offline rebootstrap ceremony that invalidates prior grants/challenges/credentials as appropriate, rotates the authorization epoch and signing keys, and requires fresh maintainer enrollment/approval before resuming. The inability to prove that rebootstrap occurred must leave the coordinator blocked.
-- Consumed event IDs/tombstones remain available for replay rejection for the lifetime of the trust epoch. Any compaction strategy must prove that old authorization material cannot become valid again.
+- Restore must verify the database's trust epoch and latest security-state checkpoint against an independent anti-rollback anchor before the coordinator accepts authorization or capability operations.
+- A successful SQLite integrity check, a local hash chain, or a MAC key stored beside the database does not prove that the database is the newest trusted state.
 
-Do not treat a successful database integrity check as proof that the database is the newest trusted state.
+### 12.1 Required anchor contract
+
+The anchor is an independent persistence boundary, not another table or file in the SQLite backup set. Its minimum logical value is:
+
+`(format_version, store_id, trust_epoch, sequence, checkpoint_digest)`
+
+- `store_id` is generated during controlled bootstrap and prevents a checkpoint from another database instance being substituted.
+- `trust_epoch` changes only through the separately controlled recovery/rebootstrap procedure.
+- `sequence` increases monotonically for every anchored security-state transition.
+- `checkpoint_digest` binds the sequence and trust epoch to the canonical evidence-chain head and store identity.
+- The anchor must provide a durable read operation and a linearizable compare-and-advance operation from an exact expected value to one exact next value.
+- Repeating compare-and-advance when the anchor already equals the requested target must be idempotent success. Any unrelated current value is a conflict, never permission to overwrite or move the anchor backwards.
+- The anchor must be protected independently of the database and its backups. Its administrative trust boundary, availability, key lifecycle, and recovery procedure must be documented.
+
+A TPM-backed implementation is only a candidate. A hardware counter by itself does not necessarily provide an atomic binding between the counter and checkpoint digest; that property must be demonstrated for the selected TPM/NV design. A second-machine witness service is another candidate if it provides durable compare-and-advance and is administered independently. No hardware or witness service is assumed to exist until the actual target host is inspected and tested. The YubiKey WebAuthn sign counter is not a general-purpose database rollback counter and must not be repurposed as one.
+
+### 12.2 Database-to-anchor commit protocol
+
+A SQLite transaction and an external anchor update cannot be made one atomic transaction. Therefore, the coordinator must use a durable intent protocol and must not expose authority while an anchor transition is pending.
+
+1. Serialize security-state writers. Refuse to start a second transition while one anchor intent is pending.
+2. In one SQLite transaction, validate the current confirmed anchor tuple, persist the complete security-state transition and its evidence event, calculate the target checkpoint, and persist a durable pending-anchor intent containing both the expected old tuple and exact target tuple. Any grant or authority created by this transition remains pending/inactive.
+3. Commit SQLite. A successful local commit is not yet authorization success.
+4. Call anchor compare-and-advance with the exact expected old tuple and target tuple. If the call result is ambiguous, read the anchor before retrying; never guess whether it advanced.
+5. In a second SQLite transaction, verify the pending intent and observed anchor target, mark the checkpoint confirmed, and only then make any associated grant/authority active.
+6. Return success or permit authority-bearing operations only after the confirmed state is durable and the anchor matches it.
+
+The protocol must be idempotent across restart. Recovery reads the database intent and anchor before opening any authorization or operation path:
+
+| Durable database state | Independent anchor state | Recovery action |
+|---|---|---|
+| No pending intent; database checkpoint equals anchor | Exact same tuple | Verify evidence chain, then service may start |
+| Pending intent; anchor equals expected old tuple | Previous checkpoint | Retry the exact compare-and-advance |
+| Pending intent; anchor equals exact target tuple | Target already advanced | Finalize the pending database transition |
+| Database is behind the anchor with no matching pending intent | Anchor is newer | Fail closed; treat as stale restore or lost database state |
+| Anchor is behind or ahead by any unrelated value, store ID differs, or digest differs | Unexpected state | Fail closed; require controlled recovery |
+| Anchor cannot be read or advanced | Unknown | Keep authorization and capability operations blocked |
+
+If the process crashes after the SQLite intent commit but before anchor advancement, recovery can retry from the recorded intent. If it crashes after anchor advancement but before database finalization, recovery recognizes the exact target and finalizes. If an older database backup is restored after the anchor advanced, the missing or stale intent cannot match the independent anchor and the service remains blocked. The coordinator must never silently reset the anchor to match a restored database.
+
+### 12.3 Complete checkpoint coverage
+
+The anchored digest is meaningful only if the evidence log represents every security-relevant state transition that can affect replay, identity, revocation, or authority. This includes at least principal creation/status changes, credential enrollment/state changes/revocation, challenge creation/consumption/invalidation, authentication allow/deny decisions, trust-epoch changes, grant creation/revocation/expiry, recovery actions, and any future operation reservation or settlement state that affects authorization.
+
+Each such state mutation and its evidence event must commit atomically. A mutation that is not represented in the checkpoint can be rolled back without changing the anchored digest; therefore, the anchor must not be implemented as a claim of complete anti-rollback protection until event coverage is demonstrated and tested.
+
+### 12.4 No-anchor recovery
+
+If no independent anti-rollback anchor is available, the system must not claim rollback-resistant recovery. A restore requires a documented offline rebootstrap ceremony that invalidates prior grants, challenges, and credentials as appropriate; rotates the authorization epoch and signing keys; and requires fresh maintainer enrollment and approval before resuming. The inability to prove that rebootstrap occurred must leave the coordinator blocked.
+
+Consumed event IDs and tombstones remain available for replay rejection for the lifetime of the trust epoch. Any compaction strategy must prove that old authorization material cannot become valid again. Anchor loss, replacement, or suspected compromise requires the same fail-closed recovery path; it must never be treated as an empty or fresh anchor.
 
 ## 13. External side effects and exactly-once limits
 
@@ -491,8 +539,10 @@ This design is not a single authorization to implement all components. Recommend
 - **Gate:** concurrent multi-process issuance and restart replay tests pass; no handle returned before commit.
 
 ### Slice E — Recovery, backup, anti-rollback, and operations
-- Implement recovery/restore procedure, trust-epoch anchor, key rotation, evidence verification/export, and operator runbook.
-- **Gate:** stale-backup tests, key-loss tests, and documented recovery exercises pass on supported filesystems.
+- Verify actual target-host hardware/platform support before selecting an anchor backend; document its independent trust boundary and durable compare-and-advance semantics.
+- Implement the durable pending-intent protocol, anchor readback/reconciliation, fail-closed startup, offline rebootstrap, key rotation, evidence verification/export, and operator runbook.
+- Ensure every security-relevant state mutation is represented in the evidence checkpoint before claiming complete anti-rollback coverage.
+- **Gate:** fault injection at every SQLite/anchor crash window, stale-backup and mismatched-anchor tests, anchor-unavailable/lost-anchor tests, key-loss tests, and documented recovery exercises pass on supported hardware and filesystems.
 
 Each slice receives a separate implementation plan/approval and exact-head verification. No slice implicitly authorizes the next.
 
