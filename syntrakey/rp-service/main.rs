@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
 
+#[path = "protocol.rs"]
+mod protocol;
+
 #[path = "service.rs"]
 mod service;
 

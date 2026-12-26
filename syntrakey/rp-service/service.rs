@@ -13,12 +13,12 @@ use std::path::{Component, Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
+use crate::protocol::{self, Channel, MAX_FRAME_BYTES, WireRequest, WireResponse};
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 pub const CONFIG_PATH: &str = "/etc/syntra-guardian/rp-service.toml";
 const CONFIG_MAX_BYTES: u64 = 4_096;
-const MAX_FRAME_BYTES: usize = 16 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const MAX_AGENT_CONNECTIONS: usize = 8;
@@ -172,12 +172,6 @@ fn validate_absolute_path(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Channel {
-    Agent,
-    Approval,
-}
-
 #[derive(Debug, Clone, Copy)]
 struct PeerPolicy {
     agent_uid: u32,
@@ -189,36 +183,6 @@ impl PeerPolicy {
         match channel {
             Channel::Agent => peer_uid == self.agent_uid,
             Channel::Approval => peer_uid == self.approval_uid,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct WireRequest {
-    version: u16,
-    operation: String,
-    #[serde(default)]
-    agent_correlation_id: Option<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
-struct WireResponse {
-    version: u16,
-    status: String,
-    mode: String,
-    authorization_enabled: bool,
-    backend_id: String,
-}
-
-impl WireResponse {
-    fn new(status: &'static str, backend_id: &'static str) -> Self {
-        Self {
-            version: 1,
-            status: status.to_owned(),
-            mode: "non_authorizing".to_owned(),
-            authorization_enabled: false,
-            backend_id: backend_id.to_owned(),
         }
     }
 }
@@ -414,7 +378,7 @@ fn handle_connection(
             );
         }
     };
-    let response = process_request(channel, request, backend_id);
+    let response = protocol::process_request(channel, request, backend_id);
     write_response(&mut stream, response)
 }
 
@@ -430,42 +394,12 @@ fn read_request(stream: &mut UnixStream) -> io::Result<WireRequest> {
     }
     let mut payload = vec![0_u8; length];
     stream.read_exact(&mut payload)?;
-    serde_json::from_slice(&payload)
+    protocol::decode_request(&payload)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid request encoding"))
 }
 
-fn process_request(
-    channel: Channel,
-    request: WireRequest,
-    backend_id: &'static str,
-) -> WireResponse {
-    if request.version != 1 {
-        return WireResponse::new("unsupported_protocol_version", backend_id);
-    }
-    if request
-        .agent_correlation_id
-        .as_deref()
-        .is_some_and(|value| {
-            value.is_empty()
-                || value.len() > 128
-                || !value.bytes().all(|byte| byte.is_ascii_graphic())
-        })
-    {
-        return WireResponse::new("invalid_request", backend_id);
-    }
-    match (channel, request.operation.as_str()) {
-        (_, "status") => WireResponse::new("ok", backend_id),
-        (Channel::Agent, "request_approval") => {
-            // Correlation metadata is deliberately discarded. It is never an
-            // authorization, idempotency, or lookup identifier.
-            WireResponse::new("approval_not_configured", backend_id)
-        }
-        _ => WireResponse::new("operation_not_supported", backend_id),
-    }
-}
-
 fn write_response(stream: &mut UnixStream, response: WireResponse) -> io::Result<()> {
-    let payload = serde_json::to_vec(&response)
+    let payload = protocol::encode_response(&response)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "response encoding failed"))?;
     if payload.len() > MAX_FRAME_BYTES {
         return Err(io::Error::new(
@@ -483,6 +417,7 @@ fn write_response(stream: &mut UnixStream, response: WireResponse) -> io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::{Channel, WireRequest, WireResponse, process_request};
 
     const BACKEND: &str = "test-backend";
 
