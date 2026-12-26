@@ -948,7 +948,7 @@ impl DurableStore {
             )
             .optional()?;
         match status {
-            Some((state, _, created_at)) if revoked_at < created_at => {
+            Some((_, _, created_at)) if revoked_at < created_at => {
                 return Err(StoreError::InvalidInput("principal revocation timestamp"));
             }
             Some((state, _, _)) if state == "active" => {}
