@@ -124,7 +124,11 @@ mod tests {
 
     #[test]
     fn agent_approval_request_remains_non_authorizing() {
-        let response = process_request(Channel::Agent, request("request_approval"), "test-backend");
+        let response = process_request(
+            Channel::Agent,
+            request("request_approval"),
+            "test-backend",
+        );
         assert_eq!(response.status, "approval_not_configured");
         assert!(!response.authorization_enabled);
         assert_eq!(response.mode, "non_authorizing");
@@ -132,7 +136,11 @@ mod tests {
 
     #[test]
     fn approval_channel_has_no_confirmation_operation() {
-        let response = process_request(Channel::Approval, request("confirm"), "test-backend");
+        let response = process_request(
+            Channel::Approval,
+            request("confirm"),
+            "test-backend",
+        );
         assert_eq!(response.status, "operation_not_supported");
         assert!(!response.authorization_enabled);
     }
@@ -157,7 +165,7 @@ mod tests {
         );
 
         let mut invalid = request("request_approval");
-        invalid.agent_correlation_id = Some("bad\\nvalue".to_owned());
+        invalid.agent_correlation_id = Some("bad\nvalue".to_owned());
         assert_eq!(
             process_request(Channel::Agent, invalid, "test-backend").status,
             "invalid_request"
