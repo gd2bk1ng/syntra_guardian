@@ -2257,6 +2257,7 @@ mod tests {
         assert_eq!(rows[1].0, 2);
         assert_eq!(rows[0].1, vec![0_u8; 32]);
         assert_eq!(rows[1].1, rows[0].2);
+        drop(connection);
         let head = store
             .verify_evidence_chain()
             .expect("verify evidence chain");
