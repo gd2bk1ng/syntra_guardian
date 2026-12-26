@@ -13,8 +13,8 @@ use std::path::{Component, Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use crate::protocol::{self, Channel, MAX_FRAME_BYTES, WireRequest, WireResponse};
+use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use serde::Deserialize;
 
 pub const CONFIG_PATH: &str = "/etc/syntra-guardian/rp-service.toml";
