@@ -3,6 +3,9 @@
 #[path = "protocol.rs"]
 mod protocol;
 
+#[path = "linux_transport.rs"]
+mod linux_transport;
+
 #[path = "service.rs"]
 mod service;
 
