@@ -865,16 +865,19 @@ impl DurableStore {
             .lock()
             .map_err(|_| StoreError::Unavailable)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let credential: Option<(String, String, Option<i64>)> = transaction
+        let credential: Option<(String, String, Option<i64>, i64)> = transaction
             .query_row(
-                "SELECT credential_id, principal_id, revoked_at
+                "SELECT credential_id, principal_id, revoked_at, created_at
                  FROM credentials WHERE credential_id_digest = ?1",
                 params![credential_id_digest.as_slice()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?;
-        let (credential_id, principal_id, existing_revocation) =
+        let (credential_id, principal_id, existing_revocation, credential_created_at) =
             credential.ok_or(StoreError::CredentialNotFound)?;
+        if revoked_at < credential_created_at {
+            return Err(StoreError::InvalidInput("credential revocation timestamp"));
+        }
         if existing_revocation.is_some() {
             return Err(StoreError::CredentialStateConflict);
         }
@@ -937,15 +940,18 @@ impl DurableStore {
             .lock()
             .map_err(|_| StoreError::Unavailable)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let status: Option<(String, i64)> = transaction
+        let status: Option<(String, i64, i64)> = transaction
             .query_row(
-                "SELECT status, trust_epoch FROM principals WHERE principal_id = ?1",
+                "SELECT status, trust_epoch, created_at FROM principals WHERE principal_id = ?1",
                 params![principal_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
         match status {
-            Some((state, _)) if state == "active" => {}
+            Some((state, _, created_at)) if revoked_at < created_at => {
+                return Err(StoreError::InvalidInput("principal revocation timestamp"));
+            }
+            Some((state, _, _)) if state == "active" => {}
             _ => return Err(StoreError::PrincipalNotActive),
         }
         let changed = transaction.execute(
@@ -2256,6 +2262,49 @@ mod tests {
         let head = store
             .verify_evidence_chain()
             .expect("verify revocation evidence");
+        assert_eq!(head.sequence, 2);
+    }
+
+    #[test]
+    fn revocation_timestamps_cannot_precede_entity_creation() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        store
+            .create_principal(PrincipalRegistration {
+                principal_id: "p-time".to_owned(),
+                created_at: 10,
+            })
+            .expect("create principal");
+        store
+            .register_credential(CredentialRegistration {
+                credential_id: "credential-time".to_owned(),
+                principal_id: "p-time".to_owned(),
+                credential_id_digest: [0x71; 32],
+                public_key: vec![0x72; 32],
+                credential_state: b"passkey-state-v1".to_vec(),
+                sign_count: 0,
+                backup_eligible: false,
+                backup_state: false,
+                created_at: 11,
+            })
+            .expect("register credential");
+
+        assert!(matches!(
+            store.revoke_credential([0x71; 32], 10),
+            Err(StoreError::InvalidInput("credential revocation timestamp"))
+        ));
+        assert!(matches!(
+            store.revoke_principal("p-time", 9),
+            Err(StoreError::InvalidInput("principal revocation timestamp"))
+        ));
+
+        let snapshot = store
+            .load_active_credential([0x71; 32])
+            .expect("credential remains active");
+        assert_eq!(snapshot.principal_id, "p-time");
+        let head = store
+            .verify_evidence_chain()
+            .expect("verify unchanged evidence chain");
         assert_eq!(head.sequence, 2);
     }
 
