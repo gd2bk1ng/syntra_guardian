@@ -1,0 +1,6 @@
+# Copy to /etc/syntra-guardian/rp-service.toml.
+# The installed file must be root-owned, single-link, and not group/world writable.
+# Replace both example UIDs with the distinct non-root account IDs created by packaging.
+version = 1
+agent_uid = 1001
+approval_uid = 1002

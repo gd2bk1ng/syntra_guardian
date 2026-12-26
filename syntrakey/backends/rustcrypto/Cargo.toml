@@ -6,10 +6,22 @@ rust-version = "1.89"
 publish = false
 license = "MIT"
 
+[lib]
+name = "syntrakey_webauthn_backend"
+path = "src/lib.rs"
+
+[[bin]]
+name = "syntrakey-rp-service"
+path = "../../rp-service/main.rs"
+
 [dependencies]
 webauthn-rs = "=0.6.3"
 base64 = "=0.21.7"
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "=1.2.3"
+nix = { version = "=0.32.0", features = ["socket", "user"] }
+libc = "0.2"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 
