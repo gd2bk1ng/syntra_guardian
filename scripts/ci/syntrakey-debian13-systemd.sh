@@ -104,6 +104,13 @@ cleanup() { rm -rf "$VERIFY_ROOT"; }
 trap cleanup EXIT
 install -D -m 0644 "$UNIT" "$VERIFY_ROOT/etc/systemd/system/syntrakey-rp-service.service"
 install -D -m 0755 /bin/true "$VERIFY_ROOT/usr/libexec/syntra-guardian/syntrakey-rp-service"
+# systemd-analyze resolves implicit/default target dependencies from the
+# verification root. Supply the actual Trixie target unit files without
+# starting a manager or copying host runtime state.
+for target in sysinit.target local-fs.target multi-user.target; do
+  install -D -m 0644 "/usr/lib/systemd/system/$target" \
+    "$VERIFY_ROOT/usr/lib/systemd/system/$target"
+done
 groupadd --system syntra-guardian-ipc
 useradd --system --no-create-home --gid syntra-guardian-ipc syntra-guardian-auth
 systemd-analyze verify --root="$VERIFY_ROOT" syntrakey-rp-service.service
