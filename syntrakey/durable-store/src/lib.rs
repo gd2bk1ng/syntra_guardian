@@ -2259,6 +2259,61 @@ mod tests {
     }
 
     #[test]
+    fn revocation_evidence_failure_rolls_back_state_and_trust_epoch() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            insert_principal(&connection);
+            insert_credential(&connection, 1, 0, 0).expect("insert credential");
+            connection
+                .execute_batch(
+                    "CREATE TRIGGER reject_revocation_evidence
+                     BEFORE INSERT ON evidence_events
+                     WHEN NEW.event_type IN ('credential_revoked', 'principal_revoked')
+                     BEGIN SELECT RAISE(ABORT, 'injected evidence failure'); END;",
+                )
+                .expect("install evidence failure trigger");
+        }
+
+        assert!(store.revoke_credential([0x11_u8; 32], 5).is_err());
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            let revoked_at: Option<i64> = connection
+                .query_row(
+                    "SELECT revoked_at FROM credentials WHERE credential_id = 'c1'",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("read credential revocation");
+            let trust_epoch: i64 = connection
+                .query_row(
+                    "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+                    [],
+                    |row| row.get(0),
+                )
+                .expect("read trust epoch");
+            let evidence_count: i64 = connection
+                .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
+                .expect("count evidence events");
+            assert_eq!(revoked_at, None);
+            assert_eq!(trust_epoch, 1);
+            assert_eq!(evidence_count, 0);
+            connection
+                .execute_batch("DROP TRIGGER reject_revocation_evidence;")
+                .expect("remove evidence failure trigger");
+        }
+
+        store
+            .revoke_credential([0x11_u8; 32], 6)
+            .expect("retry revocation after removing injected failure");
+        let head = store
+            .verify_evidence_chain()
+            .expect("verify retried revocation evidence");
+        assert_eq!(head.sequence, 1);
+    }
+
+    #[test]
     fn authorization_event_outcome_requires_a_bounded_denial_reason() {
         let directory = TestDirectory::new();
         let store = DurableStore::open(directory.path()).expect("open");
