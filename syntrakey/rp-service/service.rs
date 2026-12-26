@@ -172,6 +172,7 @@ fn validate_absolute_path(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy)]
 struct PeerPolicy {
     agent_uid: u32,
     approval_uid: u32,
