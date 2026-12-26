@@ -1,0 +1,21 @@
+[package]
+name = "syntrakey-webauthn-backend-rustcrypto"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+license = "MIT"
+
+[lib]
+name = "syntrakey_webauthn_backend"
+path = "src/lib.rs"
+
+[dependencies]
+webauthn-rs = "=0.6.3"
+base64 = "=0.21.7"
+serde_json = "1"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dependencies.syntrakey-webauthn-backend-api]
+path = "../../backend-api"

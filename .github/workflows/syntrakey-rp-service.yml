@@ -1,0 +1,74 @@
+name: SyntraKey RP service (Rust 1.89+)
+
+on:
+  pull_request:
+    paths:
+      - "syntrakey/rp-service/**"
+      - "syntrakey/backends/rustcrypto/**"
+      - "syntrakey/backends/shared/**"
+      - "syntrakey/backend-api/**"
+      - "syntrakey/durable-store/**"
+      - ".github/workflows/syntrakey-rp-service.yml"
+  push:
+    branches: [main]
+    paths:
+      - "syntrakey/rp-service/**"
+      - "syntrakey/backends/rustcrypto/**"
+      - "syntrakey/backends/shared/**"
+      - "syntrakey/backend-api/**"
+      - "syntrakey/durable-store/**"
+      - ".github/workflows/syntrakey-rp-service.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syntrakey-rp-service-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Rust ${{ matrix.toolchain }} RP service
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ["1.89.0", "stable"]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "${{ matrix.toolchain }}" --profile minimal --component rustfmt --component clippy
+      - name: Generate isolated lockfile (bootstrap checkpoint)
+        working-directory: syntrakey/rp-service
+        run: cargo +${{ matrix.toolchain }} generate-lockfile
+      - name: Record generated dependency graph fingerprint
+        working-directory: syntrakey/rp-service
+        run: sha256sum Cargo.lock
+      - name: Verify dependency graph fingerprint
+        working-directory: syntrakey/rp-service
+        run: sha256sum --check Cargo.lock.sha256
+      - name: Format RP service workspace
+        run: cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/rp-service/Cargo.toml -- --check
+      - name: Format backend adapter and API
+        run: |
+          cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/backends/rustcrypto/Cargo.toml -- --check
+          cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/backend-api/Cargo.toml -- --check
+      - name: Check
+        run: cargo +${{ matrix.toolchain }} check --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --locked
+      - name: Test
+        run: cargo +${{ matrix.toolchain }} test --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --locked
+      - name: Clippy
+        run: cargo +${{ matrix.toolchain }} clippy --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --all-features --locked -- -D warnings
+      - name: Preserve generated lockfile for review
+        if: matrix.toolchain == 'stable' && always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: syntrakey-rp-service-cargo-lock
+          path: syntrakey/rp-service/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
