@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 pub(crate) const MAX_FRAME_BYTES: usize = 16 * 1024;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Channel {
+pub(crate) enum Channel {
     Agent,
     Approval,
 }
@@ -14,24 +14,24 @@ enum Channel {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct WireRequest {
-    version: u16,
-    operation: String,
+pub(crate) struct WireRequest {
+    pub(crate) version: u16,
+    pub(crate) operation: String,
     #[serde(default)]
-    agent_correlation_id: Option<String>,
+    pub(crate) agent_correlation_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
-struct WireResponse {
+pub(crate) struct WireResponse {
     version: u16,
-    status: String,
-    mode: String,
-    authorization_enabled: bool,
-    backend_id: String,
+    pub(crate) status: String,
+    pub(crate) mode: String,
+    pub(crate) authorization_enabled: bool,
+    pub(crate) backend_id: String,
 }
 
 impl WireResponse {
-    fn new(status: &'static str, backend_id: &'static str) -> Self {
+    pub(crate) fn new(status: &'static str, backend_id: &'static str) -> Self {
         Self {
             version: 1,
             status: status.to_owned(),
@@ -43,7 +43,7 @@ impl WireResponse {
 }
 
 
-fn process_request(
+pub(crate) fn process_request(
     channel: Channel,
     request: WireRequest,
     backend_id: &'static str,
