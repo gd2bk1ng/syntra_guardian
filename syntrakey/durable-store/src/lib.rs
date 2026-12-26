@@ -1,9 +1,9 @@
 //! Isolated, single-host durable state foundation for SyntraKey.
 //!
-//! This crate owns its SQLite connection and schema. It deliberately exposes
-//! no raw connection, arbitrary SQL, grant issuance, or authorization API.
-//! This checkpoint establishes safe startup checks, deterministic migrations,
-//! schema constraints, and integrity inspection. It is not wired to RP ingress.
+//! This crate owns its SQLite connection and schema. It exposes narrow typed
+//! registration/challenge operations and an atomic verified-authentication
+//! state commit, but no raw connection, arbitrary SQL, grant issuance, or
+//! operation dispatch. The RP service is not wired to browser ingress.
 
 #![forbid(unsafe_code)]
 #![cfg(unix)]
@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ring::digest::{SHA256, digest};
-use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use rustix::process::geteuid;
 
 const DATABASE_FILE: &str = "syntrakey.sqlite3";
@@ -300,6 +300,70 @@ WHEN NOT EXISTS (
 BEGIN SELECT RAISE(ABORT, 'grant requires a matching allowed authorization event'); END;
 "#;
 
+const MIGRATION_V3: &str = r#"
+ALTER TABLE credentials
+    ADD COLUMN credential_state BLOB
+    CHECK (credential_state IS NULL OR length(credential_state) BETWEEN 1 AND 65536);
+
+ALTER TABLE approval_challenges
+    ADD COLUMN request_digest BLOB NOT NULL
+    DEFAULT X'0000000000000000000000000000000000000000000000000000000000000000'
+    CHECK (length(request_digest) = 32);
+
+ALTER TABLE authorization_events
+    ADD COLUMN request_digest BLOB NOT NULL
+    DEFAULT X'0000000000000000000000000000000000000000000000000000000000000000'
+    CHECK (length(request_digest) = 32);
+
+DROP TRIGGER challenge_consumption_monotonic;
+CREATE TRIGGER challenge_consumption_monotonic
+BEFORE UPDATE OF consumed_at ON approval_challenges
+WHEN (OLD.consumed_at IS NOT NULL AND NEW.consumed_at IS NOT OLD.consumed_at)
+    OR (NEW.consumed_at IS NOT NULL AND NEW.consumed_at < OLD.created_at)
+BEGIN
+    SELECT RAISE(ABORT, 'challenge consumption is monotonic and not backdated');
+END;
+
+DROP TRIGGER challenge_binding_immutable;
+CREATE TRIGGER challenge_binding_immutable
+BEFORE UPDATE OF challenge_digest, principal_id, credential_id_digest, request_id,
+                 session_id, purpose, scope_digest, trust_epoch, expires_at,
+                 request_digest, created_at
+ON approval_challenges
+WHEN NEW.challenge_digest IS NOT OLD.challenge_digest
+    OR NEW.principal_id IS NOT OLD.principal_id
+    OR NEW.credential_id_digest IS NOT OLD.credential_id_digest
+    OR NEW.request_id IS NOT OLD.request_id
+    OR NEW.session_id IS NOT OLD.session_id
+    OR NEW.purpose IS NOT OLD.purpose
+    OR NEW.scope_digest IS NOT OLD.scope_digest
+    OR NEW.trust_epoch IS NOT OLD.trust_epoch
+    OR NEW.expires_at IS NOT OLD.expires_at
+    OR NEW.request_digest IS NOT OLD.request_digest
+    OR NEW.created_at IS NOT OLD.created_at
+BEGIN
+    SELECT RAISE(ABORT, 'challenge binding is immutable');
+END;
+
+DROP TRIGGER authorization_event_requires_consumed_challenge;
+CREATE TRIGGER authorization_event_requires_consumed_challenge
+BEFORE INSERT ON authorization_events
+WHEN NOT EXISTS (
+    SELECT 1 FROM approval_challenges AS challenge
+    WHERE challenge.challenge_id = NEW.challenge_id
+      AND challenge.consumed_at IS NOT NULL
+      AND challenge.request_id = NEW.request_id
+      AND challenge.principal_id = NEW.principal_id
+      AND challenge.credential_id_digest = NEW.credential_id_digest
+      AND challenge.scope_digest = NEW.scope_digest
+      AND challenge.trust_epoch = NEW.trust_epoch
+      AND challenge.request_digest = NEW.request_digest
+)
+BEGIN
+    SELECT RAISE(ABORT, 'authorization event requires matching consumed challenge');
+END;
+"#;
+
 #[derive(Debug)]
 pub enum StoreError {
     Io(std::io::Error),
@@ -312,6 +376,13 @@ pub enum StoreError {
     UnsupportedSchemaVersion(i64),
     IntegrityCheckFailed(String),
     ClockBeforeEpoch,
+    InvalidInput(&'static str),
+    PrincipalNotActive,
+    CredentialNotFound,
+    ChallengeNotFound,
+    ChallengeAlreadyConsumed,
+    WrongChallengePurpose,
+    CredentialStateConflict,
     Unavailable,
 }
 
@@ -343,6 +414,23 @@ impl Display for StoreError {
                 write!(formatter, "SQLite integrity check failed: {result}")
             }
             Self::ClockBeforeEpoch => formatter.write_str("system clock is before the Unix epoch"),
+            Self::InvalidInput(field) => {
+                write!(formatter, "durable-store input is invalid: {field}")
+            }
+            Self::PrincipalNotActive => formatter.write_str("principal is not active"),
+            Self::CredentialNotFound => formatter.write_str("credential is not available"),
+            Self::ChallengeNotFound => {
+                formatter.write_str("authentication challenge was not found")
+            }
+            Self::ChallengeAlreadyConsumed => {
+                formatter.write_str("authentication challenge is already consumed")
+            }
+            Self::WrongChallengePurpose => {
+                formatter.write_str("challenge purpose does not permit authentication")
+            }
+            Self::CredentialStateConflict => {
+                formatter.write_str("credential state changed during authentication commit")
+            }
             Self::Unavailable => formatter.write_str("durable-store connection is unavailable"),
         }
     }
@@ -368,6 +456,143 @@ impl From<rusqlite::Error> for StoreError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Sqlite(error)
     }
+}
+
+/// Denial categories persisted for a cryptographically verified assertion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthenticationDenialReason {
+    ChallengeBindingMismatch,
+    ChallengeExpired,
+    PrincipalRevoked,
+    CredentialRevoked,
+    CredentialStateStale,
+    TrustEpochChanged,
+    ScopeMismatch,
+    CounterAnomaly,
+    ApprovalMissing,
+    ApprovalInvalid,
+    UserVerificationRequired,
+    PolicyDenied,
+}
+
+impl AuthenticationDenialReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::ChallengeBindingMismatch => "challenge_binding_mismatch",
+            Self::ChallengeExpired => "challenge_expired",
+            Self::PrincipalRevoked => "principal_revoked",
+            Self::CredentialRevoked => "credential_revoked",
+            Self::CredentialStateStale => "credential_state_stale",
+            Self::TrustEpochChanged => "trust_epoch_changed",
+            Self::ScopeMismatch => "scope_mismatch",
+            Self::CounterAnomaly => "counter_anomaly",
+            Self::ApprovalMissing => "approval_missing",
+            Self::ApprovalInvalid => "approval_invalid",
+            Self::UserVerificationRequired => "user_verification_required",
+            Self::PolicyDenied => "policy_denied",
+        }
+    }
+}
+
+/// Server-created principal identity.
+pub struct PrincipalRegistration {
+    pub principal_id: String,
+    pub created_at: i64,
+}
+
+/// A verified credential ready to be persisted after registration.
+pub struct CredentialRegistration {
+    pub credential_id: String,
+    pub principal_id: String,
+    pub credential_id_digest: [u8; 32],
+    pub public_key: Vec<u8>,
+    pub credential_state: Vec<u8>,
+    pub sign_count: u32,
+    pub backup_eligible: bool,
+    pub backup_state: bool,
+    pub created_at: i64,
+}
+
+/// Current trusted credential material loaded from the durable store.
+/// The snapshot is a point-in-time view; callers must pass its state version
+/// back to the atomic commit API, which rechecks it under a write transaction.
+pub struct CredentialSnapshot {
+    pub credential_id: String,
+    pub principal_id: String,
+    pub credential_id_digest: [u8; 32],
+    pub public_key: Vec<u8>,
+    pub credential_state: Vec<u8>,
+    pub sign_count: u32,
+    pub backup_eligible: bool,
+    pub backup_state: bool,
+    pub state_version: i64,
+    pub principal_trust_epoch: i64,
+}
+
+/// Exact server-owned binding for an authentication ceremony.
+pub struct AuthenticationChallenge {
+    pub challenge_id: String,
+    pub challenge_digest: [u8; 32],
+    pub principal_id: String,
+    pub credential_id_digest: [u8; 32],
+    pub request_id: String,
+    pub session_id: String,
+    pub request_digest: [u8; 32],
+    pub scope_digest: [u8; 32],
+    pub trust_epoch: i64,
+    pub expires_at: i64,
+    pub created_at: i64,
+}
+
+/// Values copied only from the selected adapter's opaque verification result.
+pub struct VerifiedCredentialUpdate {
+    /// Digest of the credential ID returned by the cryptographic verifier.
+    pub verified_credential_id_digest: [u8; 32],
+    pub credential_state: Vec<u8>,
+    pub sign_count: u32,
+    pub backup_eligible: bool,
+    pub backup_state: bool,
+    pub user_verified: bool,
+}
+
+/// Coordinator-owned expected binding and one verified WebAuthn result.
+pub struct AuthenticationCommit {
+    pub challenge_id: String,
+    pub challenge_digest: [u8; 32],
+    pub principal_id: String,
+    pub credential_id_digest: [u8; 32],
+    pub request_id: String,
+    pub session_id: String,
+    pub request_digest: [u8; 32],
+    pub scope_digest: [u8; 32],
+    pub trust_epoch: i64,
+    pub expected_credential_state_version: i64,
+    pub event_id: String,
+    /// One trusted clock sample used for expiry and all committed timestamps.
+    pub created_at: i64,
+    pub verified: VerifiedCredentialUpdate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AuthenticationCommitOutcome {
+    Authenticated {
+        event_id: String,
+    },
+    Denied {
+        event_id: String,
+        reason: AuthenticationDenialReason,
+    },
+}
+
+/// Verified head of the append-only evidence chain.
+///
+/// An empty chain is represented by sequence zero and the all-zero digest.
+/// This value can be compared with an independently stored anchor, but is not
+/// itself an anti-rollback anchor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EvidenceChainHead {
+    pub sequence: u64,
+    pub digest: [u8; 32],
 }
 
 /// A single-connection, single-host durable store.
@@ -497,6 +722,595 @@ impl DurableStore {
         )?)
     }
 
+    /// Insert a new active principal with trust epoch 1.
+    pub fn create_principal(&self, registration: PrincipalRegistration) -> Result<(), StoreError> {
+        if !valid_identifier(&registration.principal_id, 128) || registration.created_at < 0 {
+            return Err(StoreError::InvalidInput("principal registration"));
+        }
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
+        connection.execute(
+            "INSERT INTO principals(principal_id, status, created_at)
+             VALUES (?1, 'active', ?2)",
+            params![registration.principal_id, registration.created_at],
+        )?;
+        Ok(())
+    }
+
+    /// Persist a credential only after its registration ceremony was verified.
+    pub fn register_credential(
+        &self,
+        registration: CredentialRegistration,
+    ) -> Result<(), StoreError> {
+        if !valid_identifier(&registration.credential_id, 256)
+            || !valid_identifier(&registration.principal_id, 128)
+            || !valid_digest(&registration.credential_id_digest)
+            || registration.public_key.is_empty()
+            || registration.public_key.len() > 8_192
+            || registration.credential_state.is_empty()
+            || registration.credential_state.len() > 65_536
+            || (registration.backup_state && !registration.backup_eligible)
+            || registration.created_at < 0
+        {
+            return Err(StoreError::InvalidInput("credential registration"));
+        }
+
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let status: Option<String> = transaction
+            .query_row(
+                "SELECT status FROM principals WHERE principal_id = ?1",
+                params![registration.principal_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if status.as_deref() != Some("active") {
+            return Err(StoreError::PrincipalNotActive);
+        }
+
+        transaction.execute(
+            "INSERT INTO credentials(
+                credential_id, principal_id, credential_id_digest, public_key,
+                sign_count, backup_eligible, backup_state, state_version,
+                revoked_at, created_at, credential_state
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, NULL, ?8, ?9)",
+            params![
+                registration.credential_id,
+                registration.principal_id,
+                registration.credential_id_digest.as_slice(),
+                registration.public_key,
+                i64::from(registration.sign_count),
+                if registration.backup_eligible {
+                    1_i64
+                } else {
+                    0_i64
+                },
+                if registration.backup_state {
+                    1_i64
+                } else {
+                    0_i64
+                },
+                registration.created_at,
+                registration.credential_state,
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Load a non-revoked credential belonging to an active principal.
+    ///
+    /// The returned state version is advisory until checked again by
+    /// commit_authentication; it prevents stale coordinator snapshots from
+    /// silently overwriting a newer credential state.
+    pub fn load_active_credential(
+        &self,
+        credential_id_digest: [u8; 32],
+    ) -> Result<CredentialSnapshot, StoreError> {
+        if !valid_digest(&credential_id_digest) {
+            return Err(StoreError::InvalidInput("credential identifier digest"));
+        }
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
+        let snapshot: Option<CredentialSnapshot> = connection
+            .query_row(
+                "SELECT c.credential_id, c.principal_id, c.credential_id_digest,
+                        c.public_key, c.credential_state, c.sign_count,
+                        c.backup_eligible, c.backup_state, c.state_version,
+                        p.trust_epoch
+                 FROM credentials AS c
+                 JOIN principals AS p ON p.principal_id = c.principal_id
+                 WHERE c.credential_id_digest = ?1
+                   AND c.revoked_at IS NULL
+                   AND p.status = 'active'
+                   AND c.credential_state IS NOT NULL",
+                params![credential_id_digest.as_slice()],
+                |row| {
+                    let digest: Vec<u8> = row.get(2)?;
+                    let digest: [u8; 32] = digest.try_into().map_err(|_| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            2,
+                            rusqlite::types::Type::Blob,
+                            Box::new(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "credential identifier digest length",
+                            )),
+                        )
+                    })?;
+                    let sign_count: u32 = row.get(5)?;
+                    let backup_eligible: i64 = row.get(6)?;
+                    let backup_state: i64 = row.get(7)?;
+                    Ok(CredentialSnapshot {
+                        credential_id: row.get(0)?,
+                        principal_id: row.get(1)?,
+                        credential_id_digest: digest,
+                        public_key: row.get(3)?,
+                        credential_state: row.get(4)?,
+                        sign_count,
+                        backup_eligible: backup_eligible == 1,
+                        backup_state: backup_state == 1,
+                        state_version: row.get(8)?,
+                        principal_trust_epoch: row.get(9)?,
+                    })
+                },
+            )
+            .optional()?;
+        snapshot.ok_or(StoreError::CredentialNotFound)
+    }
+
+    /// Persist the exact server-owned binding for one authentication ceremony.
+    pub fn create_authentication_challenge(
+        &self,
+        challenge: AuthenticationChallenge,
+    ) -> Result<(), StoreError> {
+        if !valid_identifier(&challenge.challenge_id, 128)
+            || !valid_digest(&challenge.challenge_digest)
+            || !valid_identifier(&challenge.principal_id, 128)
+            || !valid_digest(&challenge.credential_id_digest)
+            || !valid_identifier(&challenge.request_id, 128)
+            || !valid_identifier(&challenge.session_id, 128)
+            || !valid_digest(&challenge.request_digest)
+            || !valid_digest(&challenge.scope_digest)
+            || challenge.trust_epoch <= 0
+            || challenge.created_at < 0
+            || challenge.expires_at <= challenge.created_at
+        {
+            return Err(StoreError::InvalidInput("authentication challenge"));
+        }
+
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let principal: Option<(String, i64)> = transaction
+            .query_row(
+                "SELECT status, trust_epoch FROM principals WHERE principal_id = ?1",
+                params![challenge.principal_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        match principal {
+            Some((status, epoch)) if status == "active" && epoch == challenge.trust_epoch => {}
+            _ => return Err(StoreError::PrincipalNotActive),
+        }
+
+        let credential_owner: Option<(String, Option<i64>, bool)> = transaction
+            .query_row(
+                "SELECT principal_id, revoked_at, credential_state IS NOT NULL
+                 FROM credentials WHERE credential_id_digest = ?1",
+                params![challenge.credential_id_digest.as_slice()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        match credential_owner {
+            Some((owner, None, true)) if owner == challenge.principal_id => {}
+            Some((owner, None, false)) if owner == challenge.principal_id => {
+                return Err(StoreError::CredentialStateConflict);
+            }
+            _ => return Err(StoreError::CredentialNotFound),
+        }
+
+        transaction.execute(
+            "INSERT INTO approval_challenges(
+                challenge_id, challenge_digest, principal_id, credential_id_digest,
+                request_id, session_id, purpose, scope_digest, trust_epoch,
+                expires_at, consumed_at, created_at, request_digest
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'authentication', ?7, ?8, ?9, NULL, ?10, ?11)",
+            params![
+                challenge.challenge_id,
+                challenge.challenge_digest.as_slice(),
+                challenge.principal_id,
+                challenge.credential_id_digest.as_slice(),
+                challenge.request_id,
+                challenge.session_id,
+                challenge.scope_digest.as_slice(),
+                challenge.trust_epoch,
+                challenge.expires_at,
+                challenge.created_at,
+                challenge.request_digest.as_slice(),
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Atomically consume a verified authentication challenge, update credential
+    /// state on success, record an allow/deny event, and append its evidence row.
+    ///
+    /// This operation does not issue a grant. It must be called only by the
+    /// private RP-service coordinator after the selected adapter returned its
+    /// opaque verification result. Invalid cryptographic assertions must never
+    /// be passed here; verified assertions that fail policy are durably denied.
+    pub fn commit_authentication(
+        &self,
+        commit: AuthenticationCommit,
+    ) -> Result<AuthenticationCommitOutcome, StoreError> {
+        if !valid_identifier(&commit.challenge_id, 128)
+            || !valid_digest(&commit.challenge_digest)
+            || !valid_identifier(&commit.principal_id, 128)
+            || !valid_digest(&commit.credential_id_digest)
+            || !valid_identifier(&commit.request_id, 128)
+            || !valid_identifier(&commit.session_id, 128)
+            || !valid_digest(&commit.request_digest)
+            || !valid_digest(&commit.scope_digest)
+            || commit.trust_epoch <= 0
+            || commit.expected_credential_state_version <= 0
+            || !valid_identifier(&commit.event_id, 128)
+            || commit.created_at < 0
+            || !valid_digest(&commit.verified.verified_credential_id_digest)
+            || commit.verified.credential_state.len() > 65_536
+            || (commit.verified.user_verified && commit.verified.credential_state.is_empty())
+        {
+            return Err(StoreError::InvalidInput("authentication commit"));
+        }
+
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let challenge = transaction
+            .query_row(
+                "SELECT challenge_digest, principal_id, credential_id_digest,
+                        request_id, session_id, purpose, scope_digest, trust_epoch,
+                        expires_at, consumed_at, created_at, request_digest
+                 FROM approval_challenges WHERE challenge_id = ?1",
+                params![commit.challenge_id],
+                |row| {
+                    Ok(StoredChallenge {
+                        challenge_id: commit.challenge_id.clone(),
+                        challenge_digest: row.get(0)?,
+                        principal_id: row.get(1)?,
+                        credential_id_digest: row.get(2)?,
+                        request_id: row.get(3)?,
+                        session_id: row.get(4)?,
+                        purpose: row.get(5)?,
+                        scope_digest: row.get(6)?,
+                        trust_epoch: row.get(7)?,
+                        expires_at: row.get(8)?,
+                        consumed_at: row.get(9)?,
+                        created_at: row.get(10)?,
+                        request_digest: row.get(11)?,
+                    })
+                },
+            )
+            .optional()?
+            .ok_or(StoreError::ChallengeNotFound)?;
+
+        if challenge.consumed_at.is_some() {
+            return Err(StoreError::ChallengeAlreadyConsumed);
+        }
+        if challenge.purpose != "authentication" {
+            return Err(StoreError::WrongChallengePurpose);
+        }
+        if commit.created_at < challenge.created_at {
+            return Err(StoreError::InvalidInput("authentication timestamp"));
+        }
+
+        let mut denial = None;
+        if challenge.challenge_digest.as_slice() != commit.challenge_digest.as_slice()
+            || challenge.principal_id != commit.principal_id
+            || challenge.credential_id_digest.as_deref()
+                != Some(commit.credential_id_digest.as_slice())
+            || challenge.request_id != commit.request_id
+            || challenge.session_id != commit.session_id
+            || challenge.request_digest.as_slice() != commit.request_digest.as_slice()
+        {
+            denial = Some(AuthenticationDenialReason::ChallengeBindingMismatch);
+        } else if challenge.scope_digest.as_slice() != commit.scope_digest.as_slice() {
+            denial = Some(AuthenticationDenialReason::ScopeMismatch);
+        } else if challenge.trust_epoch != commit.trust_epoch {
+            denial = Some(AuthenticationDenialReason::TrustEpochChanged);
+        } else if challenge.expires_at <= commit.created_at {
+            denial = Some(AuthenticationDenialReason::ChallengeExpired);
+        }
+
+        let principal: Option<(String, i64)> = transaction
+            .query_row(
+                "SELECT status, trust_epoch FROM principals WHERE principal_id = ?1",
+                params![challenge.principal_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if denial.is_none() {
+            match principal {
+                Some((status, _)) if status == "revoked" => {
+                    denial = Some(AuthenticationDenialReason::PrincipalRevoked);
+                }
+                Some((status, epoch)) if status == "active" && epoch != challenge.trust_epoch => {
+                    denial = Some(AuthenticationDenialReason::TrustEpochChanged);
+                }
+                Some((status, _)) if status == "active" => {}
+                _ => denial = Some(AuthenticationDenialReason::PrincipalRevoked),
+            }
+        }
+
+        let credential_digest = challenge
+            .credential_id_digest
+            .as_deref()
+            .ok_or(StoreError::WrongChallengePurpose)?;
+        let credential: Option<StoredCredential> = transaction
+            .query_row(
+                "SELECT principal_id, sign_count, backup_eligible, backup_state,
+                        revoked_at, credential_state
+                 FROM credentials WHERE credential_id_digest = ?1",
+                params![credential_digest],
+                |row| {
+                    Ok(StoredCredential {
+                        principal_id: row.get(0)?,
+                        sign_count: row.get(1)?,
+                        backup_eligible: row.get(2)?,
+                        backup_state: row.get(3)?,
+                        revoked_at: row.get(4)?,
+                        credential_state: row.get(5)?,
+                    })
+                },
+            )
+            .optional()?;
+        if denial.is_none() {
+            match credential.as_ref() {
+                Some(stored) if stored.revoked_at.is_some() => {
+                    denial = Some(AuthenticationDenialReason::CredentialRevoked);
+                }
+                Some(stored) if stored.principal_id != challenge.principal_id => {
+                    denial = Some(AuthenticationDenialReason::CredentialRevoked);
+                }
+                None => denial = Some(AuthenticationDenialReason::CredentialRevoked),
+                _ => {}
+            }
+        }
+
+        if denial.is_none()
+            && commit.verified.verified_credential_id_digest.as_slice() != credential_digest
+        {
+            denial = Some(AuthenticationDenialReason::ChallengeBindingMismatch);
+        }
+
+        if denial.is_none() {
+            let stored = credential.as_ref().ok_or(StoreError::CredentialNotFound)?;
+            if stored.credential_state.is_none() || commit.expected_credential_state_version <= 0 {
+                denial = Some(AuthenticationDenialReason::CredentialStateStale);
+            } else if (if commit.verified.backup_eligible {
+                1_i64
+            } else {
+                0_i64
+            }) != stored.backup_eligible
+                || (commit.verified.backup_state && !commit.verified.backup_eligible)
+                || (stored.backup_state != 0 && stored.backup_eligible == 0)
+            {
+                denial = Some(AuthenticationDenialReason::PolicyDenied);
+            } else if !commit.verified.user_verified {
+                denial = Some(AuthenticationDenialReason::UserVerificationRequired);
+            } else if stored.sign_count > 0
+                && u64::from(commit.verified.sign_count) <= stored.sign_count as u64
+            {
+                denial = Some(AuthenticationDenialReason::CounterAnomaly);
+            }
+        }
+
+        // State version is read under BEGIN IMMEDIATE, so no other SQLite
+        // writer can change it before the conditional update below.
+        if denial.is_none() {
+            let state_version: i64 = transaction.query_row(
+                "SELECT state_version FROM credentials WHERE credential_id_digest = ?1",
+                params![credential_digest],
+                |row| row.get(0),
+            )?;
+            if state_version != commit.expected_credential_state_version {
+                denial = Some(AuthenticationDenialReason::CredentialStateStale);
+            }
+        }
+
+        let consumed = transaction.execute(
+            "UPDATE approval_challenges SET consumed_at = ?1
+             WHERE challenge_id = ?2 AND consumed_at IS NULL",
+            params![commit.created_at, commit.challenge_id],
+        )?;
+        if consumed != 1 {
+            return Err(StoreError::ChallengeAlreadyConsumed);
+        }
+
+        let outcome = if let Some(reason) = denial {
+            ("deny", Some(reason))
+        } else {
+            let updated = transaction.execute(
+                "UPDATE credentials
+                 SET credential_state = ?1, sign_count = ?2, backup_state = ?3,
+                     state_version = state_version + 1
+                 WHERE credential_id_digest = ?4
+                   AND principal_id = ?5
+                   AND state_version = ?6
+                   AND revoked_at IS NULL
+                   AND backup_eligible = ?7",
+                params![
+                    commit.verified.credential_state,
+                    i64::from(commit.verified.sign_count),
+                    if commit.verified.backup_state {
+                        1_i64
+                    } else {
+                        0_i64
+                    },
+                    credential_digest,
+                    challenge.principal_id,
+                    commit.expected_credential_state_version,
+                    if commit.verified.backup_eligible {
+                        1_i64
+                    } else {
+                        0_i64
+                    },
+                ],
+            )?;
+            if updated != 1 {
+                return Err(StoreError::CredentialStateConflict);
+            }
+            ("allow", None)
+        };
+
+        let denial_reason = outcome.1.map(AuthenticationDenialReason::as_str);
+        transaction.execute(
+            "INSERT INTO authorization_events(
+                event_id, challenge_id, request_id, principal_id, credential_id_digest,
+                scope_digest, trust_epoch, created_at, outcome, denial_reason, request_digest
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                commit.event_id,
+                commit.challenge_id,
+                challenge.request_id,
+                challenge.principal_id,
+                credential_digest,
+                challenge.scope_digest,
+                challenge.trust_epoch,
+                commit.created_at,
+                outcome.0,
+                denial_reason,
+                challenge.request_digest,
+            ],
+        )?;
+
+        let payload_digest = authentication_payload_digest(
+            &challenge,
+            outcome.0,
+            denial_reason,
+            &commit.verified,
+            commit.expected_credential_state_version,
+            commit.created_at,
+        );
+        append_evidence_event(
+            &transaction,
+            &commit.event_id,
+            if outcome.0 == "allow" {
+                "authentication_allowed"
+            } else {
+                "authentication_denied"
+            },
+            &commit.challenge_id,
+            payload_digest.as_ref(),
+            commit.created_at,
+        )?;
+
+        transaction.commit()?;
+        match outcome.1 {
+            Some(reason) => Ok(AuthenticationCommitOutcome::Denied {
+                event_id: commit.event_id,
+                reason,
+            }),
+            None => Ok(AuthenticationCommitOutcome::Authenticated {
+                event_id: commit.event_id,
+            }),
+        }
+    }
+
+    /// Verify the complete evidence chain from sequence one through its head.
+    /// This detects internal edits and gaps, but cannot detect a valid suffix
+    /// deletion or replacement of the entire database without an external anchor.
+    pub fn verify_evidence_chain(&self) -> Result<EvidenceChainHead, StoreError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
+        let mut statement = connection.prepare(
+            r#"SELECT sequence, event_id, event_type, entity_id, payload_digest,
+                      previous_digest, event_digest, created_at
+               FROM evidence_events ORDER BY sequence ASC"#,
+        )?;
+        let mut rows = statement.query([])?;
+        let mut expected_sequence = 1_i64;
+        let mut previous_digest = vec![0_u8; 32];
+        let mut head = EvidenceChainHead {
+            sequence: 0,
+            digest: [0_u8; 32],
+        };
+
+        while let Some(row) = rows.next()? {
+            let sequence: i64 = row.get(0)?;
+            let event_id: String = row.get(1)?;
+            let event_type: String = row.get(2)?;
+            let entity_id: String = row.get(3)?;
+            let payload_digest: Vec<u8> = row.get(4)?;
+            let stored_previous_digest: Vec<u8> = row.get(5)?;
+            let stored_event_digest: Vec<u8> = row.get(6)?;
+            let created_at: i64 = row.get(7)?;
+
+            if sequence != expected_sequence {
+                return Err(StoreError::IntegrityCheckFailed(
+                    "evidence sequence is missing, duplicated, or reordered".to_owned(),
+                ));
+            }
+            if created_at < 0
+                || event_id.is_empty()
+                || event_type.is_empty()
+                || entity_id.is_empty()
+                || payload_digest.len() != 32
+                || stored_previous_digest.len() != 32
+                || stored_event_digest.len() != 32
+            {
+                return Err(StoreError::IntegrityCheckFailed(
+                    "evidence row contains invalid fields".to_owned(),
+                ));
+            }
+            if stored_previous_digest != previous_digest {
+                return Err(StoreError::IntegrityCheckFailed(
+                    "evidence previous-digest link does not match".to_owned(),
+                ));
+            }
+            let computed = evidence_event_digest(
+                sequence,
+                &event_id,
+                &stored_previous_digest,
+                &payload_digest,
+                &event_type,
+                &entity_id,
+                created_at,
+            )?;
+            if computed.as_ref() != stored_event_digest.as_slice() {
+                return Err(StoreError::IntegrityCheckFailed(
+                    "evidence event digest does not match its contents".to_owned(),
+                ));
+            }
+            previous_digest = stored_event_digest;
+            head = EvidenceChainHead {
+                sequence: u64::try_from(sequence).map_err(|_| {
+                    StoreError::IntegrityCheckFailed("evidence sequence is invalid".to_owned())
+                })?,
+                digest: previous_digest.as_slice().try_into().map_err(|_| {
+                    StoreError::IntegrityCheckFailed("evidence digest length is invalid".to_owned())
+                })?,
+            };
+            expected_sequence = expected_sequence.checked_add(1).ok_or_else(|| {
+                StoreError::IntegrityCheckFailed("evidence sequence overflow".to_owned())
+            })?;
+        }
+        Ok(head)
+    }
+
     /// Run SQLite's structural integrity check. This does not prove freshness
     /// or anti-rollback; those require a separate trusted anchor.
     pub fn integrity_check(&self) -> Result<(), StoreError> {
@@ -512,6 +1326,175 @@ impl DurableStore {
             Err(StoreError::IntegrityCheckFailed(result))
         }
     }
+}
+
+struct StoredCredential {
+    principal_id: String,
+    sign_count: i64,
+    backup_eligible: i64,
+    backup_state: i64,
+    revoked_at: Option<i64>,
+    credential_state: Option<Vec<u8>>,
+}
+
+struct StoredChallenge {
+    challenge_id: String,
+    challenge_digest: Vec<u8>,
+    principal_id: String,
+    credential_id_digest: Option<Vec<u8>>,
+    request_id: String,
+    session_id: String,
+    purpose: String,
+    scope_digest: Vec<u8>,
+    trust_epoch: i64,
+    expires_at: i64,
+    consumed_at: Option<i64>,
+    created_at: i64,
+    request_digest: Vec<u8>,
+}
+
+fn valid_identifier(value: &str, maximum: usize) -> bool {
+    !value.is_empty() && value.len() <= maximum && value.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+fn valid_digest(value: &[u8; 32]) -> bool {
+    value.iter().any(|byte| *byte != 0)
+}
+
+fn append_field(target: &mut Vec<u8>, field: &[u8]) {
+    target.extend_from_slice(&(field.len() as u64).to_be_bytes());
+    target.extend_from_slice(field);
+}
+
+fn authentication_payload_digest(
+    challenge: &StoredChallenge,
+    outcome: &str,
+    denial_reason: Option<&str>,
+    update: &VerifiedCredentialUpdate,
+    expected_credential_state_version: i64,
+    created_at: i64,
+) -> ring::digest::Digest {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(b"syntrakey-auth-decision-v1\0");
+    append_field(&mut payload, challenge.challenge_id.as_bytes());
+    append_field(&mut payload, challenge.challenge_digest.as_slice());
+    append_field(&mut payload, challenge.principal_id.as_bytes());
+    append_field(
+        &mut payload,
+        challenge
+            .credential_id_digest
+            .as_deref()
+            .unwrap_or_default(),
+    );
+    append_field(&mut payload, challenge.request_id.as_bytes());
+    append_field(&mut payload, challenge.session_id.as_bytes());
+    append_field(
+        &mut payload,
+        update.verified_credential_id_digest.as_slice(),
+    );
+    append_field(&mut payload, challenge.request_digest.as_slice());
+    append_field(&mut payload, challenge.scope_digest.as_slice());
+    payload.extend_from_slice(&challenge.trust_epoch.to_be_bytes());
+    payload.extend_from_slice(&challenge.expires_at.to_be_bytes());
+    payload.extend_from_slice(&challenge.created_at.to_be_bytes());
+    payload.extend_from_slice(&expected_credential_state_version.to_be_bytes());
+    append_field(&mut payload, outcome.as_bytes());
+    append_field(&mut payload, denial_reason.unwrap_or_default().as_bytes());
+    payload.extend_from_slice(&update.sign_count.to_be_bytes());
+    payload.push(u8::from(update.backup_eligible));
+    payload.push(u8::from(update.backup_state));
+    payload.push(u8::from(update.user_verified));
+    let state_digest = digest(&SHA256, update.credential_state.as_slice());
+    append_field(&mut payload, state_digest.as_ref());
+    payload.extend_from_slice(&created_at.to_be_bytes());
+    digest(&SHA256, &payload)
+}
+
+fn append_evidence_event(
+    transaction: &rusqlite::Transaction<'_>,
+    event_id: &str,
+    event_type: &str,
+    entity_id: &str,
+    payload_digest: &[u8],
+    created_at: i64,
+) -> Result<(), StoreError> {
+    let latest: Option<(i64, Vec<u8>)> = transaction
+        .query_row(
+            "SELECT sequence, event_digest FROM evidence_events
+             ORDER BY sequence DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (sequence, previous_digest) = match latest {
+        Some((sequence, digest_bytes)) => (
+            sequence
+                .checked_add(1)
+                .ok_or(StoreError::InvalidInput("evidence sequence"))?,
+            digest_bytes,
+        ),
+        None => (1, vec![0_u8; 32]),
+    };
+    if previous_digest.len() != 32 || payload_digest.len() != 32 {
+        return Err(StoreError::IntegrityCheckFailed(
+            "evidence digest length is invalid".to_owned(),
+        ));
+    }
+
+    let event_digest = evidence_event_digest(
+        sequence,
+        event_id,
+        &previous_digest,
+        payload_digest,
+        event_type,
+        entity_id,
+        created_at,
+    )?;
+
+    transaction.execute(
+        "INSERT INTO evidence_events(
+            sequence, event_id, event_type, entity_id, payload_digest,
+            previous_digest, event_digest, created_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            sequence,
+            event_id,
+            event_type,
+            entity_id,
+            payload_digest,
+            previous_digest,
+            event_digest.as_ref(),
+            created_at,
+        ],
+    )?;
+    Ok(())
+}
+
+fn evidence_event_digest(
+    sequence: i64,
+    event_id: &str,
+    previous_digest: &[u8],
+    payload_digest: &[u8],
+    event_type: &str,
+    entity_id: &str,
+    created_at: i64,
+) -> Result<ring::digest::Digest, StoreError> {
+    if sequence <= 0 || created_at < 0 || previous_digest.len() != 32 || payload_digest.len() != 32
+    {
+        return Err(StoreError::IntegrityCheckFailed(
+            "evidence digest inputs are invalid".to_owned(),
+        ));
+    }
+    let mut envelope = Vec::new();
+    envelope.extend_from_slice(b"syntrakey-evidence-chain-v1\0");
+    envelope.extend_from_slice(&sequence.to_be_bytes());
+    append_field(&mut envelope, event_id.as_bytes());
+    append_field(&mut envelope, previous_digest);
+    append_field(&mut envelope, payload_digest);
+    append_field(&mut envelope, event_type.as_bytes());
+    append_field(&mut envelope, entity_id.as_bytes());
+    envelope.extend_from_slice(&created_at.to_be_bytes());
+    Ok(digest(&SHA256, &envelope))
 }
 
 fn parse_sqlite_version(value: &str) -> Option<(u32, u32, u32)> {
@@ -547,42 +1530,62 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
 
     let expected_v1 = digest(&SHA256, MIGRATION_V1.as_bytes());
     let expected_v2 = digest(&SHA256, MIGRATION_V2.as_bytes());
+    let expected_v3 = digest(&SHA256, MIGRATION_V3.as_bytes());
     if let Some((version, _)) = applied.last()
-        && *version > 2
+        && *version > 3
     {
         return Err(StoreError::UnsupportedSchemaVersion(*version));
     }
     match applied.as_slice() {
         [] => {
             transaction.execute_batch(MIGRATION_V1)?;
-            let now = current_unix_seconds()?;
-            transaction.execute(
-                "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
-                params![1_i64, expected_v1.as_ref(), now],
-            )?;
+            record_migration(&transaction, 1, expected_v1.as_ref())?;
             apply_migration_v2(&transaction)?;
+            apply_migration_v3(&transaction)?;
         }
-        [(1, checksum)] if checksum.as_slice() == expected_v1.as_ref() => {
+        [(1, checksum_v1)] if checksum_v1.as_slice() == expected_v1.as_ref() => {
             apply_migration_v2(&transaction)?;
+            apply_migration_v3(&transaction)?;
         }
         [(1, checksum_v1), (2, checksum_v2)]
             if checksum_v1.as_slice() == expected_v1.as_ref()
-                && checksum_v2.as_slice() == expected_v2.as_ref() => {}
+                && checksum_v2.as_slice() == expected_v2.as_ref() =>
+        {
+            apply_migration_v3(&transaction)?;
+        }
+        [(1, checksum_v1), (2, checksum_v2), (3, checksum_v3)]
+            if checksum_v1.as_slice() == expected_v1.as_ref()
+                && checksum_v2.as_slice() == expected_v2.as_ref()
+                && checksum_v3.as_slice() == expected_v3.as_ref() => {}
         _ => return Err(StoreError::MigrationChecksumMismatch),
     }
     transaction.commit()?;
     Ok(())
 }
 
-fn apply_migration_v2(transaction: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
-    transaction.execute_batch(MIGRATION_V2)?;
+fn record_migration(
+    transaction: &rusqlite::Transaction<'_>,
+    version: i64,
+    checksum: &[u8],
+) -> Result<(), StoreError> {
     let now = current_unix_seconds()?;
-    let checksum = digest(&SHA256, MIGRATION_V2.as_bytes());
     transaction.execute(
         "INSERT INTO schema_migrations(version, checksum, applied_at) VALUES (?1, ?2, ?3)",
-        params![2_i64, checksum.as_ref(), now],
+        params![version, checksum, now],
     )?;
     Ok(())
+}
+
+fn apply_migration_v2(transaction: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    transaction.execute_batch(MIGRATION_V2)?;
+    let checksum = digest(&SHA256, MIGRATION_V2.as_bytes());
+    record_migration(transaction, 2, checksum.as_ref())
+}
+
+fn apply_migration_v3(transaction: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    transaction.execute_batch(MIGRATION_V3)?;
+    let checksum = digest(&SHA256, MIGRATION_V3.as_bytes());
+    record_migration(transaction, 3, checksum.as_ref())
 }
 
 fn current_unix_seconds() -> Result<i64, StoreError> {
@@ -657,11 +1660,82 @@ mod tests {
         Ok(())
     }
 
+    fn setup_authentication_store(initial_counter: u32) -> (TestDirectory, DurableStore) {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        store
+            .create_principal(PrincipalRegistration {
+                principal_id: "p-auth".to_owned(),
+                created_at: 1,
+            })
+            .expect("create principal");
+        store
+            .register_credential(CredentialRegistration {
+                credential_id: "credential-auth".to_owned(),
+                principal_id: "p-auth".to_owned(),
+                credential_id_digest: [0x11; 32],
+                public_key: vec![0x22; 32],
+                credential_state: b"passkey-state-v1".to_vec(),
+                sign_count: initial_counter,
+                backup_eligible: true,
+                backup_state: false,
+                created_at: 1,
+            })
+            .expect("register credential");
+        store
+            .create_authentication_challenge(AuthenticationChallenge {
+                challenge_id: "challenge-auth".to_owned(),
+                challenge_digest: [0x33; 32],
+                principal_id: "p-auth".to_owned(),
+                credential_id_digest: [0x11; 32],
+                request_id: "request-auth".to_owned(),
+                session_id: "session-auth".to_owned(),
+                request_digest: [0x55; 32],
+                scope_digest: [0x44; 32],
+                trust_epoch: 1,
+                expires_at: 100,
+                created_at: 1,
+            })
+            .expect("create authentication challenge");
+        (directory, store)
+    }
+
+    fn authentication_commit(
+        event_id: &str,
+        created_at: i64,
+        expected_version: i64,
+        user_verified: bool,
+        sign_count: u32,
+    ) -> AuthenticationCommit {
+        AuthenticationCommit {
+            challenge_id: "challenge-auth".to_owned(),
+            challenge_digest: [0x33; 32],
+            principal_id: "p-auth".to_owned(),
+            credential_id_digest: [0x11; 32],
+            request_id: "request-auth".to_owned(),
+            session_id: "session-auth".to_owned(),
+            request_digest: [0x55; 32],
+            scope_digest: [0x44; 32],
+            trust_epoch: 1,
+            expected_credential_state_version: expected_version,
+            event_id: event_id.to_owned(),
+            created_at,
+            verified: VerifiedCredentialUpdate {
+                verified_credential_id_digest: [0x11; 32],
+                credential_state: b"passkey-state-v2".to_vec(),
+                sign_count,
+                backup_eligible: true,
+                backup_state: false,
+                user_verified,
+            },
+        }
+    }
+
     #[test]
     fn opens_with_required_sqlite_runtime_settings_and_schema() {
         let directory = TestDirectory::new();
         let store = DurableStore::open(directory.path()).expect("open durable store");
-        assert_eq!(store.schema_version().expect("schema version"), 2);
+        assert_eq!(store.schema_version().expect("schema version"), 3);
         assert!(
             parse_sqlite_version(store.sqlite_version()).expect("version") >= MIN_SQLITE_VERSION
         );
@@ -728,7 +1802,7 @@ mod tests {
             .expect("restrict v1 database permissions");
 
         let store = DurableStore::open(directory.path()).expect("upgrade v1 database");
-        assert_eq!(store.schema_version().expect("schema version"), 2);
+        assert_eq!(store.schema_version().expect("schema version"), 3);
         let connection = store.connection.lock().expect("connection lock");
         let trust_epoch: i64 = connection
             .query_row(
@@ -763,7 +1837,7 @@ mod tests {
     fn schema_v2_tracks_trust_epoch_and_denial_events_cannot_issue_grants() {
         let directory = TestDirectory::new();
         let store = DurableStore::open(directory.path()).expect("open");
-        assert_eq!(store.schema_version().expect("schema version"), 2);
+        assert_eq!(store.schema_version().expect("schema version"), 3);
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         let epoch: i64 = connection
@@ -921,6 +1995,529 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn schema_v3_stores_opaque_credential_state_and_immutable_request_digest() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        assert_eq!(store.schema_version().expect("schema version"), 3);
+        let connection = store.connection.lock().expect("connection lock");
+        insert_principal(&connection);
+        insert_credential(&connection, 1, 0, 0).expect("insert credential");
+        connection
+            .execute(
+                "UPDATE credentials SET credential_state = ?1 WHERE credential_id = 'c1'",
+                params![b"opaque-passkey-state".as_slice()],
+            )
+            .expect("store opaque credential state");
+        let state: Vec<u8> = connection
+            .query_row(
+                "SELECT credential_state FROM credentials WHERE credential_id = 'c1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read opaque credential state");
+        assert_eq!(state, b"opaque-passkey-state");
+
+        connection
+            .execute(
+                "INSERT INTO approval_challenges(
+                    challenge_id, challenge_digest, principal_id, credential_id_digest,
+                    request_id, session_id, purpose, scope_digest, trust_epoch,
+                    expires_at, consumed_at, created_at, request_digest
+                ) VALUES ('ch-v3', zeroblob(32), 'p1', ?1, 'req-v3', 'session-v3',
+                          'authentication', zeroblob(32), 1, 100, NULL, 1, ?2)",
+                params![[0x11_u8; 32].as_slice(), [0x22_u8; 32].as_slice()],
+            )
+            .expect("insert request-bound challenge");
+        assert!(
+            connection
+                .execute(
+                    "UPDATE approval_challenges SET request_digest = zeroblob(32)
+                     WHERE challenge_id = 'ch-v3'",
+                    [],
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn migration_v3_checksum_is_verified_on_reopen() {
+        let directory = TestDirectory::new();
+        {
+            let store = DurableStore::open(directory.path()).expect("open");
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute(
+                    "UPDATE schema_migrations SET checksum = zeroblob(32) WHERE version = 3",
+                    [],
+                )
+                .expect("tamper v3 migration checksum");
+        }
+        assert!(matches!(
+            DurableStore::open(directory.path()),
+            Err(StoreError::MigrationChecksumMismatch)
+        ));
+    }
+
+    #[test]
+    fn authentication_commit_atomically_consumes_challenge_updates_credential_and_appends_evidence()
+    {
+        let (_directory, store) = setup_authentication_store(0);
+        let outcome = store
+            .commit_authentication(authentication_commit("event-auth", 2, 1, true, 1))
+            .expect("commit verified authentication");
+        assert_eq!(
+            outcome,
+            AuthenticationCommitOutcome::Authenticated {
+                event_id: "event-auth".to_owned()
+            }
+        );
+
+        let connection = store.connection.lock().expect("connection lock");
+        let consumed_at: Option<i64> = connection
+            .query_row(
+                "SELECT consumed_at FROM approval_challenges WHERE challenge_id = 'challenge-auth'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read challenge consumption");
+        assert_eq!(consumed_at, Some(2));
+        let (state, counter, version): (Vec<u8>, i64, i64) = connection
+            .query_row(
+                "SELECT credential_state, sign_count, state_version
+                 FROM credentials WHERE credential_id = 'credential-auth'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read updated credential");
+        assert_eq!(state, b"passkey-state-v2");
+        assert_eq!(counter, 1);
+        assert_eq!(version, 2);
+        let (outcome, denial): (String, Option<String>) = connection
+            .query_row(
+                "SELECT outcome, denial_reason FROM authorization_events WHERE event_id = 'event-auth'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read authorization event");
+        assert_eq!(outcome, "allow");
+        assert_eq!(denial, None);
+        let evidence_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
+            .expect("count evidence events");
+        assert_eq!(evidence_count, 1);
+    }
+
+    #[test]
+    fn active_credential_snapshot_returns_versioned_state_and_trust_epoch() {
+        let (_directory, store) = setup_authentication_store(7);
+        let snapshot = store
+            .load_active_credential([0x11; 32])
+            .expect("load active credential");
+        assert_eq!(snapshot.credential_id, "credential-auth");
+        assert_eq!(snapshot.principal_id, "p-auth");
+        assert_eq!(snapshot.credential_id_digest, [0x11; 32]);
+        assert_eq!(snapshot.public_key, vec![0x22; 32]);
+        assert_eq!(snapshot.credential_state, b"passkey-state-v1");
+        assert_eq!(snapshot.sign_count, 7);
+        assert!(snapshot.backup_eligible);
+        assert!(!snapshot.backup_state);
+        assert_eq!(snapshot.state_version, 1);
+        assert_eq!(snapshot.principal_trust_epoch, 1);
+    }
+
+    #[test]
+    fn active_credential_snapshot_fails_closed_for_revoked_or_legacy_credential() {
+        let (_directory, store) = setup_authentication_store(0);
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute(
+                    "UPDATE credentials SET credential_state = NULL
+                     WHERE credential_id = 'credential-auth'",
+                    [],
+                )
+                .expect("mark legacy credential");
+        }
+        assert!(matches!(
+            store.load_active_credential([0x11; 32]),
+            Err(StoreError::CredentialNotFound)
+        ));
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute(
+                    "UPDATE credentials SET credential_state = X'01'
+                     WHERE credential_id = 'credential-auth'",
+                    [],
+                )
+                .expect("restore credential state");
+            connection
+                .execute(
+                    "UPDATE credentials SET revoked_at = 3
+                     WHERE credential_id = 'credential-auth'",
+                    [],
+                )
+                .expect("revoke credential");
+        }
+        assert!(matches!(
+            store.load_active_credential([0x11; 32]),
+            Err(StoreError::CredentialNotFound)
+        ));
+    }
+
+    #[test]
+    fn independent_connections_cannot_consume_one_challenge_twice() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let (directory, first_store) = setup_authentication_store(0);
+        let second_store = DurableStore::open(directory.path()).expect("open second connection");
+        let barrier = Arc::new(Barrier::new(2));
+        let first_barrier = Arc::clone(&barrier);
+        let second_barrier = Arc::clone(&barrier);
+        let first = thread::spawn(move || {
+            first_barrier.wait();
+            first_store.commit_authentication(authentication_commit("event-race-a", 2, 1, true, 1))
+        });
+        let second = thread::spawn(move || {
+            second_barrier.wait();
+            second_store.commit_authentication(authentication_commit("event-race-b", 2, 1, true, 1))
+        });
+        let outcomes = [
+            first.join().expect("first thread"),
+            second.join().expect("second thread"),
+        ];
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|outcome| matches!(
+                    outcome,
+                    Ok(AuthenticationCommitOutcome::Authenticated { .. })
+                ))
+                .count(),
+            1
+        );
+        assert_eq!(
+            outcomes
+                .iter()
+                .filter(|outcome| matches!(outcome, Err(StoreError::ChallengeAlreadyConsumed)))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn evidence_chain_links_each_authentication_decision_to_the_previous_digest() {
+        let (_directory, store) = setup_authentication_store(0);
+        store
+            .commit_authentication(authentication_commit("event-chain-a", 2, 1, true, 1))
+            .expect("first authentication");
+        store
+            .create_authentication_challenge(AuthenticationChallenge {
+                challenge_id: "challenge-chain-b".to_owned(),
+                challenge_digest: [0x66; 32],
+                principal_id: "p-auth".to_owned(),
+                credential_id_digest: [0x11; 32],
+                request_id: "request-chain-b".to_owned(),
+                session_id: "session-auth".to_owned(),
+                request_digest: [0x77; 32],
+                scope_digest: [0x44; 32],
+                trust_epoch: 1,
+                expires_at: 100,
+                created_at: 3,
+            })
+            .expect("second challenge");
+        let mut second = authentication_commit("event-chain-b", 4, 2, true, 2);
+        second.challenge_id = "challenge-chain-b".to_owned();
+        second.challenge_digest = [0x66; 32];
+        second.request_id = "request-chain-b".to_owned();
+        second.request_digest = [0x77; 32];
+        store
+            .commit_authentication(second)
+            .expect("second authentication");
+
+        let connection = store.connection.lock().expect("connection lock");
+        let rows: Vec<(i64, Vec<u8>, Vec<u8>)> = {
+            let mut statement = connection
+                .prepare(
+                    "SELECT sequence, previous_digest, event_digest
+                     FROM evidence_events ORDER BY sequence",
+                )
+                .expect("prepare evidence query");
+            let mapped = statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                .expect("query evidence");
+            mapped.map(|row| row.expect("evidence row")).collect()
+        };
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].0, 1);
+        assert_eq!(rows[1].0, 2);
+        assert_eq!(rows[0].1, vec![0_u8; 32]);
+        assert_eq!(rows[1].1, rows[0].2);
+        drop(connection);
+        let head = store
+            .verify_evidence_chain()
+            .expect("verify evidence chain");
+        assert_eq!(head.sequence, 2);
+        assert_eq!(head.digest.as_slice(), rows[1].2.as_slice());
+    }
+
+    #[test]
+    fn evidence_chain_verification_detects_tampered_event_fields() {
+        let (_directory, store) = setup_authentication_store(0);
+        store
+            .commit_authentication(authentication_commit("event-tamper", 2, 1, true, 1))
+            .expect("authentication");
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection.execute_batch(
+                "DROP TRIGGER evidence_events_no_update;\n                 UPDATE evidence_events SET event_type = 'tampered' WHERE sequence = 1;",
+            ).expect("tamper fixture");
+        }
+        assert!(matches!(
+            store.verify_evidence_chain(),
+            Err(StoreError::IntegrityCheckFailed(_))
+        ));
+    }
+
+    #[test]
+    fn evidence_chain_verification_detects_missing_prefix_rows() {
+        let (_directory, store) = setup_authentication_store(0);
+        store
+            .commit_authentication(authentication_commit("event-gap-a", 2, 1, true, 1))
+            .expect("first authentication");
+        store
+            .create_authentication_challenge(AuthenticationChallenge {
+                challenge_id: "challenge-gap-b".to_owned(),
+                challenge_digest: [0x66; 32],
+                principal_id: "p-auth".to_owned(),
+                credential_id_digest: [0x11; 32],
+                request_id: "request-gap-b".to_owned(),
+                session_id: "session-auth".to_owned(),
+                request_digest: [0x77; 32],
+                scope_digest: [0x44; 32],
+                trust_epoch: 1,
+                expires_at: 100,
+                created_at: 3,
+            })
+            .expect("second challenge");
+        let mut second = authentication_commit("event-gap-b", 4, 2, true, 2);
+        second.challenge_id = "challenge-gap-b".to_owned();
+        second.challenge_digest = [0x66; 32];
+        second.request_id = "request-gap-b".to_owned();
+        second.request_digest = [0x77; 32];
+        store
+            .commit_authentication(second)
+            .expect("second authentication");
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection.execute_batch(
+                "DROP TRIGGER evidence_events_no_delete;\n                 DELETE FROM evidence_events WHERE sequence = 1;",
+            ).expect("remove prefix fixture");
+        }
+        assert!(matches!(
+            store.verify_evidence_chain(),
+            Err(StoreError::IntegrityCheckFailed(_))
+        ));
+    }
+
+    #[test]
+    fn stale_credential_version_and_scope_mismatch_are_durable_denials() {
+        let (_directory, stale_store) = setup_authentication_store(0);
+        let stale = stale_store
+            .commit_authentication(authentication_commit("event-stale-version", 2, 9, true, 1))
+            .expect("record stale version denial");
+        assert_eq!(
+            stale,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-stale-version".to_owned(),
+                reason: AuthenticationDenialReason::CredentialStateStale,
+            }
+        );
+
+        let (_directory, scope_store) = setup_authentication_store(0);
+        let mut scope_mismatch = authentication_commit("event-scope-mismatch", 2, 1, true, 1);
+        scope_mismatch.scope_digest = [0x88; 32];
+        let scope = scope_store
+            .commit_authentication(scope_mismatch)
+            .expect("record scope mismatch denial");
+        assert_eq!(
+            scope,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-scope-mismatch".to_owned(),
+                reason: AuthenticationDenialReason::ScopeMismatch,
+            }
+        );
+    }
+
+    #[test]
+    fn legacy_credential_cannot_receive_a_new_authentication_challenge() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            insert_principal(&connection);
+            insert_credential(&connection, 1, 0, 0).expect("insert legacy credential");
+        }
+        let result = store.create_authentication_challenge(AuthenticationChallenge {
+            challenge_id: "legacy-challenge".to_owned(),
+            challenge_digest: [0x33; 32],
+            principal_id: "p1".to_owned(),
+            credential_id_digest: [0x11; 32],
+            request_id: "legacy-request".to_owned(),
+            session_id: "legacy-session".to_owned(),
+            request_digest: [0x55; 32],
+            scope_digest: [0x44; 32],
+            trust_epoch: 1,
+            expires_at: 100,
+            created_at: 1,
+        });
+        assert!(matches!(result, Err(StoreError::CredentialStateConflict)));
+    }
+
+    #[test]
+    fn verifier_credential_id_mismatch_is_consumed_as_binding_denial() {
+        let (_directory, store) = setup_authentication_store(0);
+        let mut commit = authentication_commit("event-credential-mismatch", 2, 1, true, 1);
+        commit.verified.verified_credential_id_digest = [0x77; 32];
+        let outcome = store
+            .commit_authentication(commit)
+            .expect("record mismatch denial");
+        assert_eq!(
+            outcome,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-credential-mismatch".to_owned(),
+                reason: AuthenticationDenialReason::ChallengeBindingMismatch,
+            }
+        );
+        let connection = store.connection.lock().expect("connection lock");
+        let (state, counter, version): (Vec<u8>, i64, i64) = connection
+            .query_row(
+                "SELECT credential_state, sign_count, state_version
+                 FROM credentials WHERE credential_id = 'credential-auth'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read unchanged credential");
+        assert_eq!(state, b"passkey-state-v1");
+        assert_eq!(counter, 0);
+        assert_eq!(version, 1);
+    }
+
+    #[test]
+    fn verified_assertion_without_uv_is_consumed_and_recorded_as_denial_without_credential_update()
+    {
+        let (_directory, store) = setup_authentication_store(0);
+        let outcome = store
+            .commit_authentication(authentication_commit("event-uv-deny", 2, 1, false, 1))
+            .expect("record UV policy denial");
+        assert_eq!(
+            outcome,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-uv-deny".to_owned(),
+                reason: AuthenticationDenialReason::UserVerificationRequired,
+            }
+        );
+
+        let connection = store.connection.lock().expect("connection lock");
+        let (state, counter, version): (Vec<u8>, i64, i64) = connection
+            .query_row(
+                "SELECT credential_state, sign_count, state_version
+                 FROM credentials WHERE credential_id = 'credential-auth'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read unchanged credential");
+        assert_eq!(state, b"passkey-state-v1");
+        assert_eq!(counter, 0);
+        assert_eq!(version, 1);
+        let (outcome, denial): (String, Option<String>) = connection
+            .query_row(
+                "SELECT outcome, denial_reason FROM authorization_events WHERE event_id = 'event-uv-deny'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("read denial event");
+        assert_eq!(outcome, "deny");
+        assert_eq!(denial.as_deref(), Some("user_verification_required"));
+    }
+
+    #[test]
+    fn counter_anomaly_and_expired_challenge_are_one_shot_denials() {
+        let (_directory, store) = setup_authentication_store(5);
+        let outcome = store
+            .commit_authentication(authentication_commit("event-counter-deny", 2, 1, true, 5))
+            .expect("record counter anomaly");
+        assert_eq!(
+            outcome,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-counter-deny".to_owned(),
+                reason: AuthenticationDenialReason::CounterAnomaly,
+            }
+        );
+
+        let (_expired_directory, expired_store) = setup_authentication_store(0);
+        let outcome = expired_store
+            .commit_authentication(authentication_commit("event-expired", 100, 1, true, 1))
+            .expect("record expired challenge");
+        assert_eq!(
+            outcome,
+            AuthenticationCommitOutcome::Denied {
+                event_id: "event-expired".to_owned(),
+                reason: AuthenticationDenialReason::ChallengeExpired,
+            }
+        );
+    }
+
+    #[test]
+    fn evidence_failure_rolls_back_challenge_consumption_credential_update_and_event() {
+        let (_directory, store) = setup_authentication_store(0);
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute_batch(
+                    "CREATE TRIGGER test_fail_evidence
+                     BEFORE INSERT ON evidence_events
+                     BEGIN SELECT RAISE(ABORT, 'injected evidence failure'); END;",
+                )
+                .expect("install evidence failure trigger");
+        }
+
+        assert!(
+            store
+                .commit_authentication(authentication_commit("event-rollback", 2, 1, true, 1))
+                .is_err()
+        );
+
+        let connection = store.connection.lock().expect("connection lock");
+        let consumed_at: Option<i64> = connection
+            .query_row(
+                "SELECT consumed_at FROM approval_challenges WHERE challenge_id = 'challenge-auth'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read rolled-back challenge");
+        assert_eq!(consumed_at, None);
+        let (state, counter, version): (Vec<u8>, i64, i64) = connection
+            .query_row(
+                "SELECT credential_state, sign_count, state_version
+                 FROM credentials WHERE credential_id = 'credential-auth'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read rolled-back credential");
+        assert_eq!(state, b"passkey-state-v1");
+        assert_eq!(counter, 0);
+        assert_eq!(version, 1);
+        let event_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM authorization_events", [], |row| {
+                row.get(0)
+            })
+            .expect("count rolled-back events");
+        assert_eq!(event_count, 0);
     }
 
     #[test]
