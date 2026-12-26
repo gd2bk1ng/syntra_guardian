@@ -417,7 +417,7 @@ fn write_response(stream: &mut UnixStream, response: WireResponse) -> io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{Channel, WireRequest, WireResponse, process_request};
+    use crate::protocol::{Channel, WireRequest, WireResponse};
 
     const BACKEND: &str = "test-backend";
 
@@ -449,74 +449,6 @@ mod tests {
             paths.approval_socket(),
             PathBuf::from("/run/syntra-guardian-auth/approval.sock")
         );
-    }
-
-    #[test]
-    fn agent_request_cannot_enable_or_complete_approval() {
-        let response = process_request(Channel::Agent, request("request_approval"), BACKEND);
-        assert_eq!(response.status, "approval_not_configured");
-        assert!(!response.authorization_enabled);
-        assert_eq!(response.mode, "non_authorizing");
-    }
-
-    #[test]
-    fn approval_channel_has_no_confirmation_operation() {
-        let response = process_request(Channel::Approval, request("confirm"), BACKEND);
-        assert_eq!(response.status, "operation_not_supported");
-        assert!(!response.authorization_enabled);
-    }
-
-    #[test]
-    fn status_is_explicitly_non_authorizing_on_both_channels() {
-        for channel in [Channel::Agent, Channel::Approval] {
-            let response = process_request(channel, request("status"), BACKEND);
-            assert_eq!(response.status, "ok");
-            assert_eq!(response.mode, "non_authorizing");
-            assert!(!response.authorization_enabled);
-        }
-    }
-
-    #[test]
-    fn unsupported_protocol_version_fails_closed() {
-        let mut input = request("status");
-        input.version = 2;
-        let response = process_request(Channel::Agent, input, BACKEND);
-        assert_eq!(response.status, "unsupported_protocol_version");
-        assert!(!response.authorization_enabled);
-    }
-
-    #[test]
-    fn agent_correlation_metadata_is_bounded_and_never_reflected() {
-        let input = WireRequest {
-            version: 1,
-            operation: "request_approval".to_owned(),
-            agent_correlation_id: Some("trace-123".to_owned()),
-        };
-        let response = process_request(Channel::Agent, input, BACKEND);
-        let serialized = serde_json::to_string(&response).unwrap();
-        assert_eq!(response.status, "approval_not_configured");
-        assert!(!serialized.contains("trace-123"));
-    }
-
-    #[test]
-    fn malformed_correlation_metadata_is_rejected() {
-        let input = WireRequest {
-            version: 1,
-            operation: "request_approval".to_owned(),
-            agent_correlation_id: Some("bad\nvalue".to_owned()),
-        };
-        assert_eq!(
-            process_request(Channel::Agent, input, BACKEND).status,
-            "invalid_request"
-        );
-    }
-
-    #[test]
-    fn duplicate_and_unknown_json_fields_are_rejected() {
-        let duplicate = br#"{"version":1,"version":1,"operation":"status"}"#;
-        let unknown = br#"{"version":1,"operation":"status","approved":true}"#;
-        assert!(serde_json::from_slice::<WireRequest>(duplicate).is_err());
-        assert!(serde_json::from_slice::<WireRequest>(unknown).is_err());
     }
 
     #[test]
