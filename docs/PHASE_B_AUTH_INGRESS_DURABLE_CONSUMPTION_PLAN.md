@@ -354,6 +354,7 @@ Persisted grant handles must be opaque and unforgeable. The host may use a rando
 - Expiry is checked by the host on every use, not trusted to agent clocks.
 - Persisted expiry uses UTC wall-clock timestamps. Within a running process, monotonic time may additionally enforce elapsed deadlines.
 - Persist the last accepted trusted-time observation. If the system clock moves backwards beyond a documented tolerance after restart, fail closed until the configured trusted-time condition is restored.
+- **Timestamp provenance is a separate trust boundary.** The current durable-store typed inputs accept integer timestamps from their caller; those values are not proof of trusted time. Only the private host coordinator may populate registration, challenge, authentication, and revocation timestamps, sampling the host clock itself. It must never forward browser-, agent-, or RP-client-supplied timestamps. The coordinator must reject excessive future skew and clock rollback against its persisted last-accepted observation, and fail closed until trusted time is re-established. The store may validate bounds and event ordering, but it cannot independently prove timestamp provenance.
 - Expiry, cancellation, revocation, credential removal, and trust-epoch changes invalidate pending challenges.
 - A grant renewal is a new authorization event and new grant; it does not reset or enlarge an existing grant in place.
 
