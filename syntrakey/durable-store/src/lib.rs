@@ -1118,8 +1118,7 @@ impl DurableStore {
             )
             .optional()?;
         match credential_owner {
-            Some((owner, None, true, credential_created_at)) if owner == challenge.principal_id =>
-            {
+            Some((owner, None, true, credential_created_at)) if owner == challenge.principal_id => {
                 if challenge.created_at < credential_created_at {
                     return Err(StoreError::InvalidInput(
                         "authentication challenge timestamp",
