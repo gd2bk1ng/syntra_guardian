@@ -4,17 +4,19 @@ Syntra Guardian is currently distributed as source code. There are no prebuilt b
 
 ## Requirements
 
-- Linux (the current CI checks run on Ubuntu; the maintainer's local development environment is Linux Mint 22.3). The Debian 13 Trixie source-install, fast-forward update, binary-replacement, package-removal, source-preservation, and user-configuration-preservation lifecycle was validated by the dedicated CI workflow added in PR #77; all post-merge checks passed on main commit `43df1bc0a96c042cf4e9d746b58f84e6283b6694`.
-- Rust 1.88 or newer, with Cargo. Rust 1.88 is the project's declared minimum supported Rust version (MSRV).
+- A Linux distribution with a supported Rust toolchain and native build dependencies. Debian 13 Trixie is the current reference installation target; the general CI workflow runs on Ubuntu. Ubuntu, Linux Mint, Syntra OS, and other Linux distributions are intended compatibility targets, but they are not all declared supported yet. See [Linux Distribution Compatibility Contract](LINUX_DISTRIBUTION_COMPATIBILITY_CONTRACT.md) for support tiers and the evidence matrix.
+- Rust 1.88 or newer, with Cargo, for the Guardian core. The isolated SyntraKey RP service has a separate Rust 1.89+ requirement; see its service README.
 - Git.
-- A native C toolchain and CMake for building the AWS-LC-backed cryptographic dependency. On Debian or Ubuntu, the usual packages are `build-essential` and `cmake`.
+- A native C toolchain and CMake for building the AWS-LC-backed cryptographic dependency. Install the equivalent compiler/build tools, CMake, and Git using your distribution's package manager.
 
-Install the native build tools on Debian or Ubuntu:
+The Debian/Ubuntu/Mint package names are:
 
 ```sh
 sudo apt-get update
 sudo apt-get install --no-install-recommends build-essential cmake git
 ```
+
+Other distributions use different package names and package managers. This source-install command is not a substitute for the future per-distribution package and service-manager acceptance tests.
 
 Install Rust using the official instructions at [rustup.rs](https://rustup.rs/), then confirm the toolchain:
 
@@ -23,7 +25,7 @@ rustc --version
 cargo --version
 ```
 
-The Rust compiler must be version 1.88 or newer.
+The Guardian core compiler must be version 1.88 or newer.
 
 ## Install from the source repository
 
@@ -63,7 +65,7 @@ Remove the Cargo-installed package:
 cargo uninstall --root "$HOME/.local" syntra-guardian
 ```
 
-This removes the installed executable and Cargo's installation record. It does not delete the source checkout or any user configuration.
+This removes the executable and Cargo's installation record. It does not delete the source checkout or any user configuration.
 
 ## Run a review
 
@@ -115,3 +117,4 @@ The example path is illustrative; create and validate the trust file according t
 - Guardian retrieves review data; it does not submit GitHub comments or reviews, approve or merge pull requests, push commits, or change repository settings.
 - Findings are advisory and require human review. Guardian is not a complete semantic analyzer, SAST product, independent security audit, or SOC 2 certification.
 - The current project has source installation instructions only. Prebuilt binaries, tagged releases, and a broad platform support matrix remain future work.
+- The Debian 13 installation lifecycle workflow validates its documented source-install/update/removal scenario; it does not establish native RP-service, service-manager, AppArmor/SELinux, or broad distribution support.
