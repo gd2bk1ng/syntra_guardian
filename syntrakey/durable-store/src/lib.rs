@@ -1792,7 +1792,9 @@ mod tests {
             let mapped = statement
                 .query_map([], |row| row.get(0))
                 .expect("query evidence types");
-            mapped.map(|row| row.expect("evidence event type")).collect()
+            mapped
+                .map(|row| row.expect("evidence event type"))
+                .collect()
         };
         assert_eq!(
             event_types,
@@ -1803,7 +1805,9 @@ mod tests {
             ]
         );
         drop(connection);
-        let head = store.verify_evidence_chain().expect("verify evidence chain");
+        let head = store
+            .verify_evidence_chain()
+            .expect("verify evidence chain");
         assert_eq!(head.sequence, 3);
     }
 
