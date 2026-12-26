@@ -29,7 +29,13 @@ fn main() -> ExitCode {
         }
     };
 
-    let config = match service::load_config(service::CONFIG_PATH) {
+    let paths = service::DeploymentPaths::reference();
+    if paths.validate().is_err() {
+        eprintln!("syntrakey-rp-service: deployment paths rejected");
+        return ExitCode::from(2);
+    }
+
+    let config = match service::load_config(paths.config_file()) {
         Ok(config) => config,
         Err(_) => {
             eprintln!("syntrakey-rp-service: trusted configuration unavailable");
@@ -50,7 +56,7 @@ fn main() -> ExitCode {
 
     // Open and validate durable state before accepting any local IPC traffic.
     // The handle stays alive for the service lifetime; no authorization API is exposed.
-    let _store = match DurableStore::open(Path::new("/var/lib/syntra-guardian-auth")) {
+    let _store = match DurableStore::open(paths.state_dir()) {
         Ok(store) => store,
         Err(_) => {
             eprintln!("syntrakey-rp-service: durable state unavailable or unsafe");
@@ -76,7 +82,7 @@ fn main() -> ExitCode {
     let backend_id = backend.backend_id();
 
     println!("SyntraKey RP service starting in NON-AUTHORIZING mode ({backend_id})");
-    match service::run(config, service_uid, backend_id) {
+    match service::run(config, service_uid, backend_id, &paths) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) => {
             eprintln!("syntrakey-rp-service: service stopped after an internal failure");
