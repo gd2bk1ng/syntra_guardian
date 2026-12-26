@@ -788,7 +788,9 @@ impl DurableStore {
         match principal {
             Some((status, principal_created_at)) if status == "active" => {
                 if registration.created_at < principal_created_at {
-                    return Err(StoreError::InvalidInput("credential registration timestamp"));
+                    return Err(StoreError::InvalidInput(
+                        "credential registration timestamp",
+                    ));
                 }
             }
             _ => return Err(StoreError::PrincipalNotActive),
@@ -1099,7 +1101,9 @@ impl DurableStore {
                 if status == "active" && epoch == challenge.trust_epoch =>
             {
                 if challenge.created_at < principal_created_at {
-                    return Err(StoreError::InvalidInput("authentication challenge timestamp"));
+                    return Err(StoreError::InvalidInput(
+                        "authentication challenge timestamp",
+                    ));
                 }
             }
             _ => return Err(StoreError::PrincipalNotActive),
@@ -1114,11 +1118,12 @@ impl DurableStore {
             )
             .optional()?;
         match credential_owner {
-            Some((owner, None, true, credential_created_at))
-                if owner == challenge.principal_id =>
+            Some((owner, None, true, credential_created_at)) if owner == challenge.principal_id =>
             {
                 if challenge.created_at < credential_created_at {
-                    return Err(StoreError::InvalidInput("authentication challenge timestamp"));
+                    return Err(StoreError::InvalidInput(
+                        "authentication challenge timestamp",
+                    ));
                 }
             }
             Some((owner, None, false, _)) if owner == challenge.principal_id => {
@@ -2306,7 +2311,9 @@ mod tests {
         };
         assert!(matches!(
             store.register_credential(registration(9)),
-            Err(StoreError::InvalidInput("credential registration timestamp"))
+            Err(StoreError::InvalidInput(
+                "credential registration timestamp"
+            ))
         ));
         store
             .register_credential(registration(11))
@@ -2327,7 +2334,9 @@ mod tests {
         };
         assert!(matches!(
             store.create_authentication_challenge(challenge(10)),
-            Err(StoreError::InvalidInput("authentication challenge timestamp"))
+            Err(StoreError::InvalidInput(
+                "authentication challenge timestamp"
+            ))
         ));
         store
             .create_authentication_challenge(challenge(11))
