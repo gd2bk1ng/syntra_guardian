@@ -847,6 +847,7 @@ impl DurableStore {
     }
 
     /// Revoke one credential and append its evidence event in the same transaction.
+    /// The trust-epoch trigger and evidence append commit or roll back together.
     ///
     /// `revoked_at` must be sampled by the trusted host coordinator, never supplied
     /// by a browser or other untrusted client.
