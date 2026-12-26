@@ -846,6 +846,152 @@ impl DurableStore {
         Ok(())
     }
 
+    /// Revoke one credential and append its evidence event in the same transaction.
+    ///
+    /// `revoked_at` must be sampled by the trusted host coordinator, never supplied
+    /// by a browser or other untrusted client.
+    pub fn revoke_credential(
+        &self,
+        credential_id_digest: [u8; 32],
+        revoked_at: i64,
+    ) -> Result<(), StoreError> {
+        if !valid_digest(&credential_id_digest) || revoked_at < 0 {
+            return Err(StoreError::InvalidInput("credential revocation"));
+        }
+
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let credential: Option<(String, String, Option<i64>)> = transaction
+            .query_row(
+                "SELECT credential_id, principal_id, revoked_at
+                 FROM credentials WHERE credential_id_digest = ?1",
+                params![credential_id_digest.as_slice()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let (credential_id, principal_id, existing_revocation) =
+            credential.ok_or(StoreError::CredentialNotFound)?;
+        if existing_revocation.is_some() {
+            return Err(StoreError::CredentialStateConflict);
+        }
+
+        let changed = transaction.execute(
+            "UPDATE credentials SET revoked_at = ?1
+             WHERE credential_id_digest = ?2 AND revoked_at IS NULL",
+            params![revoked_at, credential_id_digest.as_slice()],
+        )?;
+        if changed != 1 {
+            return Err(StoreError::CredentialStateConflict);
+        }
+        let trust_epoch: i64 = transaction.query_row(
+            "SELECT trust_epoch FROM principals WHERE principal_id = ?1",
+            params![principal_id],
+            |row| row.get(0),
+        )?;
+        let revoked_at_bytes = revoked_at.to_be_bytes();
+        let trust_epoch_bytes = trust_epoch.to_be_bytes();
+        let payload_digest = state_mutation_payload_digest(
+            "credential_revoked",
+            &[
+                credential_id.as_bytes(),
+                principal_id.as_bytes(),
+                credential_id_digest.as_slice(),
+                &revoked_at_bytes,
+                &trust_epoch_bytes,
+            ],
+        );
+        let event_key = digest(&SHA256, credential_id_digest.as_slice());
+        let event_suffix: String = event_key
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let event_id = format!("credential-revoked:{event_suffix}");
+        append_evidence_event(
+            &transaction,
+            &event_id,
+            "credential_revoked",
+            &credential_id,
+            payload_digest.as_ref(),
+            revoked_at,
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Revoke a principal and append its evidence event in the same transaction.
+    ///
+    /// `revoked_at` must be sampled by the trusted host coordinator, never supplied
+    /// by a browser or other untrusted client.
+    pub fn revoke_principal(
+        &self,
+        principal_id: &str,
+        revoked_at: i64,
+    ) -> Result<(), StoreError> {
+        if !valid_identifier(principal_id, 128) || revoked_at < 0 {
+            return Err(StoreError::InvalidInput("principal revocation"));
+        }
+
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let status: Option<(String, i64)> = transaction
+            .query_row(
+                "SELECT status, trust_epoch FROM principals WHERE principal_id = ?1",
+                params![principal_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        match status {
+            Some((state, _)) if state == "active" => {}
+            _ => return Err(StoreError::PrincipalNotActive),
+        }
+        let changed = transaction.execute(
+            "UPDATE principals SET status = 'revoked' WHERE principal_id = ?1 AND status = 'active'",
+            params![principal_id],
+        )?;
+        if changed != 1 {
+            return Err(StoreError::PrincipalNotActive);
+        }
+        let trust_epoch: i64 = transaction.query_row(
+            "SELECT trust_epoch FROM principals WHERE principal_id = ?1",
+            params![principal_id],
+            |row| row.get(0),
+        )?;
+        let revoked_at_bytes = revoked_at.to_be_bytes();
+        let trust_epoch_bytes = trust_epoch.to_be_bytes();
+        let payload_digest = state_mutation_payload_digest(
+            "principal_revoked",
+            &[
+                principal_id.as_bytes(),
+                &revoked_at_bytes,
+                &trust_epoch_bytes,
+            ],
+        );
+        let event_key = digest(&SHA256, principal_id.as_bytes());
+        let event_suffix: String = event_key
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let event_id = format!("principal-revoked:{event_suffix}");
+        append_evidence_event(
+            &transaction,
+            &event_id,
+            "principal_revoked",
+            principal_id,
+            payload_digest.as_ref(),
+            revoked_at,
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Load a non-revoked credential belonging to an active principal.
     ///
     /// The returned state version is advisory until checked again by
@@ -2062,6 +2208,58 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn revocation_mutations_append_evidence_atomically() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            insert_principal(&connection);
+            insert_credential(&connection, 1, 0, 0).expect("insert credential");
+        }
+
+        store
+            .revoke_credential([0x11_u8; 32], 5)
+            .expect("revoke credential");
+        store
+            .revoke_principal("p1", 6)
+            .expect("revoke principal");
+        assert!(matches!(
+            store.revoke_credential([0x11_u8; 32], 7),
+            Err(StoreError::CredentialStateConflict)
+        ));
+        assert!(matches!(
+            store.revoke_principal("p1", 7),
+            Err(StoreError::PrincipalNotActive)
+        ));
+
+        let connection = store.connection.lock().expect("connection lock");
+        let event_types: Vec<String> = {
+            let mut statement = connection
+                .prepare("SELECT event_type FROM evidence_events ORDER BY sequence")
+                .expect("prepare evidence query");
+            let mapped = statement
+                .query_map([], |row| row.get(0))
+                .expect("query evidence types");
+            mapped.map(|row| row.expect("evidence event type")).collect()
+        };
+        assert_eq!(event_types, ["credential_revoked", "principal_revoked"]);
+        let trust_epoch: i64 = connection
+            .query_row(
+                "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("read final trust epoch");
+        assert_eq!(trust_epoch, 3);
+        drop(connection);
+
+        let head = store
+            .verify_evidence_chain()
+            .expect("verify revocation evidence");
+        assert_eq!(head.sequence, 2);
     }
 
     #[test]
