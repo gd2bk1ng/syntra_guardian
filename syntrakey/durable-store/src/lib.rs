@@ -1781,6 +1781,32 @@ mod tests {
         (directory, store)
     }
 
+    #[test]
+    fn principal_credential_and_challenge_mutations_are_evidenced_in_order() {
+        let (_directory, store) = setup_authentication_store(0);
+        let connection = store.connection.lock().expect("connection lock");
+        let event_types: Vec<String> = {
+            let mut statement = connection
+                .prepare("SELECT event_type FROM evidence_events ORDER BY sequence")
+                .expect("prepare evidence query");
+            let mapped = statement
+                .query_map([], |row| row.get(0))
+                .expect("query evidence types");
+            mapped.map(|row| row.expect("evidence event type")).collect()
+        };
+        assert_eq!(
+            event_types,
+            vec![
+                "principal_created",
+                "credential_registered",
+                "authentication_challenge_created",
+            ]
+        );
+        drop(connection);
+        let head = store.verify_evidence_chain().expect("verify evidence chain");
+        assert_eq!(head.sequence, 3);
+    }
+
     fn authentication_commit(
         event_id: &str,
         created_at: i64,
