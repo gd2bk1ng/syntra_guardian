@@ -13,7 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::protocol::{self, Channel, MAX_FRAME_BYTES, WireRequest, WireResponse};
-use crate::service::{self, DeploymentPaths, ServiceConfig};
+use crate::service::{validate_absolute_path, DeploymentPaths, ServiceConfig};
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
@@ -268,8 +268,6 @@ fn write_response(stream: &mut UnixStream, response: WireResponse) -> io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{Channel, WireRequest, WireResponse};
-    use crate::service::ServiceConfig;
 
     const BACKEND: &str = "test-backend";
 
