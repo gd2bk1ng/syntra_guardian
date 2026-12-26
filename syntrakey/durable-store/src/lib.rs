@@ -2317,7 +2317,10 @@ mod tests {
                 "DROP TRIGGER evidence_events_no_delete;\n                 DELETE FROM evidence_events WHERE sequence = 1;",
             ).expect("remove prefix fixture");
         }
-        assert!(matches!(store.verify_evidence_chain(), Err(StoreError::IntegrityCheckFailed(_))));
+        assert!(matches!(
+            store.verify_evidence_chain(),
+            Err(StoreError::IntegrityCheckFailed(_))
+        ));
     }
 
     #[test]
