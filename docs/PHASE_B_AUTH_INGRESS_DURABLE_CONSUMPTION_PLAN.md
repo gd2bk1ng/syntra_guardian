@@ -451,6 +451,37 @@ Therefore:
 - Use remote idempotency support or compare-and-swap/conditional writes where available; document when unavailable.
 - Never describe this design as providing exactly-once external execution. It provides durable one-time authorization consumption and the basis for safe, explicit operation reconciliation.
 
+### 13.1 Durable operation-reservation state machine — proposed, not implemented
+
+The current schema-v3 `operation_reservations` table admits `prepared`, `dispatched`, `completed`, `unknown`, and `failed`, but the durable-store API exposes no reservation methods, transition guards, budget accounting, or reservation evidence events. The `grants` table is also schema groundwork: it does not yet persist grant budget limits/usage, and no public method issues or revokes grants. Do not infer operational guarantees from these tables or their SQL constraints.
+
+Before any operation adapter is connected, implement and fault-test this conservative transition graph:
+
+| From | To | Required condition |
+|---|---|---|
+| absent | `prepared` | One transaction validates an active grant, exact immutable scope/parameter digest, stable host operation ID, and budget availability; inserts the reservation and evidence atomically. |
+| `prepared` | `dispatched` | A second transaction rechecks grant revocation/expiry, principal and credential trust state, trust epoch, scope, and budget immediately before dispatch; records the dispatch intent and evidence atomically. The external call occurs only after this commit. |
+| `prepared` | `failed` | Only when the trusted dispatcher can prove no external request was sent and no side effect occurred; record the reason and evidence atomically. |
+| `dispatched` | `completed` | Trusted reconciliation verifies the required external postcondition; persist the outcome and evidence atomically. |
+| `dispatched` | `failed` | Only when authoritative downstream evidence proves the operation did not take effect; ambiguous transport errors are not failure proof. |
+| `dispatched` | `unknown` | Timeout, process crash, lost response, or any ambiguous external outcome; persist when possible, otherwise recovery must conservatively treat an in-flight `dispatched` row as unknown. |
+| `unknown` | `completed` or `failed` | Only through explicit trusted reconciliation using authoritative remote state/postconditions; record reconciliation evidence. Never retry automatically from `unknown`. |
+
+`completed` and `failed` are terminal. `unknown` is not permission to retry. Any future retry requires a separately verified downstream idempotency contract and the exact same stable operation ID and immutable parameter digest; absent that contract, keep the operation blocked for reconciliation.
+
+Crash and revocation rules:
+
+- Persist `prepared` before dispatch is possible. A crash while still `prepared` proves the external call was not started under this protocol; recovery may revalidate and proceed, or fail closed.
+- Persist `dispatched` and its evidence before making the external call. A crash after that commit but before/during the call is ambiguous and must recover as `unknown`; do not assume the call did or did not happen.
+- A lost response after the remote side effect is `unknown` until remote state is reconciled. Never claim exactly-once execution from the local SQLite transaction.
+- Recheck grant state and budget in the `prepared` → `dispatched` transaction. Revocation that serializes first blocks dispatch; dispatch intent that serializes first is already in flight and cannot be retroactively undone by later revocation.
+- Every reservation creation, state transition, and reconciliation must append its evidence event in the same SQLite transaction as that state change. Evidence failure rolls back the reservation transition.
+- `operation_id` must be host-generated and unique; the canonical parameter digest must bind all side-effect-relevant inputs. Agent correlation IDs are diagnostic metadata only.
+- Define whether one grant permits one or multiple concurrent reservations, and how aggregate/per-operation budgets are reserved, consumed, released, and reconciled. The current schema does not encode these rules; do not ship reservation APIs until the policy and persistent accounting representation are explicit.
+- Expiry and revocation block new reservations and dispatch starts. They do not claim to cancel an external operation already dispatched.
+
+This state machine is a design proposal only. It does not add store methods, grant authority, operation dispatch, or a production execution path.
+
 ## 14. Failure codes and operator behavior
 
 Define stable sanitized outcomes for at least:
