@@ -778,15 +778,20 @@ impl DurableStore {
             .lock()
             .map_err(|_| StoreError::Unavailable)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let status: Option<String> = transaction
+        let principal: Option<(String, i64)> = transaction
             .query_row(
-                "SELECT status FROM principals WHERE principal_id = ?1",
+                "SELECT status, created_at FROM principals WHERE principal_id = ?1",
                 params![registration.principal_id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        if status.as_deref() != Some("active") {
-            return Err(StoreError::PrincipalNotActive);
+        match principal {
+            Some((status, principal_created_at)) if status == "active" => {
+                if registration.created_at < principal_created_at {
+                    return Err(StoreError::InvalidInput("credential registration timestamp"));
+                }
+            }
+            _ => return Err(StoreError::PrincipalNotActive),
         }
 
         let public_key_digest = digest(&SHA256, &registration.public_key);
@@ -1082,29 +1087,41 @@ impl DurableStore {
             .lock()
             .map_err(|_| StoreError::Unavailable)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let principal: Option<(String, i64)> = transaction
+        let principal: Option<(String, i64, i64)> = transaction
             .query_row(
-                "SELECT status, trust_epoch FROM principals WHERE principal_id = ?1",
+                "SELECT status, trust_epoch, created_at FROM principals WHERE principal_id = ?1",
                 params![challenge.principal_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        match principal {
-            Some((status, epoch)) if status == "active" && epoch == challenge.trust_epoch => {}
-            _ => return Err(StoreError::PrincipalNotActive),
-        }
-
-        let credential_owner: Option<(String, Option<i64>, bool)> = transaction
-            .query_row(
-                "SELECT principal_id, revoked_at, credential_state IS NOT NULL
-                 FROM credentials WHERE credential_id_digest = ?1",
-                params![challenge.credential_id_digest.as_slice()],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
+        match principal {
+            Some((status, epoch, principal_created_at))
+                if status == "active" && epoch == challenge.trust_epoch =>
+            {
+                if challenge.created_at < principal_created_at {
+                    return Err(StoreError::InvalidInput("authentication challenge timestamp"));
+                }
+            }
+            _ => return Err(StoreError::PrincipalNotActive),
+        }
+
+        let credential_owner: Option<(String, Option<i64>, bool, i64)> = transaction
+            .query_row(
+                "SELECT principal_id, revoked_at, credential_state IS NOT NULL, created_at
+                 FROM credentials WHERE credential_id_digest = ?1",
+                params![challenge.credential_id_digest.as_slice()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?;
         match credential_owner {
-            Some((owner, None, true)) if owner == challenge.principal_id => {}
-            Some((owner, None, false)) if owner == challenge.principal_id => {
+            Some((owner, None, true, credential_created_at))
+                if owner == challenge.principal_id =>
+            {
+                if challenge.created_at < credential_created_at {
+                    return Err(StoreError::InvalidInput("authentication challenge timestamp"));
+                }
+            }
+            Some((owner, None, false, _)) if owner == challenge.principal_id => {
                 return Err(StoreError::CredentialStateConflict);
             }
             _ => return Err(StoreError::CredentialNotFound),
@@ -2263,6 +2280,63 @@ mod tests {
             .verify_evidence_chain()
             .expect("verify revocation evidence");
         assert_eq!(head.sequence, 2);
+    }
+
+    #[test]
+    fn credential_and_challenge_timestamps_cannot_precede_parent_entities() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::open(directory.path()).expect("open");
+        store
+            .create_principal(PrincipalRegistration {
+                principal_id: "p-chronology".to_owned(),
+                created_at: 10,
+            })
+            .expect("create principal");
+
+        let registration = |created_at| CredentialRegistration {
+            credential_id: "credential-chronology".to_owned(),
+            principal_id: "p-chronology".to_owned(),
+            credential_id_digest: [0x73; 32],
+            public_key: vec![0x74; 32],
+            credential_state: b"passkey-state-v1".to_vec(),
+            sign_count: 0,
+            backup_eligible: false,
+            backup_state: false,
+            created_at,
+        };
+        assert!(matches!(
+            store.register_credential(registration(9)),
+            Err(StoreError::InvalidInput("credential registration timestamp"))
+        ));
+        store
+            .register_credential(registration(11))
+            .expect("register credential after principal");
+
+        let challenge = |created_at| AuthenticationChallenge {
+            challenge_id: "challenge-chronology".to_owned(),
+            challenge_digest: [0x75; 32],
+            principal_id: "p-chronology".to_owned(),
+            credential_id_digest: [0x73; 32],
+            request_id: "request-chronology".to_owned(),
+            session_id: "session-chronology".to_owned(),
+            request_digest: [0x76; 32],
+            scope_digest: [0x77; 32],
+            trust_epoch: 1,
+            expires_at: 30,
+            created_at,
+        };
+        assert!(matches!(
+            store.create_authentication_challenge(challenge(10)),
+            Err(StoreError::InvalidInput("authentication challenge timestamp"))
+        ));
+        store
+            .create_authentication_challenge(challenge(11))
+            .expect("create challenge after credential");
+
+        let head = store
+            .verify_evidence_chain()
+            .expect("verify evidence chronology chain");
+        assert_eq!(head.sequence, 3);
     }
 
     #[test]
