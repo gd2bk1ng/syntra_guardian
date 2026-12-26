@@ -1,0 +1,45 @@
+name: SyntraKey Debian 13 systemd acceptance
+
+on:
+  pull_request:
+    paths:
+      - "syntrakey/rp-service/**"
+      - "syntrakey/durable-store/**"
+      - ".github/workflows/syntrakey-debian13-systemd.yml"
+      - "scripts/ci/syntrakey-debian13-systemd.sh"
+  push:
+    branches: [main]
+    paths:
+      - "syntrakey/rp-service/**"
+      - "syntrakey/durable-store/**"
+      - ".github/workflows/syntrakey-debian13-systemd.yml"
+      - "scripts/ci/syntrakey-debian13-systemd.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syntrakey-debian13-systemd-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  systemd-unit:
+    name: Trixie systemd unit and host contract
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie-slim
+    timeout-minutes: 10
+    steps:
+      - name: Install verification prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
+            ca-certificates passwd python3 systemd
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify Linux host and systemd deployment contract
+        run: bash scripts/ci/syntrakey-debian13-systemd.sh
