@@ -432,6 +432,8 @@ The anchored digest is meaningful only if the evidence log represents every secu
 
 Each such state mutation and its evidence event must commit atomically. A mutation that is not represented in the checkpoint can be rolled back without changing the anchored digest; therefore, the anchor must not be implemented as a claim of complete anti-rollback protection until event coverage is demonstrated and tested.
 
+The current RP-service startup verifier in descendant PR #127 scans the evidence log from sequence one through its current head and recomputes every event digest. Its verification work therefore grows linearly with retained evidence rows. This is the intentional fail-closed baseline while no independent anchor exists. Do not replace it with tail-only verification, skip a prefix, or prune evidence merely to reduce startup time. Before production, define a retained-evidence capacity/availability budget and measure startup verification on representative maximum-size stores. Any future checkpoint optimization must first verify an independently protected anchor, then verify the complete suffix from that trusted checkpoint; checkpoint creation, durable readback, and crash recovery must follow the anchor protocol above.
+
 ### 12.4 No-anchor recovery
 
 If no independent anti-rollback anchor is available, the system must not claim rollback-resistant recovery. A restore requires a documented offline rebootstrap ceremony that invalidates prior grants, challenges, and credentials as appropriate; rotates the authorization epoch and signing keys; and requires fresh maintainer enrollment and approval before resuming. The inability to prove that rebootstrap occurred must leave the coordinator blocked.
