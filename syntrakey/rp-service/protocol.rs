@@ -81,7 +81,6 @@ pub(crate) fn encode_response(response: &WireResponse) -> Result<Vec<u8>, serde_
     serde_json::to_vec(response)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
