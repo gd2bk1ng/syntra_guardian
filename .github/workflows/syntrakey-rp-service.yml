@@ -46,6 +46,9 @@ jobs:
       - name: Generate isolated lockfile (bootstrap checkpoint)
         working-directory: syntrakey/rp-service
         run: cargo +${{ matrix.toolchain }} generate-lockfile
+      - name: Record generated dependency graph fingerprint
+        working-directory: syntrakey/rp-service
+        run: sha256sum Cargo.lock
       - name: Verify dependency graph fingerprint
         working-directory: syntrakey/rp-service
         run: sha256sum --check Cargo.lock.sha256
@@ -62,7 +65,7 @@ jobs:
       - name: Clippy
         run: cargo +${{ matrix.toolchain }} clippy --manifest-path syntrakey/rp-service/Cargo.toml --all-targets --all-features --locked -- -D warnings
       - name: Preserve generated lockfile for review
-        if: matrix.toolchain == 'stable' && success()
+        if: matrix.toolchain == 'stable' && always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: syntrakey-rp-service-cargo-lock
