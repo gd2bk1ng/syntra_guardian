@@ -16,13 +16,16 @@ This package is the isolated, single-host SQLite persistence foundation for Synt
 - Requires a pre-provisioned state directory owned by the effective service UID with no group/other permissions.
 - Rejects a database symlink, non-regular file, unexpected owner, or group/other file permissions.
 - Verifies WAL mode, synchronous=FULL, foreign keys, and trusted_schema=OFF.
-- Applies a checksummed, transactional initial schema migration.
-- Enforces credential counter bounds, BE/BS constraints, immutable backup eligibility, monotonic challenge consumption, monotonic revocation, uniqueness constraints, and append-only evidence rows.
+- Applies checksummed, transactional schema migrations v1 through v3.
+- Provides narrow typed principal/credential registration and server-bound authentication-challenge creation.
+- Commits a cryptographically verified authentication result in one IMMEDIATE transaction: conditional challenge consumption, credential state/counter/version update on allow, allow/deny event insertion, and append-only evidence-chain insertion.
+- Records verified-but-policy-denied assertions as one-shot denials without mutating credential state.
+- Enforces trust-epoch advancement on principal/credential revocation and prevents grants from referencing denial events.
 - Exposes integrity inspection, but no raw connection or arbitrary SQL.
 
 ## Explicit limitations
 
-This is not yet a production authorization store. It does not expose challenge issuance/consumption, credential updates, grant issuance, revocation APIs, operation reservations, evidence-chain verification, backup/restore, or an anti-rollback anchor. It is not connected to browser ingress, approval UI, the RP service, Guardian's agent channel, or any side-effect adapter.
+This is not yet a production authorization store. The authentication commit does not issue grants or authorize operations. The crate is not connected to the RP service, browser ingress, approval UI, Guardian's agent channel, or any side-effect adapter. Approval evidence, grant issuance/revocation, operation reservations, full evidence-chain verification, backup/restore, anti-rollback anchoring, and external trust anchoring remain separate gates.
 
 A successful SQLite integrity check does not prove freshness or anti-rollback. WAL/FULL settings do not by themselves prove power-loss durability on every filesystem or storage device. Supported filesystem validation and crash/power-loss testing remain separate gates.
 
