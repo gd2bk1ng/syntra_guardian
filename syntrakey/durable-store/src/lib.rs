@@ -1232,7 +1232,10 @@ impl DurableStore {
     /// This detects internal edits and gaps, but cannot detect a valid suffix
     /// deletion or replacement of the entire database without an external anchor.
     pub fn verify_evidence_chain(&self) -> Result<EvidenceChainHead, StoreError> {
-        let connection = self.connection.lock().map_err(|_| StoreError::Unavailable)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
         let mut statement = connection.prepare(
             r#"SELECT sequence, event_id, event_type, entity_id, payload_digest,
                       previous_digest, event_digest, created_at
@@ -1241,7 +1244,10 @@ impl DurableStore {
         let mut rows = statement.query([])?;
         let mut expected_sequence = 1_i64;
         let mut previous_digest = vec![0_u8; 32];
-        let mut head = EvidenceChainHead { sequence: 0, digest: [0_u8; 32] };
+        let mut head = EvidenceChainHead {
+            sequence: 0,
+            digest: [0_u8; 32],
+        };
 
         while let Some(row) = rows.next()? {
             let sequence: i64 = row.get(0)?;
@@ -1258,8 +1264,12 @@ impl DurableStore {
                     "evidence sequence is missing, duplicated, or reordered".to_owned(),
                 ));
             }
-            if created_at < 0 || event_id.is_empty() || event_type.is_empty() || entity_id.is_empty()
-                || payload_digest.len() != 32 || stored_previous_digest.len() != 32
+            if created_at < 0
+                || event_id.is_empty()
+                || event_type.is_empty()
+                || entity_id.is_empty()
+                || payload_digest.len() != 32
+                || stored_previous_digest.len() != 32
                 || stored_event_digest.len() != 32
             {
                 return Err(StoreError::IntegrityCheckFailed(
@@ -1272,8 +1282,13 @@ impl DurableStore {
                 ));
             }
             let computed = evidence_event_digest(
-                sequence, &event_id, &stored_previous_digest, &payload_digest,
-                &event_type, &entity_id, created_at,
+                sequence,
+                &event_id,
+                &stored_previous_digest,
+                &payload_digest,
+                &event_type,
+                &entity_id,
+                created_at,
             )?;
             if computed.as_ref() != stored_event_digest.as_slice() {
                 return Err(StoreError::IntegrityCheckFailed(
@@ -1282,12 +1297,12 @@ impl DurableStore {
             }
             previous_digest = stored_event_digest;
             head = EvidenceChainHead {
-                sequence: u64::try_from(sequence).map_err(|_| StoreError::IntegrityCheckFailed(
-                    "evidence sequence is invalid".to_owned(),
-                ))?,
-                digest: previous_digest.as_slice().try_into().map_err(|_| StoreError::IntegrityCheckFailed(
-                    "evidence digest length is invalid".to_owned(),
-                ))?,
+                sequence: u64::try_from(sequence).map_err(|_| {
+                    StoreError::IntegrityCheckFailed("evidence sequence is invalid".to_owned())
+                })?,
+                digest: previous_digest.as_slice().try_into().map_err(|_| {
+                    StoreError::IntegrityCheckFailed("evidence digest length is invalid".to_owned())
+                })?,
             };
             expected_sequence = expected_sequence.checked_add(1).ok_or_else(|| {
                 StoreError::IntegrityCheckFailed("evidence sequence overflow".to_owned())
@@ -1427,7 +1442,13 @@ fn append_evidence_event(
     }
 
     let event_digest = evidence_event_digest(
-        sequence, event_id, &previous_digest, payload_digest, event_type, entity_id, created_at,
+        sequence,
+        event_id,
+        &previous_digest,
+        payload_digest,
+        event_type,
+        entity_id,
+        created_at,
     )?;
 
     transaction.execute(
@@ -1458,7 +1479,8 @@ fn evidence_event_digest(
     entity_id: &str,
     created_at: i64,
 ) -> Result<ring::digest::Digest, StoreError> {
-    if sequence <= 0 || created_at < 0 || previous_digest.len() != 32 || payload_digest.len() != 32 {
+    if sequence <= 0 || created_at < 0 || previous_digest.len() != 32 || payload_digest.len() != 32
+    {
         return Err(StoreError::IntegrityCheckFailed(
             "evidence digest inputs are invalid".to_owned(),
         ));
@@ -2235,7 +2257,9 @@ mod tests {
         assert_eq!(rows[1].0, 2);
         assert_eq!(rows[0].1, vec![0_u8; 32]);
         assert_eq!(rows[1].1, rows[0].2);
-        let head = store.verify_evidence_chain().expect("verify evidence chain");
+        let head = store
+            .verify_evidence_chain()
+            .expect("verify evidence chain");
         assert_eq!(head.sequence, 2);
         assert_eq!(head.digest.as_slice(), rows[1].2.as_slice());
     }
@@ -2243,7 +2267,8 @@ mod tests {
     #[test]
     fn evidence_chain_verification_detects_tampered_event_fields() {
         let (_directory, store) = setup_authentication_store(0);
-        store.commit_authentication(authentication_commit("event-tamper", 2, 1, true, 1))
+        store
+            .commit_authentication(authentication_commit("event-tamper", 2, 1, true, 1))
             .expect("authentication");
         {
             let connection = store.connection.lock().expect("connection lock");
@@ -2251,27 +2276,41 @@ mod tests {
                 "DROP TRIGGER evidence_events_no_update;\n                 UPDATE evidence_events SET event_type = 'tampered' WHERE sequence = 1;",
             ).expect("tamper fixture");
         }
-        assert!(matches!(store.verify_evidence_chain(), Err(StoreError::IntegrityCheckFailed(_))));
+        assert!(matches!(
+            store.verify_evidence_chain(),
+            Err(StoreError::IntegrityCheckFailed(_))
+        ));
     }
 
     #[test]
     fn evidence_chain_verification_detects_missing_prefix_rows() {
         let (_directory, store) = setup_authentication_store(0);
-        store.commit_authentication(authentication_commit("event-gap-a", 2, 1, true, 1))
+        store
+            .commit_authentication(authentication_commit("event-gap-a", 2, 1, true, 1))
             .expect("first authentication");
-        store.create_authentication_challenge(AuthenticationChallenge {
-            challenge_id: "challenge-gap-b".to_owned(), challenge_digest: [0x66; 32],
-            principal_id: "p-auth".to_owned(), credential_id_digest: [0x11; 32],
-            request_id: "request-gap-b".to_owned(), session_id: "session-auth".to_owned(),
-            request_digest: [0x77; 32], scope_digest: [0x44; 32], trust_epoch: 1,
-            expires_at: 100, created_at: 3,
-        }).expect("second challenge");
+        store
+            .create_authentication_challenge(AuthenticationChallenge {
+                challenge_id: "challenge-gap-b".to_owned(),
+                challenge_digest: [0x66; 32],
+                principal_id: "p-auth".to_owned(),
+                credential_id_digest: [0x11; 32],
+                request_id: "request-gap-b".to_owned(),
+                session_id: "session-auth".to_owned(),
+                request_digest: [0x77; 32],
+                scope_digest: [0x44; 32],
+                trust_epoch: 1,
+                expires_at: 100,
+                created_at: 3,
+            })
+            .expect("second challenge");
         let mut second = authentication_commit("event-gap-b", 4, 2, true, 2);
         second.challenge_id = "challenge-gap-b".to_owned();
         second.challenge_digest = [0x66; 32];
         second.request_id = "request-gap-b".to_owned();
         second.request_digest = [0x77; 32];
-        store.commit_authentication(second).expect("second authentication");
+        store
+            .commit_authentication(second)
+            .expect("second authentication");
         {
             let connection = store.connection.lock().expect("connection lock");
             connection.execute_batch(
