@@ -138,3 +138,33 @@ The next implementation work must extract and test the Linux host adapter contra
 ## 10. Change-control rule
 
 Any change to service identity, socket permissions, peer-credential checks, filesystem paths, service hardening, or MAC policy crosses a security boundary. It requires an explicit threat-model update, positive and negative tests, exact-head CI, and review. A packaging convenience must never weaken the security contract.
+
+
+## 11. Source-level adapter extraction sequence
+
+The current RP-service source has a clear first extraction boundary. This section records the observed coupling so implementation can proceed incrementally without changing behavior or weakening the non-authorizing state.
+
+### Current source facts
+
+At the PR #127 source checkpoint:
+
+- `syntrakey/rp-service/service.rs` imports Unix filesystem and Unix-domain socket APIs directly, calls Linux `SO_PEERCRED` through `nix::sys::socket::PeerCredentials`, and owns socket creation, framing, peer policy, worker limits, and request dispatch in one module.
+- The same module hard-codes the root-owned configuration path `/etc/syntra-guardian/rp-service.toml` and runtime socket paths under `/run/syntra-guardian-auth/`.
+- `syntrakey/rp-service/main.rs` hard-codes the durable-store path `/var/lib/syntra-guardian-auth`.
+- `syntrakey/rp-service/syntrakey-rp-service.service` expresses systemd-specific identity, directory provisioning, restart, filesystem, capability, and address-family restrictions.
+- The service currently starts no browser listener and exposes no authorization operation. Its IPC responses remain explicitly non-authorizing.
+
+These are Linux/FHS/systemd implementation choices, not distribution-neutral core behavior. The systemd unit and current paths are valid reference defaults, not a portable abstraction by themselves.
+
+### Incremental extraction plan
+
+1. **Freeze the existing security behavior.** Preserve current positive and negative tests for config ownership, symlink rejection, socket parent protection, socket mode, peer UID allow/deny, bounded frames/workers, and non-authorizing protocol responses. Add no new privilege or network surface.
+2. **Centralize deployment paths without making them permissive.** Introduce a small typed host-path configuration with the current FHS paths as defaults. Validate absolute normalized paths, parent ownership, file type, symlink status, permissions, and persistent-state identity before opening or binding. Reject unsafe overrides; never silently fall back to a different directory.
+3. **Separate Linux IPC mechanics from protocol policy.** Keep the versioned request/response schema and non-authorizing dispatch independent from the Linux socket/peer-credential implementation. The first adapter remains Linux Unix sockets plus kernel peer credentials; do not add a fake portable fallback.
+4. **Keep service supervision outside the binary's trust decisions.** Retain systemd as the first deployment adapter. Add another supervisor only with equivalent identity, directory, restart, shutdown, and hardening acceptance tests. A service manager must not become an authorization authority.
+5. **Add native-host evidence before support claims.** Test Debian 13 first, then one Ubuntu LTS release, followed by named Mint/Fedora/openSUSE/Arch releases. Record service manager and MAC state. Use disposable native VMs for service and MAC tests; containers are insufficient evidence.
+6. **Re-audit the non-authorizing boundary after each slice.** No browser ingress, registration/assertion ingress, approval confirmation, grant issuance, or side-effect dispatch is introduced by adapter extraction.
+
+### Change-control gates
+
+Each implementation slice must be independently reviewable and reversible. Preserve Rust 1.88 Guardian core and Rust 1.89+ RP-service toolchain boundaries. Require exact-head formatting, locked build, tests, strict Clippy, CodeQL, and license-policy checks. Any change to peer identity, path validation, socket ownership/mode, or service hardening requires explicit negative tests and security review. Do not merge stacked work out of order; this plan does not authorize production activation or merging.
