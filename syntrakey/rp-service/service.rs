@@ -1,10 +1,10 @@
 //! RP service configuration and validated deployment-path contract.
 
+use serde::Deserialize;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
-use serde::Deserialize;
 
 const CONFIG_MAX_BYTES: u64 = 4_096;
 pub const CONFIG_PATH: &str = "/etc/syntra-guardian/rp-service.toml";
@@ -153,7 +153,6 @@ pub(crate) fn validate_absolute_path(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-
 /// Start the RP service using its Linux-specific transport adapter.
 pub fn run(
     config: ServiceConfig,
@@ -172,20 +171,44 @@ mod tests {
     fn reference_deployment_paths_are_absolute_and_normalized() {
         let paths = DeploymentPaths::reference();
         assert!(paths.validate().is_ok());
-        assert_eq!(paths.config_file(), Path::new("/etc/syntra-guardian/rp-service.toml"));
-        assert_eq!(paths.state_dir(), Path::new("/var/lib/syntra-guardian-auth"));
-        assert_eq!(paths.agent_socket(), PathBuf::from("/run/syntra-guardian-auth/agent.sock"));
-        assert_eq!(paths.approval_socket(), PathBuf::from("/run/syntra-guardian-auth/approval.sock"));
+        assert_eq!(
+            paths.config_file(),
+            Path::new("/etc/syntra-guardian/rp-service.toml")
+        );
+        assert_eq!(
+            paths.state_dir(),
+            Path::new("/var/lib/syntra-guardian-auth")
+        );
+        assert_eq!(
+            paths.agent_socket(),
+            PathBuf::from("/run/syntra-guardian-auth/agent.sock")
+        );
+        assert_eq!(
+            paths.approval_socket(),
+            PathBuf::from("/run/syntra-guardian-auth/approval.sock")
+        );
     }
 
     #[test]
     fn service_and_client_uids_must_be_distinct_non_root_identities() {
-        let valid = ServiceConfig { version: 1, agent_uid: 1001, approval_uid: 1002 };
+        let valid = ServiceConfig {
+            version: 1,
+            agent_uid: 1001,
+            approval_uid: 1002,
+        };
         assert!(valid.validate(1003).is_ok());
         assert!(valid.validate(1001).is_err());
         assert!(valid.validate(1002).is_err());
         assert!(valid.validate(0).is_err());
-        assert!(ServiceConfig { version: 1, agent_uid: 1001, approval_uid: 1001 }.validate(1003).is_err());
+        assert!(
+            ServiceConfig {
+                version: 1,
+                agent_uid: 1001,
+                approval_uid: 1001
+            }
+            .validate(1003)
+            .is_err()
+        );
     }
 
     #[test]
