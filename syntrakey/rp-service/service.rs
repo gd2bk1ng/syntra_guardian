@@ -14,8 +14,8 @@ use std::thread;
 use std::time::Duration;
 
 use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
+use crate::protocol::{self, Channel, MAX_FRAME_BYTES, WireRequest, WireResponse};
 use serde::Deserialize;
-use crate::protocol::{self, Channel, WireRequest, WireResponse, MAX_FRAME_BYTES};
 
 pub const CONFIG_PATH: &str = "/etc/syntra-guardian/rp-service.toml";
 const CONFIG_MAX_BYTES: u64 = 4_096;
@@ -417,7 +417,7 @@ fn write_response(stream: &mut UnixStream, response: WireResponse) -> io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{process_request, Channel, WireRequest, WireResponse};
+    use crate::protocol::{Channel, WireRequest, WireResponse, process_request};
 
     const BACKEND: &str = "test-backend";
 
