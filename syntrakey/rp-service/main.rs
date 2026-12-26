@@ -3,7 +3,6 @@
 #[path = "service.rs"]
 mod service;
 
-use std::path::Path;
 use std::process::ExitCode;
 
 use syntrakey_durable_store::DurableStore;
