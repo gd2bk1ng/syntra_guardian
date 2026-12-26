@@ -926,11 +926,7 @@ impl DurableStore {
     ///
     /// `revoked_at` must be sampled by the trusted host coordinator, never supplied
     /// by a browser or other untrusted client.
-    pub fn revoke_principal(
-        &self,
-        principal_id: &str,
-        revoked_at: i64,
-    ) -> Result<(), StoreError> {
+    pub fn revoke_principal(&self, principal_id: &str, revoked_at: i64) -> Result<(), StoreError> {
         if !valid_identifier(principal_id, 128) || revoked_at < 0 {
             return Err(StoreError::InvalidInput("principal revocation"));
         }
@@ -2223,9 +2219,7 @@ mod tests {
         store
             .revoke_credential([0x11_u8; 32], 5)
             .expect("revoke credential");
-        store
-            .revoke_principal("p1", 6)
-            .expect("revoke principal");
+        store.revoke_principal("p1", 6).expect("revoke principal");
         assert!(matches!(
             store.revoke_credential([0x11_u8; 32], 7),
             Err(StoreError::CredentialStateConflict)
@@ -2243,7 +2237,9 @@ mod tests {
             let mapped = statement
                 .query_map([], |row| row.get(0))
                 .expect("query evidence types");
-            mapped.map(|row| row.expect("evidence event type")).collect()
+            mapped
+                .map(|row| row.expect("evidence event type"))
+                .collect()
         };
         assert_eq!(event_types, ["credential_revoked", "principal_revoked"]);
         let trust_epoch: i64 = connection
