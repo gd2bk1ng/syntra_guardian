@@ -727,15 +727,31 @@ impl DurableStore {
         if !valid_identifier(&registration.principal_id, 128) || registration.created_at < 0 {
             return Err(StoreError::InvalidInput("principal registration"));
         }
-        let connection = self
+        let mut connection = self
             .connection
             .lock()
             .map_err(|_| StoreError::Unavailable)?;
-        connection.execute(
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
             "INSERT INTO principals(principal_id, status, created_at)
              VALUES (?1, 'active', ?2)",
             params![registration.principal_id, registration.created_at],
         )?;
+        let created_at = registration.created_at.to_be_bytes();
+        let payload_digest = state_mutation_payload_digest(
+            "principal_created",
+            &[registration.principal_id.as_bytes(), &created_at],
+        );
+        let event_id = format!("principal:{}", registration.principal_id);
+        append_evidence_event(
+            &transaction,
+            &event_id,
+            "principal_created",
+            &registration.principal_id,
+            payload_digest.as_ref(),
+            registration.created_at,
+        )?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -773,6 +789,24 @@ impl DurableStore {
             return Err(StoreError::PrincipalNotActive);
         }
 
+        let public_key_digest = digest(&SHA256, &registration.public_key);
+        let credential_state_digest = digest(&SHA256, &registration.credential_state);
+        let created_at = registration.created_at.to_be_bytes();
+        let sign_count = registration.sign_count.to_be_bytes();
+        let payload_digest = state_mutation_payload_digest(
+            "credential_registered",
+            &[
+                registration.credential_id.as_bytes(),
+                registration.principal_id.as_bytes(),
+                registration.credential_id_digest.as_slice(),
+                public_key_digest.as_ref(),
+                credential_state_digest.as_ref(),
+                &sign_count,
+                &[u8::from(registration.backup_eligible)],
+                &[u8::from(registration.backup_state)],
+                &created_at,
+            ],
+        );
         transaction.execute(
             "INSERT INTO credentials(
                 credential_id, principal_id, credential_id_digest, public_key,
@@ -798,6 +832,15 @@ impl DurableStore {
                 registration.created_at,
                 registration.credential_state,
             ],
+        )?;
+        let event_id = format!("credential:{}", registration.credential_id);
+        append_evidence_event(
+            &transaction,
+            &event_id,
+            "credential_registered",
+            &registration.credential_id,
+            payload_digest.as_ref(),
+            registration.created_at,
         )?;
         transaction.commit()?;
         Ok(())
@@ -918,6 +961,25 @@ impl DurableStore {
             _ => return Err(StoreError::CredentialNotFound),
         }
 
+        let expires_at = challenge.expires_at.to_be_bytes();
+        let created_at = challenge.created_at.to_be_bytes();
+        let trust_epoch = challenge.trust_epoch.to_be_bytes();
+        let payload_digest = state_mutation_payload_digest(
+            "authentication_challenge_created",
+            &[
+                challenge.challenge_id.as_bytes(),
+                challenge.challenge_digest.as_slice(),
+                challenge.principal_id.as_bytes(),
+                challenge.credential_id_digest.as_slice(),
+                challenge.request_id.as_bytes(),
+                challenge.session_id.as_bytes(),
+                challenge.request_digest.as_slice(),
+                challenge.scope_digest.as_slice(),
+                &trust_epoch,
+                &expires_at,
+                &created_at,
+            ],
+        );
         transaction.execute(
             "INSERT INTO approval_challenges(
                 challenge_id, challenge_digest, principal_id, credential_id_digest,
@@ -937,6 +999,15 @@ impl DurableStore {
                 challenge.created_at,
                 challenge.request_digest.as_slice(),
             ],
+        )?;
+        let event_id = format!("challenge:{}", challenge.challenge_id);
+        append_evidence_event(
+            &transaction,
+            &event_id,
+            "authentication_challenge_created",
+            &challenge.challenge_id,
+            payload_digest.as_ref(),
+            challenge.created_at,
         )?;
         transaction.commit()?;
         Ok(())
@@ -1364,6 +1435,16 @@ fn valid_digest(value: &[u8; 32]) -> bool {
 fn append_field(target: &mut Vec<u8>, field: &[u8]) {
     target.extend_from_slice(&(field.len() as u64).to_be_bytes());
     target.extend_from_slice(field);
+}
+
+fn state_mutation_payload_digest(event_type: &str, fields: &[&[u8]]) -> ring::digest::Digest {
+    let mut payload = Vec::new();
+    payload.extend_from_slice(b"syntrakey-state-mutation-v1\0");
+    append_field(&mut payload, event_type.as_bytes());
+    for field in fields {
+        append_field(&mut payload, field);
+    }
+    digest(&SHA256, &payload)
 }
 
 fn authentication_payload_digest(
