@@ -597,9 +597,9 @@ pub struct EvidenceChainHead {
 
 /// A single-connection, single-host durable store.
 ///
-/// The connection is private and serialized. No public method currently
-/// creates authorization events or grants; those operations require a later,
-/// separately reviewed transaction API.
+/// The connection is private and serialized. Authentication allow/deny events
+/// are recorded only by the atomic authentication commit; this crate does not
+/// issue grants or dispatch operations.
 pub struct DurableStore {
     connection: Mutex<Connection>,
     sqlite_version: String,
