@@ -23,8 +23,59 @@ const IO_TIMEOUT: Duration = Duration::from_secs(2);
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const MAX_AGENT_CONNECTIONS: usize = 8;
 const MAX_APPROVAL_CONNECTIONS: usize = 4;
-const AGENT_SOCKET: &str = "/run/syntra-guardian-auth/agent.sock";
-const APPROVAL_SOCKET: &str = "/run/syntra-guardian-auth/approval.sock";
+
+/// Immutable reference deployment paths for the Linux RP service.
+///
+/// There are intentionally no environment-variable or command-line overrides:
+/// deployment-specific paths require a separately reviewed configuration contract.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeploymentPaths {
+    config_file: PathBuf,
+    state_dir: PathBuf,
+    runtime_dir: PathBuf,
+}
+
+impl DeploymentPaths {
+    pub fn reference() -> Self {
+        Self {
+            config_file: PathBuf::from(CONFIG_PATH),
+            state_dir: PathBuf::from("/var/lib/syntra-guardian-auth"),
+            runtime_dir: PathBuf::from("/run/syntra-guardian-auth"),
+        }
+    }
+
+    pub fn validate(&self) -> io::Result<()> {
+        validate_absolute_path(&self.config_file)?;
+        validate_absolute_path(&self.state_dir)?;
+        validate_absolute_path(&self.runtime_dir)?;
+        if self.config_file.file_name().is_none()
+            || self.state_dir.file_name().is_none()
+            || self.runtime_dir.file_name().is_none()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "deployment paths must identify concrete filesystem entries",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn config_file(&self) -> &Path {
+        &self.config_file
+    }
+
+    pub fn state_dir(&self) -> &Path {
+        &self.state_dir
+    }
+
+    fn agent_socket(&self) -> PathBuf {
+        self.runtime_dir.join("agent.sock")
+    }
+
+    fn approval_socket(&self) -> PathBuf {
+        self.runtime_dir.join("approval.sock")
+    }
+}
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -57,8 +108,7 @@ pub enum ConfigError {
     Unavailable,
 }
 
-pub fn load_config(path: &str) -> Result<ServiceConfig, ConfigError> {
-    let path = Path::new(path);
+pub fn load_config(path: &Path) -> Result<ServiceConfig, ConfigError> {
     validate_absolute_path(path).map_err(|_| ConfigError::UntrustedFile)?;
     let parent = path.parent().ok_or(ConfigError::UntrustedFile)?;
     let parent_metadata = fs::symlink_metadata(parent).map_err(|_| ConfigError::Unavailable)?;
@@ -220,12 +270,18 @@ fn bind_socket(path: &Path, service_uid: u32) -> io::Result<BoundSocket> {
     })
 }
 
-pub fn run(config: ServiceConfig, service_uid: u32, backend_id: &'static str) -> io::Result<()> {
+pub fn run(
+    config: ServiceConfig,
+    service_uid: u32,
+    backend_id: &'static str,
+    paths: &DeploymentPaths,
+) -> io::Result<()> {
     config
         .validate(service_uid)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid peer policy"))?;
-    let agent = bind_socket(Path::new(AGENT_SOCKET), service_uid)?;
-    let approval = bind_socket(Path::new(APPROVAL_SOCKET), service_uid)?;
+    paths.validate()?;
+    let agent = bind_socket(&paths.agent_socket(), service_uid)?;
+    let approval = bind_socket(&paths.approval_socket(), service_uid)?;
     let policy = PeerPolicy {
         agent_uid: config.agent_uid,
         approval_uid: config.approval_uid,
@@ -436,6 +492,28 @@ mod tests {
             operation: operation.to_owned(),
             agent_correlation_id: None,
         }
+    }
+
+    #[test]
+    fn reference_deployment_paths_are_absolute_and_normalized() {
+        let paths = DeploymentPaths::reference();
+        assert!(paths.validate().is_ok());
+        assert_eq!(
+            paths.config_file(),
+            Path::new("/etc/syntra-guardian/rp-service.toml")
+        );
+        assert_eq!(
+            paths.state_dir(),
+            Path::new("/var/lib/syntra-guardian-auth")
+        );
+        assert_eq!(
+            paths.agent_socket(),
+            PathBuf::from("/run/syntra-guardian-auth/agent.sock")
+        );
+        assert_eq!(
+            paths.approval_socket(),
+            PathBuf::from("/run/syntra-guardian-auth/approval.sock")
+        );
     }
 
     #[test]
