@@ -4,8 +4,18 @@
 
 ## Purpose
 
-Define the security boundary that must exist before a cryptographically verified WebAuthn assertion can update durable credential state or create an authorization grant. This specification is deliberately ahead of implementation: the current durable-store crate exposes no challenge-consumption, credential-update, grant-issuance, or evidence-append API, and the RP service remains non-authorizing.
+Define the security boundary that must exist before a cryptographically verified WebAuthn assertion can update durable credential state or create an authorization grant. This specification was drafted against the PR #126 schema-v2 base, where the durable store exposed no challenge-consumption, credential-update, grant-issuance, or evidence-append API. Descendant PR #129 now implements typed authentication challenge consumption, credential-state updates, allow/deny events, and atomic evidence append; it still exposes no grant-issuance or operation-dispatch API. The RP service remains non-authorizing.
 
+## Implementation status — 2026-12-26
+
+The following descendant draft checkpoints now implement portions of the original sequence. They remain unmerged and must be reviewed as one dependency chain:
+
+- **PR #120** (`53a8b243e53679e0b3510d4c2a54bc5ed6c756ad`): backend-neutral WebAuthn adapter contract with concrete Rust 1.88/OpenSSL 3 and Rust 1.89+/RustCrypto implementations. The verifier result is opaque and adapter-owned.
+- **PR #129** (`37355c51ad30067837ad30d64419f10224dbd89c`): schema v3 and typed store operations for principal/credential lifecycle, active credential snapshots, challenge creation, atomic authentication allow/deny, revocation, and evidence verification. Authentication state transitions append evidence atomically.
+- **PR #127** (current head at this checkpoint: `c3a78fe0b90d5b57e0df71edf6b6e167a53f605b`): standalone Rust 1.89 RP service startup verifies SQLite integrity and the complete evidence chain before IPC binding. Its Rust 1.88, Rust 1.89, stable, license, and CodeQL Actions checks pass; Rust CodeQL is still running.
+- **Not implemented:** grant issuance, operation-reservation APIs/state transitions, coordinator-to-verifier/store integration, browser ingress, trusted approval confirmation, external anti-rollback anchor, and production side-effect dispatch. The grants and operation-reservations tables are schema groundwork only; no public store methods issue grants or reserve/dispatch operations.
+
+The original sequence below remains the acceptance plan. Completed implementation slices do not close the separate approval, recovery, independent-review, Debian 13/AppArmor, or production-readiness gates.
 ## Trust boundaries
 
 1. **Browser/client input is untrusted.** Browser JSON, credential IDs, ceremony handles, request IDs, correlation IDs, display text, and client-supplied approval flags are never proof of authorization.
