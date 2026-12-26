@@ -2188,7 +2188,7 @@ mod tests {
         let evidence_count: i64 = connection
             .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
             .expect("count evidence events");
-        assert_eq!(evidence_count, 1);
+        assert_eq!(evidence_count, 4);
     }
 
     #[test]
@@ -2333,17 +2333,19 @@ mod tests {
                 .expect("query evidence");
             mapped.map(|row| row.expect("evidence row")).collect()
         };
-        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.len(), 6);
         assert_eq!(rows[0].0, 1);
-        assert_eq!(rows[1].0, 2);
+        assert_eq!(rows[5].0, 6);
         assert_eq!(rows[0].1, vec![0_u8; 32]);
-        assert_eq!(rows[1].1, rows[0].2);
+        for pair in rows.windows(2) {
+            assert_eq!(pair[1].1, pair[0].2);
+        }
         drop(connection);
         let head = store
             .verify_evidence_chain()
             .expect("verify evidence chain");
-        assert_eq!(head.sequence, 2);
-        assert_eq!(head.digest.as_slice(), rows[1].2.as_slice());
+        assert_eq!(head.sequence, 6);
+        assert_eq!(head.digest.as_slice(), rows[5].2.as_slice());
     }
 
     #[test]
