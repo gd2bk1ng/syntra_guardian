@@ -5,7 +5,7 @@ This is the isolated Rust 1.89+ Linux RP-service executable. It is deliberately 
 ## Startup boundary
 
 - The service loads and validates the root-owned configuration.
-- Before binding either Unix socket, it opens the durable store at `/var/lib/syntra-guardian-auth` and runs SQLite integrity inspection.
+- Before binding either Unix socket, it opens the durable store at `/var/lib/syntra-guardian-auth`, runs SQLite integrity inspection, and verifies the complete append-only evidence chain from sequence one through its current head.
 - The systemd unit provisions that path with `StateDirectory=` and mode `0700`, owned by the dedicated service identity.
 - The process retains the store handle for its lifetime. The current durable-store API exposes no raw connection, grant issuance, or authorization operation.
 - The RustCrypto backend is a library dependency only; the executable is owned by this service package.
