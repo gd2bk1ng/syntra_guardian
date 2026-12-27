@@ -37,6 +37,44 @@ class DeploymentCapabilityTests(unittest.TestCase):
         path.write_text('ID="unterminated\n')
         self.assertEqual(CAPABILITIES.probe_os_release(path)["status"], "unknown")
 
+    def test_distribution_scope_distinguishes_target_and_unknown_distros(self) -> None:
+        debian = CAPABILITIES.probe_distribution_scope({
+            "status": "detected", "id": "debian", "version_id": "13"
+        })
+        self.assertEqual(debian["status"], "detected")
+        self.assertIn("not a tested-support claim", debian["detail"])
+        unknown = CAPABILITIES.probe_distribution_scope({
+            "status": "detected", "id": "example-linux", "version_id": "1"
+        })
+        self.assertEqual(unknown["status"], "unsupported")
+        self.assertIn("no compatibility claim", unknown["detail"])
+        old_debian = CAPABILITIES.probe_distribution_scope({
+            "status": "detected", "id": "debian", "version_id": "12"
+        })
+        self.assertEqual(old_debian["status"], "unsupported")
+
+    def test_service_account_disappearing_during_report_is_unknown_not_crash(self) -> None:
+        service = SimpleNamespace(pw_uid=1001, pw_gid=1002)
+        group = SimpleNamespace(gr_gid=1002)
+        calls = 0
+
+        def changing_user_lookup(_: str) -> object:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return service
+            raise KeyError
+
+        report = CAPABILITIES.build_report(
+            self.root,
+            lookup=lambda _: None,
+            user_lookup=changing_user_lookup,
+            group_lookup=lambda _: group,
+        )
+        self.assertEqual(report["identities"]["status"], "unknown")
+        self.assertEqual(report["paths"]["persistent_state"]["status"], "unknown")
+        self.assertFalse(report["authorization_enabled"])
+
     def test_version_command_missing_is_unsupported(self) -> None:
         result = CAPABILITIES.probe_version_command("systemctl", lookup=lambda _: None)
         self.assertEqual(result["status"], "unsupported")
