@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+SCRIPT = Path(__file__).resolve().parents[1] / "syntrakey-deployment-capabilities.py"
+SPEC = importlib.util.spec_from_file_location("syntrakey_deployment_capabilities", SCRIPT)
+assert SPEC is not None and SPEC.loader is not None
+CAPABILITIES = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(CAPABILITIES)
+
+
+class DeploymentCapabilityTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def test_os_release_is_reported_without_executing_shell_content(self) -> None:
+        path = self.root / "os-release"
+        path.write_text('ID=debian\nVERSION_ID="13"\nPRETTY_NAME="Debian GNU/Linux 13"\n')
+        result = CAPABILITIES.probe_os_release(path)
+        self.assertEqual(result["status"], "detected")
+        self.assertEqual(result["id"], "debian")
+        self.assertEqual(result["version_id"], "13")
+
+    def test_malformed_or_missing_os_release_is_unknown(self) -> None:
+        self.assertEqual(CAPABILITIES.probe_os_release(self.root / "missing")["status"], "unknown")
+        path = self.root / "bad"
+        path.write_text('ID="unterminated\n')
+        self.assertEqual(CAPABILITIES.probe_os_release(path)["status"], "unknown")
+
+    def test_version_command_missing_is_unsupported(self) -> None:
+        result = CAPABILITIES.probe_version_command("systemctl", lookup=lambda _: None)
+        self.assertEqual(result["status"], "unsupported")
+
+    def test_version_command_failure_is_unknown(self) -> None:
+        runner = Mock(return_value=subprocess.CompletedProcess([], 1, "", ""))
+        result = CAPABILITIES.probe_version_command(
+            "systemctl", lookup=lambda _: "/usr/bin/systemctl", runner=runner
+        )
+        self.assertEqual(result["status"], "unknown")
+        self.assertEqual(runner.call_args.args[0], ["/usr/bin/systemctl", "--version"])
+        self.assertEqual(runner.call_args.kwargs["timeout"], 3)
+
+    def test_inactive_systemctl_is_detected_not_verified_as_active(self) -> None:
+        runner = Mock(return_value=subprocess.CompletedProcess([], 0, "systemd 257\n", ""))
+        result = CAPABILITIES.probe_service_manager(
+            self.root, lookup=lambda name: "/usr/bin/systemctl" if name == "systemctl" else None,
+            runner=runner,
+        )
+        self.assertEqual(result["status"], "detected")
+        self.assertIn("not active", result["detail"])
+
+    def test_active_systemd_requires_runtime_marker_and_version(self) -> None:
+        runtime = self.root / "run/systemd/system"
+        runtime.mkdir(parents=True)
+        runner = Mock(return_value=subprocess.CompletedProcess([], 0, "systemd 257\n", ""))
+        result = CAPABILITIES.probe_service_manager(
+            self.root, lookup=lambda name: "/usr/bin/systemctl" if name == "systemctl" else None,
+            runner=runner,
+        )
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["manager"], "systemd")
+
+    def test_non_reference_service_manager_is_unsupported(self) -> None:
+        result = CAPABILITIES.probe_service_manager(
+            self.root, lookup=lambda name: "/usr/bin/rc-status" if name == "rc-status" else None
+        )
+        self.assertEqual(result["status"], "unsupported")
+
+    def test_missing_identities_are_unsupported(self) -> None:
+        def missing(_: str) -> object:
+            raise KeyError
+        result = CAPABILITIES.probe_identities(missing, missing)
+        self.assertEqual(result["status"], "unsupported")
+
+    def test_identity_collision_or_wrong_group_is_unsupported(self) -> None:
+        user = lambda _: SimpleNamespace(pw_uid=0, pw_gid=42)
+        group = lambda _: SimpleNamespace(gr_gid=42)
+        self.assertEqual(CAPABILITIES.probe_identities(user, group)["status"], "unsupported")
+
+    def test_missing_and_wrong_mode_paths_are_unsupported(self) -> None:
+        spec = ("/state", "directory", None, 0o700)
+        self.assertEqual(CAPABILITIES.probe_path(self.root, spec, 1000)["status"], "unsupported")
+        path = self.root / "state"
+        path.mkdir(mode=0o755)
+        path.chmod(0o755)
+        self.assertEqual(CAPABILITIES.probe_path(self.root, spec, 1000)["status"], "unsupported")
+
+    def test_symlinked_resource_is_unsupported(self) -> None:
+        target = self.root / "target"
+        target.mkdir()
+        (self.root / "state").symlink_to(target, target_is_directory=True)
+        result = CAPABILITIES.probe_path(
+            self.root, ("/state", "directory", None, 0o700), 1000
+        )
+        self.assertEqual(result["status"], "unsupported")
+
+    def test_mac_unknown_is_not_reported_as_verified(self) -> None:
+        result = CAPABILITIES.probe_mac(self.root)
+        self.assertEqual(result["apparmor"]["status"], "unknown")
+        self.assertEqual(result["selinux"]["status"], "unknown")
+
+    def test_mac_enforcement_states_are_distinguished(self) -> None:
+        apparmor = self.root / "sys/module/apparmor/parameters/enabled"
+        apparmor.parent.mkdir(parents=True)
+        apparmor.write_text("Y\n")
+        selinux = self.root / "sys/fs/selinux/enforce"
+        selinux.parent.mkdir(parents=True)
+        selinux.write_text("0\n")
+        result = CAPABILITIES.probe_mac(self.root)
+        self.assertEqual(result["apparmor"]["status"], "verified")
+        self.assertEqual(result["selinux"]["status"], "unsupported")
+
+    def test_report_declares_read_only_and_non_authorizing(self) -> None:
+        report = CAPABILITIES.build_report(
+            self.root, lookup=lambda _: None,
+            user_lookup=lambda _: (_ for _ in ()).throw(KeyError),
+            group_lookup=lambda _: (_ for _ in ()).throw(KeyError),
+        )
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["authorization_enabled"])
+        self.assertEqual(report["schema_version"], 1)
+        self.assertEqual(report["host"]["os_release"]["status"], "unknown")
+
+
+if __name__ == "__main__":
+    unittest.main()
