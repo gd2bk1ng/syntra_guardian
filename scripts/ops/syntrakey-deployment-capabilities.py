@@ -44,13 +44,9 @@ def probe_os_release(path: Path) -> dict[str, object]:
                 values[key] = parsed[0]
         if not values.get("ID"):
             return item("unknown", "OS release metadata is incomplete")
-        return item(
-            "detected",
-            "OS release metadata read successfully",
-            id=values.get("ID"),
-            version_id=values.get("VERSION_ID"),
-            pretty_name=values.get("PRETTY_NAME"),
-        )
+        return item("detected", "OS release metadata read successfully",
+                    id=values.get("ID"), version_id=values.get("VERSION_ID"),
+                    pretty_name=values.get("PRETTY_NAME"))
     except (OSError, UnicodeError, ValueError):
         return item("unknown", "OS release metadata is unavailable or malformed")
 
@@ -65,23 +61,17 @@ def probe_version_command(
     if executable is None:
         return item("unsupported", f"{name} is not installed")
     try:
-        result = runner(
-            [executable, "--version"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=3,
-            check=False,
-        )
+        result = runner([executable, "--version"], stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                        text=True, timeout=3, check=False)
     except (OSError, subprocess.SubprocessError):
         return item("unknown", f"{name} version could not be queried")
     if result.returncode != 0:
         return item("unknown", f"{name} version query failed")
-    first_line = result.stdout.splitlines()[0] if result.stdout.splitlines() else ""
-    if not first_line:
+    lines = result.stdout.splitlines()
+    if not lines or not lines[0]:
         return item("unknown", f"{name} returned no version information")
-    return item("verified", f"{name} version query succeeded", version=first_line[:160])
+    return item("verified", f"{name} version query succeeded", version=lines[0][:160])
 
 
 def probe_service_manager(
@@ -98,8 +88,7 @@ def probe_service_manager(
                         manager="systemd", version=systemctl.get("version"))
         return item("detected", "systemd runtime is present; systemctl could not be verified",
                     manager="systemd")
-    alternatives = ("rc-status", "runit", "s6-svscan")
-    for name in alternatives:
+    for name in ("rc-status", "runit", "s6-svscan"):
         if lookup(name):
             return item("unsupported", f"{name} indicates a non-reference service manager",
                         manager=name)
@@ -126,7 +115,9 @@ def probe_identities(
     return item("verified", "dedicated non-root service account and IPC group are present")
 
 
-def probe_path(root: Path, spec: tuple[str, str, int | None, int | None], service_uid: int | None) -> dict[str, object]:
+def probe_path(
+    root: Path, spec: tuple[str, str, int | None, int | None], service_uid: int | None
+) -> dict[str, object]:
     relative, kind, fixed_uid, expected_mode = spec
     path = root / relative.lstrip("/")
     try:
@@ -137,10 +128,7 @@ def probe_path(root: Path, spec: tuple[str, str, int | None, int | None], servic
         return item("unknown", f"required {kind} could not be inspected")
     if stat.S_ISLNK(info.st_mode):
         return item("unsupported", "symbolic links are not accepted for this resource")
-    valid_type = (
-        stat.S_ISDIR(info.st_mode) if kind == "directory"
-        else stat.S_ISREG(info.st_mode)
-    )
+    valid_type = stat.S_ISDIR(info.st_mode) if kind == "directory" else stat.S_ISREG(info.st_mode)
     if not valid_type:
         return item("unsupported", f"resource is not a regular {kind}")
     expected_uid = fixed_uid if fixed_uid is not None else service_uid
@@ -152,8 +140,8 @@ def probe_path(root: Path, spec: tuple[str, str, int | None, int | None], servic
         return item("unsupported", "resource permissions do not match the reference deployment")
     if kind == "executable" and not info.st_mode & 0o111:
         return item("unsupported", "service executable has no execute permission")
-    if kind == "file" and (info.st_nlink != 1 or info.st_mode & 0o022):
-        return item("unsupported", "trusted configuration link count or permissions are unsafe")
+    if kind in ("file", "executable") and (info.st_nlink != 1 or info.st_mode & 0o022):
+        return item("unsupported", "root-owned file link count or permissions are unsafe")
     return item("verified", f"resource type, owner, and applicable permissions match: {relative}")
 
 
@@ -162,10 +150,31 @@ def probe_mac(root: Path) -> dict[str, object]:
     apparmor = root / "sys/module/apparmor/parameters/enabled"
     try:
         enabled = apparmor.read_text(encoding="ascii").strip().upper()
-        result["apparmor"] = (
-            item("verified", "AppArmor kernel interface reports enforcing capability available")
-            if enabled == "Y" else item("unsupported", "AppArmor kernel interface reports disabled")
-        )
+        if enabled != "Y":
+            result["apparmor"] = item("unsupported", "AppArmor kernel interface reports disabled")
+        else:
+            profiles = root / "sys/kernel/security/apparmor/profiles"
+            try:
+                lines = profiles.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                result["apparmor"] = item(
+                    "detected", "AppArmor kernel support is enabled; active profile enforcement is unknown"
+                )
+            else:
+                enforcing = [line for line in lines if line.rstrip().endswith("(enforce)")]
+                if enforcing:
+                    result["apparmor"] = item(
+                        "verified", "AppArmor reports one or more enforcing profiles",
+                        enforcing_profile_count=len(enforcing)
+                    )
+                elif lines:
+                    result["apparmor"] = item(
+                        "unsupported", "AppArmor profiles are present but none report enforce mode"
+                    )
+                else:
+                    result["apparmor"] = item(
+                        "unsupported", "AppArmor is enabled but no loaded profiles were reported"
+                    )
     except OSError:
         result["apparmor"] = item("unknown", "AppArmor availability or enforcement state is unknown")
     selinux = root / "sys/fs/selinux/enforce"
@@ -189,13 +198,7 @@ def build_report(
     group_lookup: Callable[[str], object] = grp.getgrnam,
 ) -> dict[str, object]:
     identity = probe_identities(user_lookup, group_lookup)
-    service_uid = None
-    if identity["status"] == "verified":
-        service_uid = user_lookup(SERVICE_USER).pw_uid
-    paths = {
-        name: probe_path(root, spec, service_uid)
-        for name, spec in PATHS.items()
-    }
+    service_uid = user_lookup(SERVICE_USER).pw_uid if identity["status"] == "verified" else None
     return {
         "schema_version": 1,
         "read_only": True,
@@ -206,8 +209,15 @@ def build_report(
         },
         "service_manager": probe_service_manager(root, lookup=lookup, runner=runner),
         "systemd_analyze": probe_version_command("systemd-analyze", lookup=lookup, runner=runner),
+        "systemd_security_features": item(
+            "unknown",
+            "directive-level support and effective sandboxing require native unit acceptance; version alone is insufficient"
+        ),
         "identities": identity,
-        "paths": paths,
+        "paths": {
+            name: probe_path(root, spec, service_uid)
+            for name, spec in PATHS.items()
+        },
         "mandatory_access_control": probe_mac(root),
         "authorization_enabled": False,
         "notes": [
