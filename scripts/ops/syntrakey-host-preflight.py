@@ -48,7 +48,7 @@ def check_directory(path: Path, *, uid: int, mode: int, label: str) -> None:
     except FileNotFoundError:
         report("FAIL", f"{label} is missing: {path}")
         return
-    except OSError:
+    except (OSError, RuntimeError):
         report("FAIL", f"{label} cannot be inspected: {path}")
         return
     if not stat.S_ISDIR(info.st_mode):
@@ -70,7 +70,7 @@ def check_regular_file(path: Path, *, uid: int, label: str, executable: bool = F
     except FileNotFoundError:
         report("FAIL", f"{label} is missing: {path}")
         return False
-    except OSError:
+    except (OSError, RuntimeError):
         report("FAIL", f"{label} cannot be inspected: {path}")
         return False
     valid = stat.S_ISREG(info.st_mode) and info.st_uid == uid and info.st_nlink == 1
@@ -88,7 +88,7 @@ def check_config(service_uid: int) -> None:
     parent = CONFIG.parent
     try:
         parent_info = parent.lstat()
-    except OSError:
+    except (OSError, RuntimeError):
         report("FAIL", f"configuration directory is unavailable: {parent}")
         return
     if (not stat.S_ISDIR(parent_info.st_mode) or parent_info.st_uid != 0
@@ -169,7 +169,17 @@ def main() -> int:
 
     check_regular_file(EXECUTABLE, uid=0, label="installed service executable", executable=True)
 
-    installed_unit = next((path for path in UNIT_CANDIDATES if path.exists()), None)
+    installed_unit = None
+    for candidate in UNIT_CANDIDATES:
+        try:
+            candidate.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            report("FAIL", "systemd unit path cannot be inspected")
+            break
+        installed_unit = candidate
+        break
     if installed_unit is None:
         report("WARN", "systemd unit is not installed in a standard unit directory")
     else:
