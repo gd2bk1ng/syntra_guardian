@@ -13,7 +13,7 @@ Every probe uses one of four states:
 - `unsupported`: a required reference capability/resource is absent, disabled, or incompatible with the current reference contract.
 - `unknown`: the probe could not establish the property. Unknown is never a pass.
 
-The report covers OS release metadata, systemd runtime/version detection, required service account and IPC group, reference configuration/state/runtime/executable path metadata, and AppArmor/SELinux status. It also reports the `systemd-analyze` version utility separately from feature-level security support.
+The report covers OS release metadata, systemd runtime/version detection, required service account and IPC group, reference configuration/state/runtime/executable path metadata, and AppArmor/SELinux status. It also reports the `systemd-analyze` version utility separately from feature-level security support. It classifies Debian 13, Ubuntu, Linux Mint, Fedora, openSUSE Leap/Tumbleweed, and Arch as members of the initial compatibility target matrix; Debian versions other than 13 and distributions outside that matrix are reported as outside scope. Matrix membership is not evidence of tested support or a release compatibility claim.
 
 A detected systemd binary without the active runtime marker is not reported as an active systemd host. A non-reference service manager is reported as unsupported until a separate adapter and acceptance suite exist. AppArmor is verified only when the kernel interface is enabled and at least one loaded profile reports enforce mode. SELinux is verified only when its enforcing interface reports `1`. Missing interfaces remain unknown, not passed. Systemd directive-level support/effective sandboxing remains unknown until native unit acceptance; a version string alone is insufficient.
 
@@ -25,7 +25,7 @@ A detected systemd binary without the active runtime marker is not reported as a
 - `--root` supports isolated filesystem fixtures; it does not chroot and must not be treated as a sandbox.
 - `verified` applies only to the property explicitly probed. It does not prove that the RP service can safely start, that systemd directives are enforced, that MAC policy permits only intended actions, or that authorization is safe.
 - The existing host preflight remains the more focused check for configuration file race defenses and complete pre-start resource validation.
-- Native Debian 13 VM/host acceptance remains outstanding.
+- Native Debian 13 VM/host acceptance remains outstanding. Other target distributions also require their own native acceptance before support can be claimed.
 
 Example:
 
