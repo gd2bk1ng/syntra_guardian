@@ -161,7 +161,7 @@ class HostPreflightConfigIdentityTests(unittest.TestCase):
                 self.assertFalse(valid)
 
     def test_rejects_uid_collisions_with_service_or_other_client(self) -> None:
-        cases = ((1000, 1002, 1000), (1001, 1002, 1000), (1001, 1001, 1000))
+        cases = ((1000, 1002, 1000), (1001, 1000, 1000), (1001, 1001, 1000))
         for agent_uid, approval_uid, service_uid in cases:
             with self.subTest(
                 agent_uid=agent_uid, approval_uid=approval_uid, service_uid=service_uid
