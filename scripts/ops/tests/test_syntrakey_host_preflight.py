@@ -109,12 +109,16 @@ class HostPreflightFilesystemTests(unittest.TestCase):
         self.assertIn("unexpected permissions", result)
         self.assertEqual(PREFLIGHT.failures, 1)
 
-    def test_dangling_symlink_is_not_treated_as_absent(self) -> None:
+    def test_dangling_symlink_is_reported_as_unsafe_file(self) -> None:
         link = self.root / "unit"
         link.symlink_to(self.root / "missing-target")
-        with self.assertRaises(FileNotFoundError):
-            link.resolve(strict=True)
-        self.assertTrue(stat.S_ISLNK(link.lstat().st_mode))
+        result = self.output(
+            lambda: self.assertFalse(
+                PREFLIGHT.check_regular_file(link, uid=os.getuid(), label="unit")
+            )
+        )
+        self.assertIn("missing", result)
+        self.assertEqual(PREFLIGHT.failures, 1)
 
 
 if __name__ == "__main__":
