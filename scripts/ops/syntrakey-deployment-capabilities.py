@@ -193,7 +193,11 @@ def probe_path(
         return item("unsupported", "resource permissions do not match the reference deployment")
     if kind == "executable" and not info.st_mode & 0o111:
         return item("unsupported", "service executable has no execute permission")
-    if kind in ("file", "executable") and (info.st_nlink != 1 or info.st_mode & 0o022):
+    if kind in ("file", "executable") and (
+        info.st_nlink != 1
+        or info.st_mode & 0o022
+        or info.st_mode & (stat.S_ISUID | stat.S_ISGID)
+    ):
         return item("unsupported", "root-owned file link count or permissions are unsafe")
     return item("verified", f"resource type, owner, and applicable permissions match: {relative}")
 
