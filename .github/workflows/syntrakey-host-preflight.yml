@@ -1,0 +1,36 @@
+name: SyntraKey Host Preflight Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/ops/**"
+      - ".github/workflows/syntrakey-host-preflight.yml"
+  pull_request:
+    paths:
+      - "scripts/ops/**"
+      - ".github/workflows/syntrakey-host-preflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syntrakey-host-preflight-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-tests:
+    name: Read-only host preflight unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run standard-library unit tests
+        run: python3 -m unittest discover -s scripts/ops/tests -v
