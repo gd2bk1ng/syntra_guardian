@@ -92,11 +92,22 @@ def check_config(service_uid: int) -> None:
     if not check_regular_file(CONFIG, uid=0, label="trusted configuration"):
         return
     try:
-        info = CONFIG.lstat()
-        if info.st_size > MAX_CONFIG_BYTES:
-            report("FAIL", "trusted configuration exceeds the size limit")
+        before = CONFIG.lstat()
+        if (not stat.S_ISREG(before.st_mode) or before.st_uid != 0
+                or before.st_nlink != 1 or before.st_mode & 0o022
+                or before.st_size > MAX_CONFIG_BYTES):
+            report("FAIL", "trusted configuration type, owner, link count, size, or permissions are unsafe")
             return
-        with CONFIG.open("rb") as handle:
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(CONFIG, flags)
+        with os.fdopen(fd, "rb") as handle:
+            after = os.fstat(handle.fileno())
+            if (not stat.S_ISREG(after.st_mode) or after.st_uid != 0
+                    or after.st_nlink != 1 or after.st_dev != before.st_dev
+                    or after.st_ino != before.st_ino or after.st_mode & 0o022
+                    or after.st_size > MAX_CONFIG_BYTES):
+                report("FAIL", "trusted configuration changed during inspection")
+                return
             raw = handle.read(MAX_CONFIG_BYTES + 1)
         if len(raw) > MAX_CONFIG_BYTES:
             report("FAIL", "trusted configuration exceeds the size limit")
