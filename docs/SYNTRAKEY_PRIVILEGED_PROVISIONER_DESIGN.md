@@ -10,7 +10,7 @@ The existing systemd unit remains unchanged. The provisioner is a separate, expl
 
 ### Goals
 
-- Prepare only the documented service identity, IPC group, trusted configuration location, persistent-state directory, runtime-directory policy, executable location, and selected supervisor artifact.
+- Prepare only the documented service identity, IPC group, trusted configuration location, persistent-state directory, runtime-directory policy, executable location, and selected supervisor artifact. Install trusted configuration only from an explicit administrator-supplied input and only when the destination is absent.
 - Make every proposed change inspectable before privileged application.
 - Reject identity collisions, unsafe filesystem objects, unsupported host capabilities, ambiguous state, and stale plans.
 - Preserve all pre-existing durable state and administrator-controlled configuration by default.
@@ -98,6 +98,7 @@ The initial allowlist is intentionally small:
 | `identity.ensure_service_account` | Create the dedicated service account only when absent | Reject existing UID/name collisions; fixed non-login attributes; verify after creation |
 | `identity.ensure_ipc_group` | Create the dedicated IPC group only when absent | Reject conflicting name/GID; do not add arbitrary members |
 | `directory.ensure_config_parent` | Create the fixed configuration parent only when absent | Verify every ancestor; no symlinks; root ownership and restrictive mode |
+| `file.install_trusted_config` | Install an explicitly supplied, validated configuration only when the fixed destination is absent | Bind source bytes to the plan digest; validate exact schema and distinct non-root client UIDs; never overwrite an existing file |
 | `directory.ensure_state` | Create the fixed state directory only when absent | Never replace or recursively modify an existing directory; preserve all contents |
 | `directory.ensure_runtime_policy` | Configure the fixed runtime directory through the selected supported supervisor | Do not manually delete stale paths or sockets; verify runtime recreation behavior |
 | `file.install_service_executable` | Install a separately supplied, verified build artifact at the fixed path | Verify artifact digest and provenance input; fixed owner/group/mode; atomic same-filesystem installation |
@@ -146,7 +147,7 @@ Each operation must have a bounded state transition and a durable or reconstruct
 Recovery rules:
 
 - A resource created by the current invocation may be retained if it is safe and matches the intended post-state; a later run validates and continues.
-- A partially written executable or configuration artifact must not become visible at the final path. Use temporary same-filesystem files, fsync where required, verify, then atomic rename.
+- A partially written executable or trusted-configuration artifact must not become visible at the final path. Use temporary same-filesystem files, fsync where required, verify, then atomic rename. The trusted configuration source is an explicit administrator-supplied input; its bytes and strict schema are checked against the plan before installation. An existing destination is never overwritten.
 - If a newly created account/group or directory cannot be safely completed, report the partial state. Do not automatically delete it; cleanup is a separate explicitly reviewed operation.
 - Existing resources are never removed or replaced to make a rerun succeed.
 - A changed precondition, uncertain ownership, interrupted atomic installation, or ambiguous result stops the sequence.
