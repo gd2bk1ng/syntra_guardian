@@ -20,7 +20,7 @@ A detected systemd binary without the active runtime marker is not reported as a
 ## Safety and limitations
 
 - Read-only: no account/group changes, filesystem creation/deletion, chmod/chown, repair, service start/stop/reload, or persistent-store access.
-- Version probes invoke only the selected executable with `--version`, bounded by a three-second timeout, with no shell and no stdin.
+- Version probes invoke only a selected absolute executable that is root-owned, regular, single-linked, executable, not group/world-writable, not setuid/setgid, and located beneath root-owned non-writable directories. They use only `--version`, are bounded by a three-second timeout, and receive no shell or stdin. An untrusted PATH result is rejected without execution.
 - JSON contains status and bounded diagnostic details, not trusted configuration contents or credential material.
 - `--root` supports isolated filesystem fixtures; it does not chroot and must not be treated as a sandbox.
 - `verified` applies only to the property explicitly probed. It does not prove that the RP service can safely start, that systemd directives are enforced, that MAC policy permits only intended actions, or that authorization is safe.
