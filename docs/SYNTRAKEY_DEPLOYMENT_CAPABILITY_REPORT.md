@@ -13,9 +13,9 @@ Every probe uses one of four states:
 - `unsupported`: a required reference capability/resource is absent, disabled, or incompatible with the current reference contract.
 - `unknown`: the probe could not establish the property. Unknown is never a pass.
 
-The report covers OS release metadata, systemd/runtime detection, the `systemd-analyze` version command, required service account and IPC group, reference configuration/state/runtime/executable path metadata, and AppArmor/SELinux enforcement interfaces.
+The report covers OS release metadata, systemd runtime/version detection, required service account and IPC group, reference configuration/state/runtime/executable path metadata, and AppArmor/SELinux status. It also reports the `systemd-analyze` version utility separately from feature-level security support.
 
-A detected systemd binary without the active runtime marker is not reported as an active systemd host. A non-reference service manager is reported as unsupported until a separate adapter and acceptance suite exist. AppArmor/SELinux unknown or disabled states are not treated as verified protection.
+A detected systemd binary without the active runtime marker is not reported as an active systemd host. A non-reference service manager is reported as unsupported until a separate adapter and acceptance suite exist. AppArmor is verified only when the kernel interface is enabled and at least one loaded profile reports enforce mode. SELinux is verified only when its enforcing interface reports `1`. Missing interfaces remain unknown, not passed. Systemd directive-level support/effective sandboxing remains unknown until native unit acceptance; a version string alone is insufficient.
 
 ## Safety and limitations
 
