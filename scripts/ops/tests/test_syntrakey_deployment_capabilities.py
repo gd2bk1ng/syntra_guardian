@@ -72,7 +72,7 @@ class DeploymentCapabilityTests(unittest.TestCase):
             group_lookup=lambda _: group,
         )
         self.assertEqual(report["identities"]["status"], "unknown")
-        self.assertEqual(report["paths"]["persistent_state"]["status"], "unknown")
+        self.assertIn("changed during report collection", report["identities"]["detail"])
         self.assertFalse(report["authorization_enabled"])
 
     def test_version_command_missing_is_unsupported(self) -> None:
