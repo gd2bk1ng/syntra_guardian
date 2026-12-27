@@ -79,10 +79,20 @@ class DeploymentCapabilityTests(unittest.TestCase):
         result = CAPABILITIES.probe_version_command("systemctl", lookup=lambda _: None)
         self.assertEqual(result["status"], "unsupported")
 
+    def test_untrusted_version_executable_is_not_run(self) -> None:
+        runner = Mock()
+        result = CAPABILITIES.probe_version_command(
+            "systemctl", lookup=lambda _: "/tmp/systemctl", runner=runner,
+            executable_check=lambda _: False,
+        )
+        self.assertEqual(result["status"], "unsupported")
+        runner.assert_not_called()
+
     def test_version_command_failure_is_unknown(self) -> None:
         runner = Mock(return_value=subprocess.CompletedProcess([], 1, "", ""))
         result = CAPABILITIES.probe_version_command(
-            "systemctl", lookup=lambda _: "/usr/bin/systemctl", runner=runner
+            "systemctl", lookup=lambda _: "/usr/bin/systemctl", runner=runner,
+            executable_check=lambda _: True,
         )
         self.assertEqual(result["status"], "unknown")
         self.assertEqual(runner.call_args.args[0], ["/usr/bin/systemctl", "--version"])
@@ -92,7 +102,7 @@ class DeploymentCapabilityTests(unittest.TestCase):
         runner = Mock(return_value=subprocess.CompletedProcess([], 0, "systemd 257\n", ""))
         result = CAPABILITIES.probe_service_manager(
             self.root, lookup=lambda name: "/usr/bin/systemctl" if name == "systemctl" else None,
-            runner=runner,
+            runner=runner, executable_check=lambda _: True,
         )
         self.assertEqual(result["status"], "detected")
         self.assertIn("not active", result["detail"])
@@ -102,7 +112,7 @@ class DeploymentCapabilityTests(unittest.TestCase):
         runner = Mock(return_value=subprocess.CompletedProcess([], 0, "systemd 257\n", ""))
         result = CAPABILITIES.probe_service_manager(
             self.root, lookup=lambda name: "/usr/bin/systemctl" if name == "systemctl" else None,
-            runner=runner,
+            runner=runner, executable_check=lambda _: True,
         )
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["manager"], "systemd")
@@ -116,7 +126,7 @@ class DeploymentCapabilityTests(unittest.TestCase):
         runner = Mock(return_value=subprocess.CompletedProcess([], 0, "systemd 257\\n", ""))
         result = CAPABILITIES.probe_service_manager(
             self.root, lookup=lambda name: "/usr/bin/systemctl" if name == "systemctl" else None,
-            runner=runner,
+            runner=runner, executable_check=lambda _: True,
         )
         self.assertEqual(result["status"], "unknown")
         self.assertIn("symbolic link", result["detail"])
