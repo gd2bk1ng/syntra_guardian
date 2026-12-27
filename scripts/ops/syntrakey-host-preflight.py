@@ -41,6 +41,9 @@ def report(level: str, message: str) -> None:
 
 def check_directory(path: Path, *, uid: int, mode: int, label: str) -> None:
     try:
+        if path.resolve(strict=True) != path:
+            report("FAIL", f"{label} path contains a symbolic link: {path}")
+            return
         info = path.lstat()
     except FileNotFoundError:
         report("FAIL", f"{label} is missing: {path}")
@@ -60,6 +63,9 @@ def check_directory(path: Path, *, uid: int, mode: int, label: str) -> None:
 
 def check_regular_file(path: Path, *, uid: int, label: str, executable: bool = False) -> bool:
     try:
+        if path.resolve(strict=True) != path:
+            report("FAIL", f"{label} path contains a symbolic link: {path}")
+            return False
         info = path.lstat()
     except FileNotFoundError:
         report("FAIL", f"{label} is missing: {path}")
@@ -86,7 +92,7 @@ def check_config(service_uid: int) -> None:
         report("FAIL", f"configuration directory is unavailable: {parent}")
         return
     if (not stat.S_ISDIR(parent_info.st_mode) or parent_info.st_uid != 0
-            or parent_info.st_mode & 0o022):
+            or parent_info.st_mode & 0o022 or parent.resolve(strict=True) != parent):
         report("FAIL", "configuration directory ownership or permissions are unsafe")
         return
     if not check_regular_file(CONFIG, uid=0, label="trusted configuration"):
