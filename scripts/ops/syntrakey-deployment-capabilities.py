@@ -83,15 +83,49 @@ def probe_distribution_scope(os_release: dict[str, object]) -> dict[str, object]
     )
 
 
+def is_trusted_executable(executable: str) -> bool:
+    path = Path(executable)
+    if not path.is_absolute():
+        return False
+    try:
+        info = path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != 0
+            or info.st_nlink != 1
+            or not info.st_mode & 0o111
+            or info.st_mode & (0o022 | stat.S_ISUID | stat.S_ISGID)
+        ):
+            return False
+        parent = path.parent
+        while True:
+            parent_info = parent.lstat()
+            if (
+                not stat.S_ISDIR(parent_info.st_mode)
+                or parent_info.st_uid != 0
+                or parent_info.st_mode & 0o022
+            ):
+                return False
+            if parent == parent.parent:
+                break
+            parent = parent.parent
+    except OSError:
+        return False
+    return True
+
+
 def probe_version_command(
     name: str,
     *,
     lookup: Callable[[str], str | None] = shutil.which,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    executable_check: Callable[[str], bool] = is_trusted_executable,
 ) -> dict[str, object]:
     executable = lookup(name)
     if executable is None:
         return item("unsupported", f"{name} is not installed")
+    if not executable_check(executable):
+        return item("unsupported", f"{name} executable is not a trusted root-owned system binary")
     try:
         result = runner([executable, "--version"], stdin=subprocess.DEVNULL,
                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -111,9 +145,12 @@ def probe_service_manager(
     *,
     lookup: Callable[[str], str | None] = shutil.which,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    executable_check: Callable[[str], bool] = is_trusted_executable,
 ) -> dict[str, object]:
     systemd_runtime = root / "run/systemd/system"
-    systemctl = probe_version_command("systemctl", lookup=lookup, runner=runner)
+    systemctl = probe_version_command(
+        "systemctl", lookup=lookup, runner=runner, executable_check=executable_check
+    )
     runtime_parent = root
     for component in Path("run/systemd").parts:
         runtime_parent = runtime_parent / component
@@ -264,6 +301,7 @@ def build_report(
     *,
     lookup: Callable[[str], str | None] = shutil.which,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    executable_check: Callable[[str], bool] = is_trusted_executable,
     user_lookup: Callable[[str], object] = pwd.getpwnam,
     group_lookup: Callable[[str], object] = grp.getgrnam,
 ) -> dict[str, object]:
@@ -284,8 +322,12 @@ def build_report(
             "python": item("detected", "Python runtime executing the report",
                            version=os.sys.version.split()[0]),
         },
-        "service_manager": probe_service_manager(root, lookup=lookup, runner=runner),
-        "systemd_analyze": probe_version_command("systemd-analyze", lookup=lookup, runner=runner),
+        "service_manager": probe_service_manager(
+            root, lookup=lookup, runner=runner, executable_check=executable_check
+        ),
+        "systemd_analyze": probe_version_command(
+            "systemd-analyze", lookup=lookup, runner=runner, executable_check=executable_check
+        ),
         "systemd_security_features": item(
             "unknown",
             "directive-level support and effective sandboxing require native unit acceptance; version alone is insufficient"
