@@ -60,8 +60,7 @@ class DeploymentCapabilityTests(unittest.TestCase):
         self.assertIn("not active", result["detail"])
 
     def test_active_systemd_requires_runtime_marker_and_version(self) -> None:
-        runtime = self.root / "run/systemd/system"
-        runtime.mkdir(parents=True)
+        (self.root / "run/systemd/system").mkdir(parents=True)
         runner = Mock(return_value=subprocess.CompletedProcess([], 0, "systemd 257\n", ""))
         result = CAPABILITIES.probe_service_manager(
             self.root, lookup=lambda name: "/usr/bin/systemctl" if name == "systemctl" else None,
@@ -109,15 +108,25 @@ class DeploymentCapabilityTests(unittest.TestCase):
         self.assertEqual(result["apparmor"]["status"], "unknown")
         self.assertEqual(result["selinux"]["status"], "unknown")
 
-    def test_mac_enforcement_states_are_distinguished(self) -> None:
-        apparmor = self.root / "sys/module/apparmor/parameters/enabled"
-        apparmor.parent.mkdir(parents=True)
-        apparmor.write_text("Y\n")
+    def test_apparmor_kernel_enabled_without_profile_list_is_only_detected(self) -> None:
+        enabled = self.root / "sys/module/apparmor/parameters/enabled"
+        enabled.parent.mkdir(parents=True)
+        enabled.write_text("Y\n")
+        self.assertEqual(CAPABILITIES.probe_mac(self.root)["apparmor"]["status"], "detected")
+
+    def test_mac_profile_and_selinux_enforcement_states_are_distinguished(self) -> None:
+        enabled = self.root / "sys/module/apparmor/parameters/enabled"
+        enabled.parent.mkdir(parents=True)
+        enabled.write_text("Y\n")
+        profiles = self.root / "sys/kernel/security/apparmor/profiles"
+        profiles.parent.mkdir(parents=True)
+        profiles.write_text("syntra-guardian (enforce)\nother (complain)\n")
         selinux = self.root / "sys/fs/selinux/enforce"
         selinux.parent.mkdir(parents=True)
         selinux.write_text("0\n")
         result = CAPABILITIES.probe_mac(self.root)
         self.assertEqual(result["apparmor"]["status"], "verified")
+        self.assertEqual(result["apparmor"]["enforcing_profile_count"], 1)
         self.assertEqual(result["selinux"]["status"], "unsupported")
 
     def test_report_declares_read_only_and_non_authorizing(self) -> None:
@@ -130,6 +139,7 @@ class DeploymentCapabilityTests(unittest.TestCase):
         self.assertFalse(report["authorization_enabled"])
         self.assertEqual(report["schema_version"], 1)
         self.assertEqual(report["host"]["os_release"]["status"], "unknown")
+        self.assertEqual(report["systemd_security_features"]["status"], "unknown")
 
 
 if __name__ == "__main__":
