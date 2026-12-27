@@ -121,6 +121,18 @@ class DeploymentCapabilityTests(unittest.TestCase):
         self.assertEqual(result["status"], "unknown")
         self.assertIn("symbolic link", result["detail"])
 
+    def test_symlinked_systemd_runtime_parent_is_not_verified(self) -> None:
+        target = self.root / "real-run"
+        (target / "systemd/system").mkdir(parents=True)
+        (self.root / "run").symlink_to(target, target_is_directory=True)
+        runner = Mock(return_value=subprocess.CompletedProcess([], 0, "systemd 257\\n", ""))
+        result = CAPABILITIES.probe_service_manager(
+            self.root, lookup=lambda name: "/usr/bin/systemctl" if name == "systemctl" else None,
+            runner=runner,
+        )
+        self.assertEqual(result["status"], "unknown")
+        self.assertIn("parent path", result["detail"])
+
     def test_non_reference_service_manager_is_unsupported(self) -> None:
         result = CAPABILITIES.probe_service_manager(
             self.root, lookup=lambda name: "/usr/bin/rc-status" if name == "rc-status" else None
