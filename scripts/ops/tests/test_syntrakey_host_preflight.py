@@ -121,5 +121,63 @@ class HostPreflightFilesystemTests(unittest.TestCase):
         self.assertEqual(PREFLIGHT.failures, 1)
 
 
+class HostPreflightConfigIdentityTests(unittest.TestCase):
+    def test_accepts_exact_schema_and_distinct_positive_uids(self) -> None:
+        valid, reason = PREFLIGHT.validate_config_identity(
+            {"version": 1, "agent_uid": 1001, "approval_uid": 1002}, 1000
+        )
+        self.assertTrue(valid, reason)
+
+    def test_rejects_missing_or_extra_configuration_fields(self) -> None:
+        cases = (
+            {"version": 1, "agent_uid": 1001},
+            {"version": 1, "agent_uid": 1001, "approval_uid": 1002, "extra": 1},
+        )
+        for data in cases:
+            with self.subTest(data=data):
+                valid, _ = PREFLIGHT.validate_config_identity(data, 1000)
+                self.assertFalse(valid)
+
+    def test_rejects_boolean_values_even_though_bool_is_an_int_subclass(self) -> None:
+        data = {"version": True, "agent_uid": 1001, "approval_uid": 1002}
+        valid, reason = PREFLIGHT.validate_config_identity(data, 1000)
+        self.assertFalse(valid)
+        self.assertIn("integers", reason)
+
+    def test_rejects_unsupported_version(self) -> None:
+        valid, reason = PREFLIGHT.validate_config_identity(
+            {"version": 2, "agent_uid": 1001, "approval_uid": 1002}, 1000
+        )
+        self.assertFalse(valid)
+        self.assertIn("version", reason)
+
+    def test_rejects_zero_and_negative_client_uids(self) -> None:
+        for agent_uid, approval_uid in ((0, 1002), (-1, 1002), (1001, 0), (1001, -2)):
+            with self.subTest(agent_uid=agent_uid, approval_uid=approval_uid):
+                valid, _ = PREFLIGHT.validate_config_identity(
+                    {"version": 1, "agent_uid": agent_uid, "approval_uid": approval_uid},
+                    1000,
+                )
+                self.assertFalse(valid)
+
+    def test_rejects_uid_collisions_with_service_or_other_client(self) -> None:
+        cases = ((1000, 1002, 1000), (1001, 1000, 1000), (1001, 1001, 1000))
+        for agent_uid, approval_uid, service_uid in cases:
+            with self.subTest(
+                agent_uid=agent_uid, approval_uid=approval_uid, service_uid=service_uid
+            ):
+                valid, _ = PREFLIGHT.validate_config_identity(
+                    {"version": 1, "agent_uid": agent_uid, "approval_uid": approval_uid},
+                    service_uid,
+                )
+                self.assertFalse(valid)
+
+    def test_rejects_non_mapping_configuration(self) -> None:
+        for data in (None, [], "version=1"):
+            with self.subTest(data=data):
+                valid, _ = PREFLIGHT.validate_config_identity(data, 1000)
+                self.assertFalse(valid)
+
+
 if __name__ == "__main__":
     unittest.main()

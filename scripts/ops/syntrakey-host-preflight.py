@@ -84,6 +84,24 @@ def check_regular_file(path: Path, *, uid: int, label: str, executable: bool = F
     return True
 
 
+def validate_config_identity(data: object, service_uid: int) -> tuple[bool, str]:
+    """Validate the complete trusted-config schema and distinct non-root UIDs."""
+    if not isinstance(data, dict) or set(data) != {"version", "agent_uid", "approval_uid"}:
+        return False, "trusted configuration fields do not match the required schema"
+    version = data["version"]
+    agent_uid = data["agent_uid"]
+    approval_uid = data["approval_uid"]
+    if not all(type(value) is int for value in (version, agent_uid, approval_uid)):
+        return False, "trusted configuration identity values must be integers"
+    if version != 1:
+        return False, "trusted configuration version is unsupported"
+    if agent_uid <= 0 or approval_uid <= 0:
+        return False, "trusted configuration client UIDs must be non-root positive integers"
+    if len({service_uid, agent_uid, approval_uid}) != 3:
+        return False, "trusted configuration service, agent, and approval UIDs must be distinct"
+    return True, "trusted configuration schema and UID separation are valid"
+
+
 def check_config(service_uid: int) -> None:
     parent = CONFIG.parent
     try:
@@ -122,20 +140,12 @@ def check_config(service_uid: int) -> None:
     except (OSError, UnicodeError, tomllib.TOMLDecodeError):
         report("FAIL", "trusted configuration cannot be safely parsed")
         return
-    if set(data) != {"version", "agent_uid", "approval_uid"}:
-        report("FAIL", "trusted configuration fields do not match the required schema")
+    valid, reason = validate_config_identity(data, service_uid)
+    if not valid:
+        report("FAIL", reason)
         return
-    try:
-        version = data["version"]
-        agent_uid = data["agent_uid"]
-        approval_uid = data["approval_uid"]
-        values_are_ints = all(type(value) is int for value in (version, agent_uid, approval_uid))
-    except (KeyError, TypeError):
-        values_are_ints = False
-    if (not values_are_ints or version != 1 or agent_uid <= 0 or approval_uid <= 0
-            or len({service_uid, agent_uid, approval_uid}) != 3):
-        report("FAIL", "trusted configuration identity policy is invalid")
-        return
+    agent_uid = data["agent_uid"]
+    approval_uid = data["approval_uid"]
     for uid, label in ((agent_uid, "agent"), (approval_uid, "approval client")):
         try:
             pwd.getpwuid(uid)
