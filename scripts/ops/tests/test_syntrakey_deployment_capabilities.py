@@ -146,6 +146,16 @@ class DeploymentCapabilityTests(unittest.TestCase):
         path.chmod(0o755)
         self.assertEqual(CAPABILITIES.probe_path(self.root, spec, 1000)["status"], "unsupported")
 
+    def test_privileged_executable_mode_bits_are_unsupported(self) -> None:
+        executable = self.root / "service"
+        executable.write_text("#!/bin/sh\\n")
+        executable.chmod(0o4755)
+        result = CAPABILITIES.probe_path(
+            self.root, ("/service", "executable", executable.stat().st_uid, None), None
+        )
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("permissions are unsafe", result["detail"])
+
     def test_symlinked_parent_path_component_is_unsupported(self) -> None:
         real = self.root / "real-var-lib"
         real.mkdir()
