@@ -114,7 +114,15 @@ def probe_service_manager(
 ) -> dict[str, object]:
     systemd_runtime = root / "run/systemd/system"
     systemctl = probe_version_command("systemctl", lookup=lookup, runner=runner)
-    if systemd_runtime.is_dir():
+    try:
+        runtime_info = systemd_runtime.lstat()
+    except FileNotFoundError:
+        runtime_info = None
+    except OSError:
+        return item("unknown", "systemd runtime marker could not be inspected")
+    if runtime_info is not None and stat.S_ISLNK(runtime_info.st_mode):
+        return item("unknown", "systemd runtime marker is a symbolic link; active manager cannot be verified")
+    if runtime_info is not None and stat.S_ISDIR(runtime_info.st_mode):
         if systemctl["status"] == "verified":
             return item("verified", "systemd runtime and systemctl version are present",
                         manager="systemd", version=systemctl.get("version"))
@@ -152,6 +160,19 @@ def probe_path(
 ) -> dict[str, object]:
     relative, kind, fixed_uid, expected_mode = spec
     path = root / relative.lstrip("/")
+    parent = root
+    for component in Path(relative.lstrip("/")).parts[:-1]:
+        parent = parent / component
+        try:
+            parent_info = parent.lstat()
+        except FileNotFoundError:
+            break
+        except OSError:
+            return item("unknown", "a parent path component could not be inspected")
+        if stat.S_ISLNK(parent_info.st_mode):
+            return item("unsupported", "symbolic links in parent path components are not accepted")
+        if not stat.S_ISDIR(parent_info.st_mode):
+            return item("unsupported", "a parent path component is not a directory")
     try:
         info = path.lstat()
     except FileNotFoundError:
