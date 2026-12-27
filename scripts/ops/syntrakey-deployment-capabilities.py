@@ -114,6 +114,19 @@ def probe_service_manager(
 ) -> dict[str, object]:
     systemd_runtime = root / "run/systemd/system"
     systemctl = probe_version_command("systemctl", lookup=lookup, runner=runner)
+    runtime_parent = root
+    for component in Path("run/systemd").parts:
+        runtime_parent = runtime_parent / component
+        try:
+            parent_info = runtime_parent.lstat()
+        except FileNotFoundError:
+            break
+        except OSError:
+            return item("unknown", "systemd runtime parent path could not be inspected")
+        if stat.S_ISLNK(parent_info.st_mode):
+            return item("unknown", "systemd runtime parent path contains a symbolic link")
+        if not stat.S_ISDIR(parent_info.st_mode):
+            return item("unknown", "systemd runtime parent path is not a directory")
     try:
         runtime_info = systemd_runtime.lstat()
     except FileNotFoundError:
