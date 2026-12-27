@@ -51,6 +51,38 @@ def probe_os_release(path: Path) -> dict[str, object]:
         return item("unknown", "OS release metadata is unavailable or malformed")
 
 
+INITIAL_TARGET_DISTRIBUTIONS = {
+    "debian", "ubuntu", "linuxmint", "fedora",
+    "opensuse-leap", "opensuse-tumbleweed", "arch",
+}
+
+
+def probe_distribution_scope(os_release: dict[str, object]) -> dict[str, object]:
+    if os_release.get("status") != "detected":
+        return item("unknown", "distribution scope cannot be classified without OS release metadata")
+    distro_id = str(os_release.get("id", "")).lower()
+    version_id = str(os_release.get("version_id") or "")
+    if distro_id not in INITIAL_TARGET_DISTRIBUTIONS:
+        return item(
+            "unsupported",
+            "distribution is outside the initial compatibility target matrix; no compatibility claim is made",
+            distribution_id=distro_id,
+        )
+    if distro_id == "debian" and version_id != "13":
+        return item(
+            "unsupported",
+            "only Debian 13 is in the initial compatibility target matrix; no compatibility claim is made",
+            distribution_id=distro_id,
+            version_id=version_id,
+        )
+    return item(
+        "detected",
+        "distribution is named in the initial compatibility target matrix; this is not a tested-support claim",
+        distribution_id=distro_id,
+        version_id=version_id,
+    )
+
+
 def probe_version_command(
     name: str,
     *,
@@ -198,12 +230,19 @@ def build_report(
     group_lookup: Callable[[str], object] = grp.getgrnam,
 ) -> dict[str, object]:
     identity = probe_identities(user_lookup, group_lookup)
-    service_uid = user_lookup(SERVICE_USER).pw_uid if identity["status"] == "verified" else None
+    service_uid = None
+    if identity["status"] == "verified":
+        try:
+            service_uid = user_lookup(SERVICE_USER).pw_uid
+        except KeyError:
+            identity = item("unknown", "service account changed during report collection")
+    os_release = probe_os_release(root / "etc/os-release")
     return {
         "schema_version": 1,
         "read_only": True,
         "host": {
-            "os_release": probe_os_release(root / "etc/os-release"),
+            "os_release": os_release,
+            "distribution_scope": probe_distribution_scope(os_release),
             "python": item("detected", "Python runtime executing the report",
                            version=os.sys.version.split()[0]),
         },
