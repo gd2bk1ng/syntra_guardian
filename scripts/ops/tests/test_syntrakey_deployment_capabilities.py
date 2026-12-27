@@ -107,6 +107,20 @@ class DeploymentCapabilityTests(unittest.TestCase):
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["manager"], "systemd")
 
+    def test_symlinked_systemd_runtime_marker_is_not_verified(self) -> None:
+        target = self.root / "real-systemd"
+        target.mkdir()
+        runtime_parent = self.root / "run/systemd"
+        runtime_parent.mkdir(parents=True)
+        (runtime_parent / "system").symlink_to(target, target_is_directory=True)
+        runner = Mock(return_value=subprocess.CompletedProcess([], 0, "systemd 257\\n", ""))
+        result = CAPABILITIES.probe_service_manager(
+            self.root, lookup=lambda name: "/usr/bin/systemctl" if name == "systemctl" else None,
+            runner=runner,
+        )
+        self.assertEqual(result["status"], "unknown")
+        self.assertIn("symbolic link", result["detail"])
+
     def test_non_reference_service_manager_is_unsupported(self) -> None:
         result = CAPABILITIES.probe_service_manager(
             self.root, lookup=lambda name: "/usr/bin/rc-status" if name == "rc-status" else None
@@ -131,6 +145,18 @@ class DeploymentCapabilityTests(unittest.TestCase):
         path.mkdir(mode=0o755)
         path.chmod(0o755)
         self.assertEqual(CAPABILITIES.probe_path(self.root, spec, 1000)["status"], "unsupported")
+
+    def test_symlinked_parent_path_component_is_unsupported(self) -> None:
+        real = self.root / "real-var-lib"
+        real.mkdir()
+        (self.root / "var").mkdir()
+        (self.root / "var/lib").symlink_to(real, target_is_directory=True)
+        (real / "state").mkdir(mode=0o700)
+        result = CAPABILITIES.probe_path(
+            self.root, ("/var/lib/state", "directory", None, 0o700), 1000
+        )
+        self.assertEqual(result["status"], "unsupported")
+        self.assertIn("parent path", result["detail"])
 
     def test_symlinked_resource_is_unsupported(self) -> None:
         target = self.root / "target"
