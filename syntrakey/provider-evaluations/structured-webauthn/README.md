@@ -86,7 +86,12 @@ audit the generated lockfile; any advisory blocks this evaluation.
   tests remain outstanding.
 - The Rust unit/conformance tests cover API wiring, configuration rejection,
   envelope bounds, raw challenge mapping, malformed registration input,
-  cancellation, and ceremony type separation.
+  cancellation, and ceremony type separation. The shared conformance crate also
+  starts 32 registration ceremonies from synchronized concurrent callers and
+  checks that every ceremony ID and raw challenge is unique, every options
+  challenge maps byte-for-byte, and all pending test ceremonies are cleaned up.
+  This is a bounded concurrency-isolation check, not a throughput benchmark or
+  a concurrent finish/replay race test.
 - A separate test-only browser bridge is enabled by the `browser-harness`
   Cargo feature. Its CI job runs Chromium's DevTools Protocol virtual CTAP2
   authenticator through the browser's native `navigator.credentials.create`
@@ -110,7 +115,8 @@ audit the generated lockfile; any advisory blocks this evaluation.
   authorization.
 - The virtual authenticator is a deterministic software test device, not a
   physical security key and not a FIDO certification test. Native YubiKey
-  acceptance remains separate. Concurrency stress, real-device diversity,
+  acceptance remains separate. Concurrent completion/replay races, broader
+  concurrency stress, real-device diversity,
   credential migration across provider implementations, backup/restore,
   restart recovery, and cross-provider compatibility remain outstanding.
 - No independent security review or formal verification is claimed.
