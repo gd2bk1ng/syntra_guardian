@@ -61,7 +61,7 @@ fn main() -> ExitCode {
 
     // Open and validate durable state before accepting any local IPC traffic.
     // The handle stays alive for the service lifetime; no authorization API is exposed.
-    let _store = match DurableStore::open(paths.state_dir()) {
+    let _store = match DurableStore::open_existing(paths.state_dir()) {
         Ok(store) => store,
         Err(_) => {
             eprintln!("syntrakey-rp-service: durable state unavailable or unsafe");
