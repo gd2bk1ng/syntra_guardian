@@ -95,11 +95,19 @@ audit the generated lockfile; any advisory blocks this evaluation.
   the harness passes those exact browser responses into the provider.
 - The browser job checks successful registration and authentication,
   malformed-attestation rejection, configured-origin rejection for both
-  ceremonies, invalid-signature rejection, one-time ceremony consumption and
-  replay rejection, credential-envelope tampering, UV policy, BE/BS reporting
-  and a BS state transition, and signature-counter regression. The negative
-  signature/attestation cases mutate bytes of genuine browser responses; they
-  do not invent replacement credential material.
+  ceremonies, invalid-signature rejection, challenge-to-ceremony binding by
+  submitting one genuine signed assertion against a different pending
+  challenge, one-time ceremony consumption and replay rejection,
+  credential-envelope tampering, UV behavior, BE/BS reporting and a BS state
+  transition, and signature-counter regression. The negative
+  signature/attestation cases mutate bytes of genuine browser responses; the
+  challenge-mismatch case reuses an unchanged genuine signed response. They do
+  not invent replacement credential material.
+- The UV-negative browser case allows the user agent to reject the request when
+  UV is unavailable, or accepts only an adapter result that explicitly keeps
+  user_verified=false; Guardian's coordinator must still deny authorization
+  for that result. A false UV flag is never reinterpreted as successful
+  authorization.
 - The virtual authenticator is a deterministic software test device, not a
   physical security key and not a FIDO certification test. Native YubiKey
   acceptance remains separate. Concurrency stress, real-device diversity,
