@@ -19,13 +19,22 @@ mod tests {
         BackendError, RegistrationRequest, UserHandle, WebauthnBackend,
     };
     use syntrakey_webauthn_provider_conformance::{
-        check_cancellation_is_idempotent, check_malformed_registration_is_rejected,
-        check_registration_challenge_contract,
+        check_cancel_is_idempotent, check_malformed_registration_rejected,
+        start_registration_checked,
     };
 
     fn backend() -> StructuredBackend {
         StructuredBackend::new("syntra.example", "https://syntra.example")
             .expect("valid RP configuration")
+    }
+
+    fn registration_request() -> RegistrationRequest<'static> {
+        RegistrationRequest {
+            user_handle: UserHandle([0x21; 16]),
+            user_name: "syntra-evaluation",
+            user_display_name: "Syntra Evaluation",
+            exclude_credential_ids: &[],
+        }
     }
 
     #[test]
@@ -38,58 +47,34 @@ mod tests {
     #[test]
     fn shared_conformance_checks_accept_registration_start() {
         let backend = backend();
-        check_registration_challenge_contract(
-            &backend,
-            RegistrationRequest {
-                user_handle: UserHandle([0x21; 16]),
-                user_name: "syntra-evaluation",
-                user_display_name: "Syntra Evaluation",
-                exclude_credential_ids: &[],
-            },
-        )
-        .expect("registration challenge contract");
+        let start = start_registration_checked(&backend, registration_request())
+            .expect("registration challenge contract");
+        backend.cancel_ceremony(start.ceremony_id).expect("cleanup");
     }
 
     #[test]
     fn shared_conformance_checks_require_malformed_registration_rejection() {
         let backend = backend();
-        check_malformed_registration_is_rejected(
-            &backend,
-            RegistrationRequest {
-                user_handle: UserHandle([0x22; 16]),
-                user_name: "syntra-evaluation",
-                user_display_name: "Syntra Evaluation",
-                exclude_credential_ids: &[],
-            },
-        )
-        .expect("malformed registration rejection");
+        let start = start_registration_checked(&backend, registration_request())
+            .expect("registration challenge contract");
+        check_malformed_registration_rejected(&backend, &start)
+            .expect("malformed registration rejection");
     }
 
     #[test]
     fn shared_conformance_checks_idempotent_cancellation() {
         let backend = backend();
-        check_cancellation_is_idempotent(
-            &backend,
-            RegistrationRequest {
-                user_handle: UserHandle([0x23; 16]),
-                user_name: "syntra-evaluation",
-                user_display_name: "Syntra Evaluation",
-                exclude_credential_ids: &[],
-            },
-        )
-        .expect("idempotent cancellation");
+        let start = start_registration_checked(&backend, registration_request())
+            .expect("registration challenge contract");
+        check_cancel_is_idempotent(&backend, &start)
+            .expect("idempotent cancellation");
     }
 
     #[test]
     fn wrong_ceremony_type_is_rejected() {
         let backend = backend();
         let start = backend
-            .start_registration(RegistrationRequest {
-                user_handle: UserHandle([0x24; 16]),
-                user_name: "syntra-evaluation",
-                user_display_name: "Syntra Evaluation",
-                exclude_credential_ids: &[],
-            })
+            .start_registration(registration_request())
             .expect("registration starts");
         assert!(matches!(
             backend.finish_authentication(start.ceremony_id, b"", b"{}"),
