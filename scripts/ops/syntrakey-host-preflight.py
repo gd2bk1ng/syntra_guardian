@@ -102,7 +102,47 @@ def validate_config_identity(data: object, service_uid: int) -> tuple[bool, str]
     return True, "trusted configuration schema and UID separation are valid"
 
 
-def check_config(service_uid: int) -> None:
+def validate_client_principal(
+    uid: int,
+    service_uid: int,
+    ipc_gid: int,
+    *,
+    user_lookup=None,
+    groups_for_user=None,
+) -> tuple[bool, str]:
+    """Require one resolved, non-root client identity with IPC socket access."""
+    if uid <= 0 or uid == service_uid:
+        return False, "client UID must be positive, non-root, and distinct from the service UID"
+    if ipc_gid <= 0:
+        return False, "dedicated IPC group must not be the root group"
+    if user_lookup is None:
+        user_lookup = pwd.getpwuid
+    if groups_for_user is None:
+        groups_for_user = os.getgrouplist
+    try:
+        account = user_lookup(uid)
+    except (KeyError, OSError, OverflowError, ValueError):
+        return False, "client UID does not resolve through the local account service"
+    if getattr(account, "pw_uid", None) != uid:
+        return False, "client UID resolves to an unexpected account record"
+    name = getattr(account, "pw_name", None)
+    primary_gid = getattr(account, "pw_gid", None)
+    if not isinstance(name, str) or not name or type(primary_gid) is not int or primary_gid < 0:
+        return False, "client account record is incomplete or invalid"
+    try:
+        effective_gids = groups_for_user(name, primary_gid)
+    except (KeyError, OSError, OverflowError, ValueError):
+        return False, "client supplementary group membership could not be established"
+    if not isinstance(effective_gids, (list, tuple, set)) or any(
+        type(gid) is not int or gid < 0 for gid in effective_gids
+    ):
+        return False, "client supplementary group result is invalid"
+    if ipc_gid not in effective_gids:
+        return False, "client is not a member of the dedicated IPC group"
+    return True, "client account and IPC-group membership are valid"
+
+
+def check_config(service_uid: int, ipc_gid: int) -> None:
     parent = CONFIG.parent
     try:
         parent_info = parent.lstat()
@@ -147,10 +187,11 @@ def check_config(service_uid: int) -> None:
     agent_uid = data["agent_uid"]
     approval_uid = data["approval_uid"]
     for uid, label in ((agent_uid, "agent"), (approval_uid, "approval client")):
-        try:
-            pwd.getpwuid(uid)
-        except KeyError:
-            report("WARN", f"{label} UID has no local passwd entry")
+        valid, reason = validate_client_principal(uid, service_uid, ipc_gid)
+        if not valid:
+            report("FAIL", f"{label} identity or IPC access is invalid: {reason}")
+        else:
+            report("PASS", f"{label} local identity and IPC-group membership are valid")
     report("PASS", "trusted configuration schema and UID separation are valid")
 
 
@@ -167,11 +208,11 @@ def main() -> int:
         group = None
 
     if service is not None and group is not None:
-        if service.pw_uid == 0 or service.pw_gid != group.gr_gid:
-            report("FAIL", "service account must be non-root and use the dedicated IPC group")
+        if service.pw_uid == 0 or service.pw_gid != group.gr_gid or group.gr_gid == 0:
+            report("FAIL", "service account must be non-root and use a dedicated non-root IPC group")
         else:
             report("PASS", "service account and IPC group identities are valid")
-        check_config(service.pw_uid)
+        check_config(service.pw_uid, group.gr_gid)
         check_directory(STATE, uid=service.pw_uid, mode=0o700, label="persistent state directory")
         check_directory(RUNTIME, uid=service.pw_uid, mode=0o2750, label="runtime directory")
     else:
