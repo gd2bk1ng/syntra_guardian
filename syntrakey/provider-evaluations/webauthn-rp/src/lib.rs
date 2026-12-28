@@ -8,7 +8,10 @@ use data_encoding::BASE64URL_NOPAD;
 use serde_json::Value;
 use webauthn_rp::{
     PublicKeyCredentialCreationOptions, RegistrationServerState,
-    request::{AsciiDomain, RpId, auth::AuthenticationVerificationOptions, register::UserHandle16},
+    request::{
+        AsciiDomain, RpId, TimedCeremony, auth::AuthenticationVerificationOptions,
+        register::UserHandle16,
+    },
 };
 
 pub const CANDIDATE_CRATE: &str = "webauthn_rp";
@@ -47,7 +50,7 @@ pub fn start_first_passkey_registration() -> Result<StartedRegistration, String>
         AsciiDomain::try_from(EVALUATION_RP_ID.to_owned())
             .map_err(|_| "evaluation RP ID is invalid".to_owned())?,
     );
-    let user_id = UserHandle16::new_uuid_v4();
+    let user_id = UserHandle16::new();
     let (server_state, client_state) =
         PublicKeyCredentialCreationOptions::first_passkey_with_blank_user_info(&rp_id, &user_id)
             .start_ceremony()
