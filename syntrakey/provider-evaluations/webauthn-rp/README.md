@@ -21,7 +21,7 @@ The stacked challenge-contract change replaces that array with a typed `Challeng
 - exact challenge matching in the provider verifier;
 - a fixed 32-byte canonical digest in the durable-store schema and evidence chain.
 
-The bounded type is now exercised by this candidate probe and by the existing shared adapter tests. The future RP-service coordinator has not yet been implemented, so durable digest creation is documented as a required integration step rather than claimed as active behavior.
+The candidate probe now constructs the same shared `ChallengeBytes` type used by the public backend API and RustCrypto adapter. Shared-adapter tests cover exact extraction at 16, 32 and 64 bytes, and rejection outside those bounds. The future RP-service coordinator has not yet been implemented, so durable digest creation is documented as a required integration step rather than claimed as active behavior.
 
 ## Known gaps before this can implement WebauthnBackend
 
