@@ -14,7 +14,8 @@ use data_encoding::BASE64URL_NOPAD;
 use serde_json::Value;
 use structured_webauthn::{
     AuthenticatedCredential16, CredentialCreationOptions16, NonDiscoverableAuthentication16,
-    NonDiscoverableAuthenticationServerState, Registration, RegistrationServerState16,
+    NonDiscoverableAuthenticationServerState, RegisteredCredential, Registration,
+    RegistrationServerState16,
     bin::{Decode, Encode},
     request::{
         Credentials, PublicKeyCredentialDescriptor, RpId, UserVerificationRequirement,
@@ -29,7 +30,7 @@ use structured_webauthn::{
     response::{
         AuthTransports, Backup, CRED_ID_MAX_LEN, CRED_ID_MIN_LEN, CredentialId,
         auth::AuthenticatorData,
-        register::{DynamicState, RegisteredCredential, StaticStateCompressed},
+        register::{DynamicState, StaticStateCompressed},
     },
 };
 use syntrakey_webauthn_backend_api::{
