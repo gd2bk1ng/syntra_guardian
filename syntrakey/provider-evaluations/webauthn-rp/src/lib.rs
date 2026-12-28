@@ -6,6 +6,7 @@
 
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::Value;
+use syntrakey_webauthn_backend_api::ChallengeBytes;
 use webauthn_rp::{
     PublicKeyCredentialCreationOptions, RegistrationServerState,
     request::{
@@ -24,7 +25,7 @@ pub const EVALUATION_RP_ID: &str = "syntra.example";
 pub struct StartedRegistration {
     options_json: Vec<u8>,
     // The provider's exact 128-bit challenge bytes; do not replace with a digest here.
-    challenge: Vec<u8>,
+    challenge: ChallengeBytes,
     server_state: RegistrationServerState<16>,
 }
 
@@ -34,7 +35,7 @@ impl StartedRegistration {
     }
 
     pub fn challenge(&self) -> &[u8] {
-        &self.challenge
+        self.challenge.as_bytes()
     }
 
     pub fn server_state(self) -> RegistrationServerState<16> {
@@ -69,10 +70,8 @@ pub fn start_first_passkey_registration() -> Result<StartedRegistration, String>
     let challenge_bytes = BASE64URL_NOPAD
         .decode(encoded_challenge.as_bytes())
         .map_err(|_| "candidate challenge was not base64url".to_owned())?;
-    if !(16..=64).contains(&challenge_bytes.len()) {
-        return Err("candidate challenge did not meet the bounded entropy policy".to_owned());
-    }
-    let challenge = challenge_bytes;
+    let challenge = ChallengeBytes::new(challenge_bytes)
+        .map_err(|_| "candidate challenge did not meet the bounded entropy policy".to_owned())?;
 
     Ok(StartedRegistration {
         options_json,
