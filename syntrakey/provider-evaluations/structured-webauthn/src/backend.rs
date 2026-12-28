@@ -507,7 +507,8 @@ fn extract_challenge(options_json: &[u8]) -> Result<ChallengeBytes, BackendError
 fn encode_registered_credential(
     credential: &RegisteredCredential<'_, 16>,
 ) -> Result<Vec<u8>, BackendError> {
-    let credential_id = credential.id().as_ref();
+    let credential_id = credential.id();
+    let credential_id = credential_id.as_ref();
     let user_handle = *credential.user_id().as_array();
     let static_state = credential
         .static_state()
