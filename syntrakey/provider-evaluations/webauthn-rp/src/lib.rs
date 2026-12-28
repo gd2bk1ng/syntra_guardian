@@ -10,8 +10,7 @@ use syntrakey_webauthn_backend_api::ChallengeBytes;
 use webauthn_rp::{
     PublicKeyCredentialCreationOptions, RegistrationServerState,
     request::{
-        AsciiDomain, RpId, TimedCeremony, auth::AuthenticationVerificationOptions,
-        register::UserHandle16,
+        AsciiDomain, RpId, auth::AuthenticationVerificationOptions, register::UserHandle16,
     },
 };
 
@@ -97,6 +96,7 @@ pub fn strict_authentication_options<'origins>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use webauthn_rp::request::TimedCeremony;
 
     #[test]
     fn candidate_starts_a_bounded_128_bit_challenge_and_requires_uv_for_passkeys() {
