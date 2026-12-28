@@ -49,6 +49,22 @@ mod tests {
         let backend = backend();
         let start = start_registration_checked(&backend, registration_request())
             .expect("registration challenge contract");
+        let options: serde_json::Value =
+            serde_json::from_slice(&start.options_json).expect("registration options JSON");
+        let public_key = &options["publicKey"];
+        let algorithms = public_key["pubKeyCredParams"]
+            .as_array()
+            .expect("public-key credential algorithm list");
+        assert_eq!(algorithms.len(), 1);
+        assert_eq!(algorithms[0]["alg"], -7);
+        assert_eq!(
+            public_key["authenticatorSelection"]["residentKey"],
+            "required"
+        );
+        assert_eq!(
+            public_key["authenticatorSelection"]["userVerification"],
+            "required"
+        );
         backend.cancel_ceremony(start.ceremony_id).expect("cleanup");
     }
 
