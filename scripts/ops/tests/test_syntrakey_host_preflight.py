@@ -172,6 +172,73 @@ class HostPreflightConfigIdentityTests(unittest.TestCase):
                 )
                 self.assertFalse(valid)
 
+    def test_accepts_client_with_ipc_supplementary_group(self) -> None:
+        account = type("Passwd", (), {"pw_uid": 1001, "pw_name": "syntra-agent", "pw_gid": 100})()
+        valid, reason = PREFLIGHT.validate_client_principal(
+            1001, 1000, 200,
+            user_lookup=lambda uid: account,
+            groups_for_user=lambda name, gid: [gid, 200],
+        )
+        self.assertTrue(valid, reason)
+
+    def test_accepts_client_with_ipc_as_primary_group(self) -> None:
+        account = type("Passwd", (), {"pw_uid": 1001, "pw_name": "syntra-approval", "pw_gid": 200})()
+        valid, reason = PREFLIGHT.validate_client_principal(
+            1001, 1000, 200,
+            user_lookup=lambda uid: account,
+            groups_for_user=lambda name, gid: [gid],
+        )
+        self.assertTrue(valid, reason)
+
+    def test_rejects_absent_client_account(self) -> None:
+        valid, reason = PREFLIGHT.validate_client_principal(
+            1001, 1000, 200,
+            user_lookup=lambda uid: (_ for _ in ()).throw(KeyError(uid)),
+            groups_for_user=lambda name, gid: [gid, 200],
+        )
+        self.assertFalse(valid)
+        self.assertIn("does not resolve", reason)
+
+    def test_rejects_uid_that_resolves_to_a_different_account_record(self) -> None:
+        account = type("Passwd", (), {"pw_uid": 1002, "pw_name": "wrong-user", "pw_gid": 100})()
+        valid, reason = PREFLIGHT.validate_client_principal(
+            1001, 1000, 200,
+            user_lookup=lambda uid: account,
+            groups_for_user=lambda name, gid: [gid, 200],
+        )
+        self.assertFalse(valid)
+        self.assertIn("unexpected account", reason)
+
+    def test_rejects_client_without_ipc_group_membership(self) -> None:
+        account = type("Passwd", (), {"pw_uid": 1001, "pw_name": "syntra-agent", "pw_gid": 100})()
+        valid, reason = PREFLIGHT.validate_client_principal(
+            1001, 1000, 200,
+            user_lookup=lambda uid: account,
+            groups_for_user=lambda name, gid: [100, 201],
+        )
+        self.assertFalse(valid)
+        self.assertIn("not a member", reason)
+
+    def test_fails_closed_when_nss_group_lookup_fails(self) -> None:
+        account = type("Passwd", (), {"pw_uid": 1001, "pw_name": "syntra-agent", "pw_gid": 100})()
+        valid, reason = PREFLIGHT.validate_client_principal(
+            1001, 1000, 200,
+            user_lookup=lambda uid: account,
+            groups_for_user=lambda name, gid: (_ for _ in ()).throw(OSError("NSS unavailable")),
+        )
+        self.assertFalse(valid)
+        self.assertIn("could not be established", reason)
+
+    def test_rejects_root_service_collision_and_root_ipc_group(self) -> None:
+        for uid, service_uid, ipc_gid in ((0, 1000, 200), (1000, 1000, 200), (1001, 1000, 0)):
+            with self.subTest(uid=uid, service_uid=service_uid, ipc_gid=ipc_gid):
+                valid, _ = PREFLIGHT.validate_client_principal(
+                    uid, service_uid, ipc_gid,
+                    user_lookup=lambda value: None,
+                    groups_for_user=lambda name, gid: [gid, ipc_gid],
+                )
+                self.assertFalse(valid)
+
     def test_rejects_non_mapping_configuration(self) -> None:
         for data in (None, [], "version=1"):
             with self.subTest(data=data):
