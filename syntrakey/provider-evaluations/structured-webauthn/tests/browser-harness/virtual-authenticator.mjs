@@ -141,14 +141,14 @@ async function performWebAuthn(kind, options) {
     "authenticatorAttachment: credential.authenticatorAttachment," +
     "clientExtensionResults: credential.getClientExtensionResults()," +
     "response: { clientDataJSON: null } };" +
-    "result.rawId = BufferlessBase64Url(credential.rawId);" +
-    "result.response.clientDataJSON = BufferlessBase64Url(credential.response.clientDataJSON);" +
+    "result.rawId = window.BufferlessBase64Url(credential.rawId);" +
+    "result.response.clientDataJSON = window.BufferlessBase64Url(credential.response.clientDataJSON);" +
     (kind === "create"
-      ? "result.response.attestationObject = BufferlessBase64Url(credential.response.attestationObject);" +
+      ? "result.response.attestationObject = window.BufferlessBase64Url(credential.response.attestationObject);" +
         "result.response.transports = credential.response.getTransports ? credential.response.getTransports() : [];"
-      : "result.response.authenticatorData = BufferlessBase64Url(credential.response.authenticatorData);" +
-        "result.response.signature = BufferlessBase64Url(credential.response.signature);" +
-        "result.response.userHandle = credential.response.userHandle ? BufferlessBase64Url(credential.response.userHandle) : null;") +
+      : "result.response.authenticatorData = window.BufferlessBase64Url(credential.response.authenticatorData);" +
+        "result.response.signature = window.BufferlessBase64Url(credential.response.signature);" +
+        "result.response.userHandle = credential.response.userHandle ? window.BufferlessBase64Url(credential.response.userHandle) : null;") +
     "resolve({ credential: result });" +
     "} catch (error) { resolve({ error: { name: error.name, message: error.message } }); }" +
     "}; });" +
@@ -318,13 +318,24 @@ try {
   const tamperedState = await rpc({ op: "start_authentication_with_tampered_state" });
   assertBackendError(tamperedState, "CredentialStateInvalid", "tampered credential envelope was accepted");
 
-  // This valid signed assertion exercises RP ID hash, challenge, origin,
-  // UP/UV, signature, backup flags, and sign-count extraction.
-  const validAuthentication = await startAndPerformAuthentication();
+  // The same genuine assertion must fail against a second, independent
+  // challenge, then pass against the exact ceremony that generated it. This
+  // isolates challenge binding without editing signed client data.
+  const challengeA = await rpc({ op: "start_authentication" });
+  const challengeB = await rpc({ op: "start_authentication" });
+  assert(challengeA.ok && challengeB.ok, "could not create parallel authentication challenges");
+  const challengeResponse = await performWebAuthn("get", challengeA.options);
+  assert(challengeResponse.credential, "browser challenge-binding assertion failed");
+  const mismatchedChallenge = await rpc({
+    op: "finish_authentication",
+    ceremony_id: challengeB.ceremony_id,
+    response: challengeResponse.credential,
+  });
+  assertBackendError(mismatchedChallenge, "VerificationFailed", "assertion was accepted for a different challenge");
   const validAuthenticationResult = await rpc({
     op: "finish_authentication",
-    ceremony_id: validAuthentication.start.ceremony_id,
-    response: validAuthentication.response,
+    ceremony_id: challengeA.ceremony_id,
+    response: challengeResponse.credential,
   });
   assert(validAuthenticationResult.ok, "valid assertion failed: " + JSON.stringify(validAuthenticationResult));
   assert(validAuthenticationResult.user_verified === true, "verified result did not preserve UV=true");
@@ -332,6 +343,12 @@ try {
   assert(validAuthenticationResult.backup_state === true, "authenticator BS flag was not preserved");
   const firstCounter = validAuthenticationResult.sign_count;
   assert(firstCounter > 0, "virtual authenticator did not increment its counter: " + firstCounter);
+  const validReplay = await rpc({
+    op: "replay_authentication",
+    ceremony_id: challengeA.ceremony_id,
+    response: challengeResponse.credential,
+  });
+  assertBackendError(validReplay, "CeremonyNotFoundOrExpired", "successful ceremony could be replayed");
 
   // Chromium can change BS while preserving BE; the provider must retain it.
   await cdp("WebAuthn.setCredentialProperties", {
@@ -378,7 +395,7 @@ try {
       ceremony_id: uvStart.ceremony_id,
       response: uvBrowserResult.credential,
     });
-    assert(!uvFinish.ok || uvFinish.user_verified === true, "UV=false result was accepted: " + JSON.stringify(uvFinish));
+    assert(!uvFinish.ok || uvFinish.user_verified === false, "UV=false assertion was reported as UV=true: " + JSON.stringify(uvFinish));
   } else {
     assert(
       uvBrowserResult.error && uvBrowserResult.error.name === "NotAllowedError",
