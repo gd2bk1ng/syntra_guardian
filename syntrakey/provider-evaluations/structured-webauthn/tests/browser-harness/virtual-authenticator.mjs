@@ -238,6 +238,7 @@ try {
   });
   const authenticatorId = authenticator.authenticatorId;
   await cdp("Page.navigate", { url: origin });
+  await cdp("Page.bringToFront");
   let pageReady = false;
   for (let attempt = 0; attempt < 100; attempt++) {
     try {
