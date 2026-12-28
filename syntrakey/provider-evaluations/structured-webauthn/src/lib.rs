@@ -89,14 +89,15 @@ mod tests {
         let started = start_passkey_registration().expect("candidate registration starts");
         assert!((16..=64).contains(&started.challenge().len()));
 
-        let value: Value =
-            serde_json::from_slice(started.options_json()).expect("options JSON");
+        let value: Value = serde_json::from_slice(started.options_json()).expect("options JSON");
         let public_key = value.get("publicKey").unwrap_or(&value);
         let encoded = public_key["challenge"]
             .as_str()
             .expect("challenge is encoded as a string");
         assert_eq!(
-            BASE64URL_NOPAD.decode(encoded.as_bytes()).expect("base64url"),
+            BASE64URL_NOPAD
+                .decode(encoded.as_bytes())
+                .expect("base64url"),
             started.challenge()
         );
 
