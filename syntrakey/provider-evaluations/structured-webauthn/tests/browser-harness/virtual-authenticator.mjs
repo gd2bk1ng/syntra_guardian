@@ -363,6 +363,21 @@ try {
   });
   assertBackendError(validReplay, "CeremonyNotFoundOrExpired", "successful ceremony could be replayed");
 
+  // Submit one genuine browser-signed assertion from two synchronized Rust
+  // workers against the same pending ceremony. Exactly one may consume it.
+  const concurrentFinish = await startAndPerformAuthentication();
+  const concurrentFinishResult = await rpc({
+    op: "race_finish_authentication",
+    ceremony_id: concurrentFinish.start.ceremony_id,
+    response: concurrentFinish.response,
+  });
+  assert(
+    concurrentFinishResult.ok &&
+      concurrentFinishResult.successes === 1 &&
+      concurrentFinishResult.loser_error === "CeremonyNotFoundOrExpired",
+    "concurrent finish did not produce exactly one winner: " + JSON.stringify(concurrentFinishResult),
+  );
+
   // Chromium can change BS while preserving BE; the provider must retain it.
   await cdp("WebAuthn.setCredentialProperties", {
     authenticatorId,
