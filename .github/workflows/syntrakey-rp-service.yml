@@ -56,7 +56,7 @@ jobs:
         if: matrix.toolchain == 'stable'
         run: |
           cargo +stable tree --locked --manifest-path syntrakey/rp-service/Cargo.toml --all-features -e features > "$RUNNER_TEMP/rp-service-feature-tree.txt"
-          if grep -Eq '(^|[[:space:]])chrono v0\\.4' "$RUNNER_TEMP/rp-service-feature-tree.txt"; then
+          if grep -Eq '(^|[[:space:]])chrono v0\.4' "$RUNNER_TEMP/rp-service-feature-tree.txt"; then
             echo "ERROR: chrono is in the active RP-service feature graph; the narrow RustSec ignore is no longer valid" >&2
             grep -n -C 4 'chrono v0' "$RUNNER_TEMP/rp-service-feature-tree.txt" >&2
             exit 1
