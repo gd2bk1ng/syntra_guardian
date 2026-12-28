@@ -39,6 +39,11 @@ jobs:
       - name: Resolve the explicitly patched rustix version
         run: cargo +1.89.0 update --manifest-path syntrakey/durable-store/Cargo.toml -p rustix --precise 1.1.6
 
+      - name: Install RustSec audit tool
+        run: cargo +stable install cargo-audit --version 0.22.2 --locked
+
+      - name: Audit patched durable-store dependency graph
+        run: cargo +stable audit --file syntrakey/durable-store/Cargo.lock
 
       - name: Format check
         run: cargo +1.89.0 fmt --manifest-path syntrakey/durable-store/Cargo.toml -- --check
