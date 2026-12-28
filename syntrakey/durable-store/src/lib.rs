@@ -370,6 +370,9 @@ pub enum StoreError {
     Sqlite(rusqlite::Error),
     UnsafeStateDirectory,
     UnsafeDatabaseFile,
+    DatabaseNotFound,
+    DatabaseAlreadyExists,
+    UnexpectedStateDirectoryContents,
     UnsupportedSqliteVersion(String),
     InvalidRuntimeSetting(&'static str),
     MigrationChecksumMismatch,
@@ -396,6 +399,14 @@ impl Display for StoreError {
             }
             Self::UnsafeDatabaseFile => {
                 formatter.write_str("database file type, ownership, or permissions are unsafe")
+            }
+            Self::DatabaseNotFound => {
+                formatter.write_str("durable database is missing; explicit bootstrap is required")
+            }
+            Self::DatabaseAlreadyExists => formatter
+                .write_str("durable database already exists; initialization is not permitted"),
+            Self::UnexpectedStateDirectoryContents => {
+                formatter.write_str("new store initialization requires an empty state directory")
             }
             Self::UnsupportedSqliteVersion(version) => {
                 write!(formatter, "unsupported SQLite version: {version}")
@@ -606,10 +617,24 @@ pub struct DurableStore {
 }
 
 impl DurableStore {
-    /// Open the fixed database file inside a pre-provisioned service-owned
-    /// directory. The directory must be owned by the effective service UID
-    /// and inaccessible to group/other users.
-    pub fn open(state_directory: &Path) -> Result<Self, StoreError> {
+    /// Explicitly initialize a brand-new store in an empty, pre-provisioned directory.
+    /// The directory must be owned by the effective service UID and inaccessible
+    /// to group/other users.
+    ///
+    /// This must be called only by a separately authorized first-time bootstrap path
+    /// after its external trust/anti-rollback anchor is established. Normal service
+    /// startup must use `open_existing` and must never create a missing database.
+    pub fn initialize_new(state_directory: &Path) -> Result<Self, StoreError> {
+        Self::open_internal(state_directory, true)
+    }
+
+    /// Open an existing store. Missing state is a hard failure, never a request
+    /// to initialize a replacement database.
+    pub fn open_existing(state_directory: &Path) -> Result<Self, StoreError> {
+        Self::open_internal(state_directory, false)
+    }
+
+    fn open_internal(state_directory: &Path, initialize_new: bool) -> Result<Self, StoreError> {
         // Inspect the caller-supplied path before canonicalization: canonicalizing
         // first would resolve a final-component symlink and hide that it was supplied.
         let supplied_metadata = fs::symlink_metadata(state_directory)?;
@@ -638,13 +663,24 @@ impl DurableStore {
             Ok(metadata) => {
                 if !metadata.file_type().is_file()
                     || metadata.uid() != effective_uid
+                    || metadata.nlink() != 1
                     || metadata.permissions().mode() & 0o077 != 0
                     || metadata.permissions().mode() & 0o600 != 0o600
                 {
                     return Err(StoreError::UnsafeDatabaseFile);
                 }
+                if initialize_new {
+                    return Err(StoreError::DatabaseAlreadyExists);
+                }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if !initialize_new {
+                    return Err(StoreError::DatabaseNotFound);
+                }
+                let mut entries = fs::read_dir(&state_directory)?;
+                if entries.next().transpose()?.is_some() {
+                    return Err(StoreError::UnexpectedStateDirectoryContents);
+                }
                 OpenOptions::new()
                     .write(true)
                     .create_new(true)
@@ -1913,7 +1949,7 @@ mod tests {
 
     fn setup_authentication_store(initial_counter: u32) -> (TestDirectory, DurableStore) {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         store
             .create_principal(PrincipalRegistration {
                 principal_id: "p-auth".to_owned(),
@@ -2013,9 +2049,57 @@ mod tests {
     }
 
     #[test]
+    fn open_existing_refuses_to_create_a_missing_database() {
+        let directory = TestDirectory::new();
+        let database = directory.path().join(DATABASE_FILE);
+        assert!(matches!(
+            DurableStore::open_existing(directory.path()),
+            Err(StoreError::DatabaseNotFound)
+        ));
+        assert!(!database.exists());
+    }
+
+    #[test]
+    fn initialize_new_is_explicit_and_cannot_replace_existing_state() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::initialize_new(directory.path()).expect("initialize new store");
+        assert_eq!(store.schema_version().expect("schema version"), 3);
+        drop(store);
+        let database = directory.path().join(DATABASE_FILE);
+        let original_bytes = fs::read(&database).expect("read initialized database");
+
+        assert!(matches!(
+            DurableStore::initialize_new(directory.path()),
+            Err(StoreError::DatabaseAlreadyExists)
+        ));
+        assert_eq!(
+            fs::read(&database).expect("read database after refused reinitialization"),
+            original_bytes
+        );
+        let reopened = DurableStore::open_existing(directory.path()).expect("open existing store");
+        assert_eq!(reopened.schema_version().expect("schema version"), 3);
+    }
+
+    #[test]
+    fn initialize_new_rejects_nonempty_state_directory_without_database() {
+        let directory = TestDirectory::new();
+        fs::write(directory.path().join("unexpected-marker"), b"preserve").expect("fixture marker");
+        let database = directory.path().join(DATABASE_FILE);
+        assert!(matches!(
+            DurableStore::initialize_new(directory.path()),
+            Err(StoreError::UnexpectedStateDirectoryContents)
+        ));
+        assert!(!database.exists());
+        assert_eq!(
+            fs::read(directory.path().join("unexpected-marker")).expect("read marker"),
+            b"preserve"
+        );
+    }
+
+    #[test]
     fn opens_with_required_sqlite_runtime_settings_and_schema() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open durable store");
+        let store = DurableStore::initialize_new(directory.path()).expect("open durable store");
         assert_eq!(store.schema_version().expect("schema version"), 3);
         assert!(
             parse_sqlite_version(store.sqlite_version()).expect("version") >= MIN_SQLITE_VERSION
@@ -2036,7 +2120,7 @@ mod tests {
     fn migration_checksum_is_verified_on_reopen() {
         let directory = TestDirectory::new();
         {
-            let store = DurableStore::open(directory.path()).expect("open");
+            let store = DurableStore::initialize_new(directory.path()).expect("open");
             let connection = store.connection.lock().expect("connection lock");
             connection
                 .execute(
@@ -2046,7 +2130,7 @@ mod tests {
                 .expect("tamper migration checksum");
         }
         assert!(matches!(
-            DurableStore::open(directory.path()),
+            DurableStore::open_existing(directory.path()),
             Err(StoreError::MigrationChecksumMismatch)
         ));
     }
@@ -2082,7 +2166,7 @@ mod tests {
         fs::set_permissions(&database_path, fs::Permissions::from_mode(0o600))
             .expect("restrict v1 database permissions");
 
-        let store = DurableStore::open(directory.path()).expect("upgrade v1 database");
+        let store = DurableStore::open_existing(directory.path()).expect("upgrade v1 database");
         assert_eq!(store.schema_version().expect("schema version"), 3);
         let connection = store.connection.lock().expect("connection lock");
         let trust_epoch: i64 = connection
@@ -2099,7 +2183,7 @@ mod tests {
     fn migration_v2_checksum_is_verified_on_reopen() {
         let directory = TestDirectory::new();
         {
-            let store = DurableStore::open(directory.path()).expect("open");
+            let store = DurableStore::initialize_new(directory.path()).expect("open");
             let connection = store.connection.lock().expect("connection lock");
             connection
                 .execute(
@@ -2109,7 +2193,7 @@ mod tests {
                 .expect("tamper v2 migration checksum");
         }
         assert!(matches!(
-            DurableStore::open(directory.path()),
+            DurableStore::open_existing(directory.path()),
             Err(StoreError::MigrationChecksumMismatch)
         ));
     }
@@ -2117,7 +2201,7 @@ mod tests {
     #[test]
     fn schema_v2_tracks_trust_epoch_and_denial_events_cannot_issue_grants() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         assert_eq!(store.schema_version().expect("schema version"), 3);
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
@@ -2190,7 +2274,7 @@ mod tests {
     #[test]
     fn principal_and_credential_revocation_advance_trust_epoch() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 0, 0).expect("insert credential");
@@ -2237,7 +2321,7 @@ mod tests {
     #[test]
     fn revocation_mutations_append_evidence_atomically() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         {
             let connection = store.connection.lock().expect("connection lock");
             insert_principal(&connection);
@@ -2289,7 +2373,7 @@ mod tests {
     #[test]
     fn credential_and_challenge_timestamps_cannot_precede_parent_entities() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         store
             .create_principal(PrincipalRegistration {
                 principal_id: "p-chronology".to_owned(),
@@ -2350,7 +2434,7 @@ mod tests {
     #[test]
     fn revocation_timestamps_cannot_precede_entity_creation() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         store
             .create_principal(PrincipalRegistration {
                 principal_id: "p-time".to_owned(),
@@ -2393,7 +2477,7 @@ mod tests {
     #[test]
     fn revocation_evidence_failure_rolls_back_state_and_trust_epoch() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         {
             let connection = store.connection.lock().expect("connection lock");
             insert_principal(&connection);
@@ -2448,7 +2532,7 @@ mod tests {
     #[test]
     fn authorization_event_outcome_requires_a_bounded_denial_reason() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 0, 0).expect("insert credential");
@@ -2492,7 +2576,7 @@ mod tests {
     #[test]
     fn schema_v3_stores_opaque_credential_state_and_immutable_request_digest() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         assert_eq!(store.schema_version().expect("schema version"), 3);
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
@@ -2538,7 +2622,7 @@ mod tests {
     fn migration_v3_checksum_is_verified_on_reopen() {
         let directory = TestDirectory::new();
         {
-            let store = DurableStore::open(directory.path()).expect("open");
+            let store = DurableStore::initialize_new(directory.path()).expect("open");
             let connection = store.connection.lock().expect("connection lock");
             connection
                 .execute(
@@ -2548,7 +2632,7 @@ mod tests {
                 .expect("tamper v3 migration checksum");
         }
         assert!(matches!(
-            DurableStore::open(directory.path()),
+            DurableStore::open_existing(directory.path()),
             Err(StoreError::MigrationChecksumMismatch)
         ));
     }
@@ -2666,7 +2750,8 @@ mod tests {
         use std::thread;
 
         let (directory, first_store) = setup_authentication_store(0);
-        let second_store = DurableStore::open(directory.path()).expect("open second connection");
+        let second_store =
+            DurableStore::open_existing(directory.path()).expect("open second connection");
         let barrier = Arc::new(Barrier::new(2));
         let first_barrier = Arc::clone(&barrier);
         let second_barrier = Arc::clone(&barrier);
@@ -2850,7 +2935,7 @@ mod tests {
     #[test]
     fn legacy_credential_cannot_receive_a_new_authentication_challenge() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         {
             let connection = store.connection.lock().expect("connection lock");
             insert_principal(&connection);
@@ -3022,7 +3107,7 @@ mod tests {
         fs::write(&target, b"not a database").expect("create target");
         symlink(&target, directory.path().join(DATABASE_FILE)).expect("create symlink");
         assert!(matches!(
-            DurableStore::open(directory.path()),
+            DurableStore::open_existing(directory.path()),
             Err(StoreError::UnsafeDatabaseFile)
         ));
     }
@@ -3040,7 +3125,7 @@ mod tests {
         symlink(target.path(), &link).expect("create state-directory symlink");
 
         assert!(matches!(
-            DurableStore::open(&link),
+            DurableStore::initialize_new(&link),
             Err(StoreError::UnsafeStateDirectory)
         ));
 
@@ -3053,7 +3138,7 @@ mod tests {
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o750))
             .expect("relax permissions");
         assert!(matches!(
-            DurableStore::open(directory.path()),
+            DurableStore::open_existing(directory.path()),
             Err(StoreError::UnsafeStateDirectory)
         ));
     }
@@ -3061,7 +3146,7 @@ mod tests {
     #[test]
     fn credential_counter_accepts_full_u32_and_rejects_out_of_range() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 1, i64::from(u32::MAX)).expect("maximum u32 counter");
@@ -3075,7 +3160,7 @@ mod tests {
     #[test]
     fn backup_state_cannot_be_true_when_backup_eligibility_is_false() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         assert!(insert_credential(&connection, 0, 1, 0).is_err());
@@ -3085,7 +3170,7 @@ mod tests {
     #[test]
     fn backup_eligibility_is_immutable_after_registration() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 0, 0).expect("insert credential");
@@ -3102,7 +3187,7 @@ mod tests {
     #[test]
     fn evidence_rows_are_append_only() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         let connection = store.connection.lock().expect("connection lock");
         connection
             .execute(
@@ -3131,7 +3216,7 @@ mod tests {
     #[test]
     fn authorization_events_and_grants_require_matching_consumed_state() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 0, 0).expect("insert credential");
@@ -3208,7 +3293,7 @@ mod tests {
     #[test]
     fn challenge_consumption_cannot_be_reverted() {
         let directory = TestDirectory::new();
-        let store = DurableStore::open(directory.path()).expect("open");
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 0, 0).expect("insert credential");

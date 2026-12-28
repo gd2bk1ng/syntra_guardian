@@ -14,6 +14,8 @@ This package is the isolated, single-host SQLite persistence foundation for Synt
 
 - Owns one private SQLite connection and serializes access.
 - Requires a pre-provisioned state directory owned by the effective service UID with no group/other permissions.
+- Separates explicit `initialize_new` bootstrap from `open_existing`; normal RP-service startup uses `open_existing` and fails closed if the database is absent.
+- `initialize_new` requires a completely empty state directory and refuses to overwrite any existing database or unexpected contents. It is a bootstrap API, not a service-startup fallback; its caller must establish the independent trust/anti-rollback anchor first.
 - Rejects a database symlink, non-regular file, unexpected owner, or group/other file permissions.
 - Verifies WAL mode, synchronous=FULL, foreign keys, and trusted_schema=OFF.
 - Applies checksummed, transactional schema migrations v1 through v3.
@@ -25,7 +27,7 @@ This package is the isolated, single-host SQLite persistence foundation for Synt
 
 ## Explicit limitations
 
-This is not yet a production authorization store. The authentication commit does not issue grants or authorize operations. The crate is not connected to the RP service, browser ingress, approval UI, Guardian's agent channel, or any side-effect adapter. Approval evidence, grant issuance/revocation, operation reservations, full evidence-chain verification, backup/restore, anti-rollback anchoring, and external trust anchoring remain separate gates.
+This is not yet a production authorization store. The authentication commit does not issue grants or authorize operations. The crate is connected to the non-authorizing RP-service startup path for existing-store inspection only. It is not connected to browser ingress, an approval UI, Guardian's agent channel, or any side-effect adapter. No bootstrap utility currently calls `initialize_new`. Approval evidence, grant issuance/revocation, operation reservations, full evidence-chain verification, backup/restore, anti-rollback anchoring, and external trust anchoring remain separate gates.
 
 A successful SQLite integrity check does not prove freshness or anti-rollback. WAL/FULL settings do not by themselves prove power-loss durability on every filesystem or storage device. Supported filesystem validation and crash/power-loss testing remain separate gates.
 
