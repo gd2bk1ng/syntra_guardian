@@ -9,8 +9,7 @@ use serde_json::Value;
 use webauthn_rp::{
     PublicKeyCredentialCreationOptions, RegistrationServerState,
     request::{
-        AsciiDomain, RpId, TimedCeremony, auth::AuthenticationVerificationOptions,
-        register::UserHandle16,
+        AsciiDomain, RpId, auth::AuthenticationVerificationOptions, register::UserHandle16,
     },
 };
 
@@ -98,6 +97,7 @@ pub fn strict_authentication_options<'origins>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use webauthn_rp::request::TimedCeremony;
 
     #[test]
     fn candidate_starts_a_32_byte_challenge_and_requires_uv_for_passkeys() {
