@@ -25,7 +25,9 @@ The contract covers:
 - Bounded input sizes, bounded pending ceremonies, expiry, one-time completion and cancellation.
 - Generic fail-closed error categories, without raw browser payloads or verifier internals.
 
-The API now allows exact challenge byte lengths from 16 through 64 bytes. This is intentional: `webauthn_rp` and `structured-webauthn` document a 128-bit challenge, while the existing `webauthn-rs` adapter currently emits 32 bytes. The adapter returns the exact byte sequence represented in its own options; it must not pad, truncate, re-encode or invent entropy to satisfy another library's width.
+The API now allows exact challenge byte lengths from 16 through 64 bytes. This is intentional: both `webauthn_rp 0.3.0` and `structured-webauthn 0.1.1` expose a 128-bit challenge encoded as exactly 16 little-endian bytes, while the existing `webauthn-rs` adapter currently emits 32 bytes. The adapter returns the exact byte sequence represented in its own options; it must not pad, truncate, re-encode or invent entropy to satisfy another library's width. Each adapter must preserve the bytes as serialized by its own library, including the specified byte order.
+
+Do not confuse the 16-byte challenge width with the separate 16-byte user-handle type. Both candidate libraries expose a `UserHandle16` variant, which is the intended mapping for SyntraKey's existing `UserHandle([u8; 16])` identity handle. The RustCrypto adapter should use `UserHandle16` / the equivalent 16-byte public-key user entity alias; it must not silently substitute a 64-byte user handle or regenerate the principal identifier.
 
 The future RP-service coordinator will verify that the response contains the exact challenge bytes started by the selected adapter. For the fixed-width durable record it will store a SHA-256 digest of those exact bytes. The digest is a binding identifier, not a replacement challenge or a source of additional entropy.
 
@@ -37,8 +39,9 @@ The future RP-service coordinator will verify that the response contains the exa
 | `structured-webauthn` | 0.1.1 | 1.99.0 | Apache-2.0 | Pure Rust; ML-DSA 44/65/87 support in addition to traditional algorithms; diverged public API | Future adapter candidate; not selected yet |
 
 Sources:
-- `webauthn_rp` 0.3.0 package metadata, features, algorithms and API: https://docs.rs/crate/webauthn_rp/0.3.0 and https://docs.rs/webauthn_rp/0.3.0/webauthn_rp/
-- `structured-webauthn` 0.1.1 package metadata, feature set and origin notice: https://docs.rs/crate/structured-webauthn/0.1.1 and https://docs.rs/crate/structured-webauthn/0.1.1/source/README.md
+- `webauthn_rp 0.3.0`: challenge is exposed as `u128` and serialized as 16 little-endian bytes; a `UserHandle16` authentication type is available: https://docs.rs/webauthn_rp/0.3.0/webauthn_rp/request/struct.Challenge.html and https://docs.rs/webauthn_rp/0.3.0/webauthn_rp/index.html
+- `structured-webauthn 0.1.1`: challenge converts to `[u8; 16]` in little-endian order; `UserHandle16` aliases are available: https://docs.rs/structured-webauthn/0.1.1/structured_webauthn/request/struct.Challenge.html and https://docs.rs/structured-webauthn/0.1.1/structured_webauthn/request/register/type.UserHandle16.html
+- Package metadata / features / origins: https://docs.rs/crate/webauthn_rp/0.3.0 and https://docs.rs/crate/structured-webauthn/0.1.1
 
 The structured project states that it began from `webauthn_rp` at commit `2ae8bb96c939cb21510afcbc0adc0f58ffe06c2b` on 2026-08-10 and is developed independently since then. Its current package requires Rust 1.99.0 and is pre-1.0. Its API changes include different user-handle aliases, credential-state types and additional ML-DSA key variants. It is therefore a separate adapter target, not a drop-in dependency update.
 
