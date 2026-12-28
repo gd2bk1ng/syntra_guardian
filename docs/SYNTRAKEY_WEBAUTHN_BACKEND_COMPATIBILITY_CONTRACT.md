@@ -68,6 +68,10 @@ At the present compatibility boundary, `webauthn_rp` is the candidate for the Ru
 - Ceremony state, credential state, request state and authorization evidence are distinct. No library-specific state becomes an authorization decision.
 - The selected verifier must expose the capability set required by Guardian's policy. Missing UV, BE/BS, counter or required algorithm information is not synthesized as false/zero; it blocks use until a reviewed policy decision exists.
 
+**Important `webauthn_rp` option defaults:** `AuthenticationVerificationOptions::default()` sets `update_uv = false`. The adapter must construct explicit verification options with `update_uv = true`; it must not rely on the default. The helper `NonDiscoverableCredentialRequestOptions::passkey` requests `UserVerificationRequirement::Required`, but the adapter must still require the verified assertion to meet Guardian's UV policy before returning a result. Tests must prove assertions without the UV flag fail closed and that a previously UV-verified credential cannot cause an assertion lacking current UV to be treated as satisfying current-request policy. The library's dynamic-state `user_verified` field is persistent/sticky state, so it must not be confused with a per-assertion UV decision.
+
+The adapter must configure the exact RP ID and allowed origin used when creating the ceremony. Although the library can derive an origin from the RP ID when `allowed_origins` is empty, SyntraKey should pass an explicit allowlist containing only its configured origin. Top-level/cross-origin origins remain disabled. Counter enforcement and backup-state requirements must be chosen explicitly and tested against Guardian's existing counter and BE/BS policy; defaults are not accepted as an undocumented policy choice.
+
 ## Conformance gates for every adapter
 
 Every adapter must pass the same shared tests and fixtures:
