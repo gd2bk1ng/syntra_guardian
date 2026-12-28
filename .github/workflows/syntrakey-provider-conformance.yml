@@ -1,0 +1,41 @@
+name: SyntraKey Provider Conformance
+
+on:
+  pull_request:
+    paths:
+      - "syntrakey/backend-api/**"
+      - "syntrakey/provider-conformance/**"
+      - ".github/workflows/syntrakey-provider-conformance.yml"
+  push:
+    branches:
+      - "test/syntrakey-provider-conformance-20261228"
+    paths:
+      - "syntrakey/backend-api/**"
+      - "syntrakey/provider-conformance/**"
+      - ".github/workflows/syntrakey-provider-conformance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syntrakey-provider-conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conformance:
+    name: Rust 1.88 shared contract harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
+      - name: Format
+        run: cargo +1.88.0 fmt --manifest-path syntrakey/provider-conformance/Cargo.toml -- --check
+      - name: Test
+        run: cargo +1.88.0 test --manifest-path syntrakey/provider-conformance/Cargo.toml
+      - name: Strict Clippy
+        run: cargo +1.88.0 clippy --manifest-path syntrakey/provider-conformance/Cargo.toml --all-targets -- -D warnings
