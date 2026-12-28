@@ -42,10 +42,12 @@ jobs:
         run: cargo +${{ matrix.toolchain }} generate-lockfile --manifest-path syntrakey/backends/webauthn-rp/Cargo.toml
 
       - name: Record candidate lockfile fingerprint
-        run: sha256sum syntrakey/backends/webauthn-rp/Cargo.lock
+        working-directory: syntrakey/backends/webauthn-rp
+        run: sha256sum Cargo.lock
 
       - name: Verify candidate lockfile fingerprint
-        run: sha256sum --check syntrakey/backends/webauthn-rp/Cargo.lock.sha256
+        working-directory: syntrakey/backends/webauthn-rp
+        run: sha256sum --check Cargo.lock.sha256
 
 
       - name: Install RustSec audit tool
