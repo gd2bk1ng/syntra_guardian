@@ -14,13 +14,44 @@ pub struct CeremonyId(pub [u8; 32]);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UserHandle(pub [u8; 16]);
 
+/// Minimum raw challenge length accepted at the provider boundary (128 bits).
+pub const MIN_CHALLENGE_BYTES: usize = 16;
+/// Maximum raw challenge length accepted at the provider boundary.
+pub const MAX_CHALLENGE_BYTES: usize = 64;
+
+/// Exact raw challenge extracted from provider-generated browser options.
+///
+/// Providers must preserve these bytes exactly and keep the paired typed
+/// ceremony state server-side. The RP-service coordinator computes SHA-256 over
+/// these bytes when creating the durable 32-byte challenge digest. The digest
+/// is a canonical store binding; it is not a replacement challenge sent to
+/// the authenticator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChallengeBytes(Vec<u8>);
+
+impl ChallengeBytes {
+    /// Construct a bounded raw challenge. The minimum follows WebAuthn's
+    /// cryptographic challenge guidance; the maximum is a local resource bound.
+    pub fn new(bytes: Vec<u8>) -> Result<Self, BackendError> {
+        if !(MIN_CHALLENGE_BYTES..=MAX_CHALLENGE_BYTES).contains(&bytes.len()) {
+            return Err(BackendError::InvalidInput);
+        }
+        Ok(Self(bytes))
+    }
+
+    /// Return the original challenge bytes without normalization or hashing.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 /// Browser-facing options and the exact challenge extracted from those options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CeremonyStart {
     /// Serialized creation/request options. Never accept this back as trusted state.
     pub options_json: Vec<u8>,
-    /// Exact 32-byte challenge represented in options_json, decoded as base64url.
-    pub challenge: [u8; 32],
+    /// Exact bounded raw challenge represented in options_json.
+    pub challenge: ChallengeBytes,
     /// Opaque handle for the paired typed library state retained server-side.
     pub ceremony_id: CeremonyId,
 }
@@ -123,6 +154,39 @@ mod tests {
         let other = CeremonyId([8; 32]);
         assert_eq!(first, same);
         assert_ne!(first, other);
+    }
+
+    #[test]
+    fn challenge_bytes_accept_web_authn_minimum_and_preserve_exact_value() {
+        let challenge = (0_u8..16).collect::<Vec<_>>();
+        let accepted = ChallengeBytes::new(challenge.clone()).expect("16-byte challenge");
+        assert_eq!(accepted.as_bytes(), challenge);
+    }
+
+    #[test]
+    fn challenge_bytes_accept_existing_32_byte_backend_value() {
+        let challenge = vec![0x5a; 32];
+        let accepted = ChallengeBytes::new(challenge.clone()).expect("32-byte challenge");
+        assert_eq!(accepted.as_bytes(), challenge);
+    }
+
+    #[test]
+    fn challenge_bytes_accept_bounded_maximum() {
+        let challenge = vec![0xa5; MAX_CHALLENGE_BYTES];
+        let accepted = ChallengeBytes::new(challenge.clone()).expect("maximum challenge");
+        assert_eq!(accepted.as_bytes(), challenge);
+    }
+
+    #[test]
+    fn challenge_bytes_reject_short_or_oversized_values() {
+        assert!(matches!(
+            ChallengeBytes::new(vec![0; MIN_CHALLENGE_BYTES - 1]),
+            Err(BackendError::InvalidInput)
+        ));
+        assert!(matches!(
+            ChallengeBytes::new(vec![0; MAX_CHALLENGE_BYTES + 1]),
+            Err(BackendError::InvalidInput)
+        ));
     }
 
     #[test]
