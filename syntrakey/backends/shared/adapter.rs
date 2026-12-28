@@ -19,8 +19,8 @@ use webauthn_rs::prelude::{
 };
 
 use syntrakey_webauthn_backend_api::{
-    AuthenticationVerification, BackendError, CeremonyId, CeremonyStart, RegisteredCredential,
-    RegistrationRequest, WebauthnBackend,
+    AuthenticationVerification, BackendError, CeremonyId, CeremonyStart, ChallengeBytes,
+    RegisteredCredential, RegistrationRequest, WebauthnBackend,
 };
 
 /// Successful verifier output is owned by this concrete adapter. Its fields
@@ -150,7 +150,7 @@ impl Backend {
         <CredentialID as AsRef<[u8]>>::as_ref(credential_id) == expected
     }
 
-    fn extract_challenge(options_json: &[u8]) -> Result<[u8; 32], BackendError> {
+    fn extract_challenge(options_json: &[u8]) -> Result<ChallengeBytes, BackendError> {
         let value: Value =
             serde_json::from_slice(options_json).map_err(|_| BackendError::BackendUnavailable)?;
         let encoded = value
@@ -161,9 +161,7 @@ impl Backend {
         let decoded = URL_SAFE_NO_PAD
             .decode(encoded)
             .map_err(|_| BackendError::BackendUnavailable)?;
-        decoded
-            .try_into()
-            .map_err(|_| BackendError::BackendUnavailable)
+        ChallengeBytes::new(decoded).map_err(|_| BackendError::BackendUnavailable)
     }
 
     fn make_start(
@@ -458,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn registration_options_contain_the_exact_32_byte_challenge() {
+    fn registration_options_preserve_the_exact_bounded_challenge() {
         let backend = backend();
         let start = backend
             .start_registration(RegistrationRequest {
@@ -469,10 +467,13 @@ mod tests {
             })
             .expect("registration ceremony starts");
 
-        assert_eq!(start.challenge.len(), 32);
+        assert!((16..=64).contains(&start.challenge.as_bytes().len()));
         let value: Value = serde_json::from_slice(&start.options_json).unwrap();
         let encoded = value["publicKey"]["challenge"].as_str().unwrap();
-        assert_eq!(URL_SAFE_NO_PAD.decode(encoded).unwrap(), start.challenge);
+        assert_eq!(
+            URL_SAFE_NO_PAD.decode(encoded).unwrap(),
+            start.challenge.as_bytes()
+        );
         assert_ne!(start.ceremony_id, CeremonyId([0; 32]));
     }
 
@@ -523,12 +524,27 @@ mod tests {
     }
 
     #[test]
-    fn challenge_extraction_rejects_non_256_bit_values() {
-        let options = br#"{"publicKey":{"challenge":"AQID"}} "#;
-        assert_eq!(
-            Backend::extract_challenge(options),
-            Err(BackendError::BackendUnavailable)
-        );
+    fn challenge_extraction_rejects_values_outside_the_contract_bounds() {
+        for length in [15, 65] {
+            let encoded = URL_SAFE_NO_PAD.encode(vec![0x42; length]);
+            let options = format!(r#"{{"publicKey":{{"challenge":"{encoded}"}}}}"#);
+            assert_eq!(
+                Backend::extract_challenge(options.as_bytes()),
+                Err(BackendError::BackendUnavailable)
+            );
+        }
+    }
+
+    #[test]
+    fn challenge_extraction_accepts_web_authn_minimum_and_existing_length() {
+        for length in [16, 32, 64] {
+            let expected = vec![0x63; length];
+            let encoded = URL_SAFE_NO_PAD.encode(&expected);
+            let options = format!(r#"{{"publicKey":{{"challenge":"{encoded}"}}}}"#);
+            let extracted =
+                Backend::extract_challenge(options.as_bytes()).expect("bounded challenge");
+            assert_eq!(extracted.as_bytes(), expected);
+        }
     }
 
     #[test]
