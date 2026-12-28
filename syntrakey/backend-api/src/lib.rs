@@ -22,10 +22,10 @@ pub const MAX_CHALLENGE_BYTES: usize = 64;
 /// Exact raw challenge extracted from provider-generated browser options.
 ///
 /// Providers must preserve these bytes exactly and keep the paired typed
-/// ceremony state server-side. The RP-service coordinator computes SHA-256
-/// over these bytes when creating the durable 32-byte challenge digest. The
-/// digest is a canonical store binding; it is not a replacement challenge
-/// sent to the authenticator.
+/// ceremony state server-side. The RP-service coordinator computes SHA-256 over
+/// these bytes when creating the durable 32-byte challenge digest. The digest
+/// is a canonical store binding; it is not a replacement challenge sent to
+/// the authenticator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChallengeBytes(Vec<u8>);
 
