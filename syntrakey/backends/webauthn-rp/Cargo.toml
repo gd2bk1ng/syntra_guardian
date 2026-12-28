@@ -1,0 +1,19 @@
+[package]
+name = "syntrakey-webauthn-backend-webauthn-rp"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[workspace]
+
+[dependencies]
+syntrakey-webauthn-backend-api = { path = "../../backend-api" }
+webauthn_rp = { version = "=0.3.0", features = ["bin", "serde_relaxed"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
