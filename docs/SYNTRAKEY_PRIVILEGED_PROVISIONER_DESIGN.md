@@ -61,6 +61,25 @@ The agent and approval client UIDs remain explicit trusted configuration inputs.
 
 Version one must reject custom paths and alternate supervisors rather than accepting partially understood configurations. Future adapters require separate design and acceptance evidence.
 
+### Client identity and IPC reachability preconditions
+
+The numeric client UIDs in the trusted RP-service configuration are not sufficient by themselves to establish a usable or safe local IPC deployment. The service creates its sockets beneath `/run/syntra-guardian-auth`, whose reference directory is owned by the service account and IPC group with mode `2750`; the sockets are created with mode `0660` and the service's primary group is `syntra-guardian-ipc`. A client that lacks directory traversal or socket group access cannot connect, regardless of the later `SO_PEERCRED` UID check.
+
+Before a plan can be applicable, the read-only planner must verify both configured client principals independently:
+
+- The configured non-root UID resolves to exactly one local account through the host's authoritative account lookup.
+- The operator supplies the expected local account name for that UID in the plan input. The lookup must confirm the exact name-to-UID mapping; the planner must not infer which human or process should receive access.
+- The resolved UID is distinct from the service UID and from the other client UID.
+- The account's effective primary and supplementary group list includes the exact `syntra-guardian-ipc` GID, so it can traverse the protected runtime directory and connect to the `0660` sockets.
+- The account/group lookup completes without ambiguity, NSS failure, truncation, or an unsupported identity source. Unknown results are blockers, not passes.
+- The resulting plan binds the expected account names, numeric UIDs, IPC group name/GID, and lookup status to its canonical digest. The applier must repeat the lookups and membership checks immediately before any operation; a changed mapping invalidates the plan.
+
+Version one does **not** create client accounts, select their UIDs, enroll arbitrary users, or change group membership. If either client is absent, maps to a different account, or lacks the required IPC-group membership, the planner must emit a blocker and propose no applicable provisioning sequence. The operator may arrange a narrowly scoped account/group change through the host's separately approved administration process, then generate a new plan. The provisioner must not repair the mismatch automatically.
+
+These filesystem permissions are an additional reachability gate, not an authorization decision. Membership in the IPC group only permits attempting a connection. The RP service must continue to enforce the exact channel-specific UID through `SO_PEERCRED`; a group member whose UID is not configured for that channel must be denied. The agent and approval principals must remain distinct.
+
+The read-only preflight must include positive and negative cases for: correct account-name/UID mapping and supplementary membership; absent account; name/UID mismatch; duplicate or ambiguous account lookup; absent IPC group; missing supplementary membership; primary-group membership; lookup/NSS failure; duplicate client UIDs; a client UID equal to the service UID; and a UID mapped to an unexpected account. Tests must prove that planning makes no changes to passwd, group, shadow, gshadow, or account-management state.
+
 ## 4. Plan format and lifecycle
 
 The plan is a versioned JSON document. The exact schema must be committed and tested before an applier is implemented. At minimum it contains:
