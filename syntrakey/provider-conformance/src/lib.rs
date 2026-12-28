@@ -94,7 +94,6 @@ pub fn check_malformed_registration_rejected<B: WebauthnBackend>(
     }
 }
 
-
 /// Exercise independent registration starts from synchronized concurrent callers.
 ///
 /// The worker count is deliberately bounded so this reusable check cannot turn
