@@ -10,7 +10,7 @@ This package is an intentionally isolated proof that `webauthn_rp 0.3.0` can sit
 - Rust 1.89 package target. The package does not raise Guardian's global MSRV.
 - Guardian's existing 16-byte user handle maps directly to `webauthn_rp::request::register::UserHandle16`.
 - Candidate registration and authentication server-state types are represented as private fields in a server-side state container.
-- The candidate verification profile explicitly sets `update_uv = true`, an exact allowed-origin list, `allowed_top_origins = None`, strict unsolicited-extension handling and relaxed WebAuthn client JSON parsing.
+- The candidate verification profile explicitly sets `update_uv = true`, an exact allowed-origin list, `allowed_top_origins = None`, strict unsolicited-extension handling and relaxed WebAuthn client JSON parsing. The upstream `custom` feature is also required to construct a user handle from Guardian's existing 16 bytes; it is not used to construct verified credentials or ceremony results.
 - The crate does not enable `serializable_server_state`; ceremony server states remain process-local and typed.
 - CI compiles and tests this package under Rust 1.89 and stable.
 
