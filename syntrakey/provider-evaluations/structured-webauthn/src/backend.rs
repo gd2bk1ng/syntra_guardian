@@ -226,6 +226,7 @@ impl StructuredBackend {
         self.take_ceremony_with_clock(id, Instant::now)
     }
 
+    #[cfg(test)]
     fn take_ceremony_at(
         &self,
         id: CeremonyId,
