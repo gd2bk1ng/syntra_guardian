@@ -461,11 +461,7 @@ fn normalize_origin(value: &str) -> Result<String, BackendError> {
     if parsed.scheme() != "https" && !(parsed.scheme() == "http" && is_loopback) {
         return Err(BackendError::InvalidInput);
     }
-    parsed
-        .origin()
-        .ascii_serialization()
-        .parse()
-        .map_err(|_| BackendError::InvalidInput)
+    Ok(parsed.origin().ascii_serialization())
 }
 
 fn parse_rp_id(value: &str) -> Result<RpId, BackendError> {
@@ -513,16 +509,8 @@ fn encode_registered_credential(
 ) -> Result<Vec<u8>, BackendError> {
     let credential_id = credential.id().as_ref();
     let user_handle = *credential.user_id().as_array();
-    let transports = credential
-        .transports()
-        .encode()
-        .map_err(|_| BackendError::BackendUnavailable)?;
     let static_state = credential
         .static_state()
-        .encode()
-        .map_err(|_| BackendError::BackendUnavailable)?;
-    let dynamic_state = credential
-        .dynamic_state()
         .encode()
         .map_err(|_| BackendError::BackendUnavailable)?;
     encode_credential_envelope(
@@ -540,10 +528,6 @@ fn encode_registered_credential(
         }
     })
     .map(|mut state| {
-        // Ensure the transport serialization used by the library is
-        // consistent with the value represented in the envelope.
-        let _ = transports;
-        let _ = dynamic_state;
         state.shrink_to_fit();
         state
     })
