@@ -31,7 +31,7 @@ use structured_webauthn::{
     response::{
         AuthTransports, Backup, CRED_ID_MAX_LEN, CRED_ID_MIN_LEN, CredentialId,
         auth::AuthenticatorData,
-        register::{DynamicState, StaticStateCompressed},
+        register::{CompressedPubKey, DynamicState, StaticStateCompressed},
     },
 };
 use syntrakey_webauthn_backend_api::{
