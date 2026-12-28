@@ -13,8 +13,9 @@ side effects.
 - Concrete registration and authentication server-state types remain private
   to this candidate crate and are retained only in process memory.
 - Only the stable backend API types cross the provider boundary.
-- The candidate uses `Instant`-based ceremony expiry, a 120-second pending
-  ceremony lifetime, a 1,024-entry pending-state cap, and one-time state
+- The candidate uses `Instant`-based ceremony expiry, a 300-second pending
+  ceremony lifetime aligned with the library's five-minute browser timeout, a
+  1,024-entry pending-state cap, and one-time state
   removal before cryptographic verification.
 - A random opaque ceremony identifier is only a lookup handle. It is not
   accepted as a substitute for the library-created typed ceremony state.
