@@ -27,7 +27,8 @@ side effects.
   default algorithm set. This first candidate permits **ES256 only**; it does
   not expose the library's ML-DSA, EdDSA, ES384, or RS256 options. Tests inspect
   the serialized browser options and assert ES256-only, resident-key Required,
-  and user-verification Required. Any expansion requires an explicit SyntraKey
+  and user-verification Required. Credential-envelope decoding also rejects
+  non-P-256 public-key variants. Any expansion requires an explicit SyntraKey
   algorithm-policy decision and new compatibility/security tests.
 - Authentication explicitly requests user verification and uses fail-closed
   signature-counter enforcement.
