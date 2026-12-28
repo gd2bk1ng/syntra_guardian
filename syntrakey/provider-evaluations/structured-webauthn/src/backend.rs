@@ -679,6 +679,12 @@ mod tests {
     }
 
     #[test]
+    fn rejects_ip_address_rp_ids() {
+        assert!(StructuredBackend::new("127.0.0.1", "http://127.0.0.1").is_err());
+        assert!(StructuredBackend::new("::1", "http://[::1]").is_err());
+    }
+
+    #[test]
     fn rejects_rp_id_outside_origin_domain() {
         assert!(StructuredBackend::new("other.example", "https://example.com").is_err());
     }
