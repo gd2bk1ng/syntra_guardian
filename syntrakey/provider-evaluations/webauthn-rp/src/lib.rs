@@ -8,9 +8,7 @@ use data_encoding::BASE64URL_NOPAD;
 use serde_json::Value;
 use webauthn_rp::{
     PublicKeyCredentialCreationOptions, RegistrationServerState,
-    request::{
-        AsciiDomain, RpId, auth::AuthenticationVerificationOptions, register::UserHandle16,
-    },
+    request::{AsciiDomain, RpId, auth::AuthenticationVerificationOptions, register::UserHandle16},
 };
 
 pub const CANDIDATE_CRATE: &str = "webauthn_rp";
