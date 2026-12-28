@@ -1,0 +1,344 @@
+//! Test-only line-oriented bridge for Chromium's virtual WebAuthn authenticator.
+//!
+//! This binary is enabled only by the browser-harness feature in this
+//! unpublished evaluation crate. It is not a server, IPC protocol, or
+//! production entry point. It keeps one backend instance alive while the
+//! Node/CDP test driver performs real browser WebAuthn ceremonies.
+
+use std::io::{self, BufRead, Write};
+
+use data_encoding::BASE64URL_NOPAD;
+use serde_json::{Value, json};
+use syntrakey_webauthn_backend_api::{
+    BackendError, CeremonyId, RegistrationRequest, UserHandle, WebauthnBackend,
+};
+
+use syntrakey_structured_webauthn_evaluation::StructuredBackend;
+
+const RP_ID: &str = "localhost";
+const RP_ORIGIN: &str = "http://localhost:8765";
+const WRONG_ORIGIN: &str = "https://localhost";
+
+fn id_to_hex(id: CeremonyId) -> String {
+    let mut out = String::with_capacity(64);
+    for byte in id.0 {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn id_from_hex(value: &str) -> Result<CeremonyId, String> {
+    if value.len() != 64 {
+        return Err("invalid ceremony identifier length".to_owned());
+    }
+    let mut bytes = [0_u8; 32];
+    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+        let text = std::str::from_utf8(pair).map_err(|_| "invalid ceremony identifier")?;
+        bytes[index] = u8::from_str_radix(text, 16)
+            .map_err(|_| "invalid ceremony identifier")?;
+    }
+    Ok(CeremonyId(bytes))
+}
+
+fn response_bytes(command: &Value) -> Result<Vec<u8>, String> {
+    let response = command
+        .get("response")
+        .ok_or_else(|| "missing response object".to_owned())?;
+    serde_json::to_vec(response).map_err(|_| "response serialization failed".to_owned())
+}
+
+fn request() -> RegistrationRequest<'static> {
+    RegistrationRequest {
+        user_handle: UserHandle([0x71; 16]),
+        user_name: "syntrakey-browser-test",
+        user_display_name: "SyntraKey Browser Test",
+        exclude_credential_ids: &[],
+    }
+}
+
+fn start_value(options_json: Vec<u8>, ceremony_id: CeremonyId) -> Result<Value, String> {
+    let options: Value =
+        serde_json::from_slice(&options_json).map_err(|_| "invalid generated options".to_owned())?;
+    Ok(json!({
+        "ok": true,
+        "ceremony_id": id_to_hex(ceremony_id),
+        "options": options,
+    }))
+}
+
+fn backend_error(error: BackendError) -> Value {
+    json!({ "ok": false, "error": format!("{error:?}") })
+}
+
+struct Harness {
+    backend: StructuredBackend,
+    wrong_origin_backend: StructuredBackend,
+    credential_state: Option<Vec<u8>>,
+}
+
+impl Harness {
+    fn new() -> Result<Self, String> {
+        Ok(Self {
+            backend: StructuredBackend::new(RP_ID, RP_ORIGIN)
+                .map_err(|_| "main backend configuration rejected".to_owned())?,
+            wrong_origin_backend: StructuredBackend::new(RP_ID, WRONG_ORIGIN)
+                .map_err(|_| "alternate-origin backend configuration rejected".to_owned())?,
+            credential_state: None,
+        })
+    }
+
+    fn credential_state(&self) -> Result<&[u8], String> {
+        self.credential_state
+            .as_deref()
+            .ok_or_else(|| "registration has not completed".to_owned())
+    }
+
+    fn handle(&mut self, command: Value) -> Value {
+        let Some(operation) = command.get("op").and_then(Value::as_str) else {
+            return json!({"ok": false, "error": "missing operation"});
+        };
+
+        match operation {
+            "start_registration" => match self.backend.start_registration(request()) {
+                Ok(start) => start_value(start.options_json, start.ceremony_id)
+                    .unwrap_or_else(|error| json!({"ok": false, "error": error})),
+                Err(error) => backend_error(error),
+            },
+            "finish_registration" => {
+                let ceremony_id = match command
+                    .get("ceremony_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing ceremony identifier".to_owned())
+                    .and_then(id_from_hex)
+                {
+                    Ok(id) => id,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                let response = match response_bytes(&command) {
+                    Ok(bytes) => bytes,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match self.backend.finish_registration(ceremony_id, &response) {
+                    Ok(registered) => {
+                        self.credential_state = Some(registered.credential_state);
+                        json!({
+                            "ok": true,
+                            "credential_id": BASE64URL_NOPAD.encode(&registered.credential_id),
+                        })
+                    }
+                    Err(error) => backend_error(error),
+                }
+            }
+            "start_registration_wrong_origin" => {
+                match self.wrong_origin_backend.start_registration(request()) {
+                    Ok(start) => start_value(start.options_json, start.ceremony_id)
+                        .unwrap_or_else(|error| json!({"ok": false, "error": error})),
+                    Err(error) => backend_error(error),
+                }
+            }
+            "finish_registration_wrong_origin" => {
+                let ceremony_id = match command
+                    .get("ceremony_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing ceremony identifier".to_owned())
+                    .and_then(id_from_hex)
+                {
+                    Ok(id) => id,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                let response = match response_bytes(&command) {
+                    Ok(bytes) => bytes,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match self
+                    .wrong_origin_backend
+                    .finish_registration(ceremony_id, &response)
+                {
+                    Ok(_) => json!({"ok": false, "error": "origin policy unexpectedly accepted"}),
+                    Err(error) => backend_error(error),
+                }
+            }
+            "start_authentication" => {
+                let credential_state = match self.credential_state() {
+                    Ok(state) => state,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match self.backend.start_authentication(credential_state) {
+                    Ok(start) => start_value(start.options_json, start.ceremony_id)
+                        .unwrap_or_else(|error| json!({"ok": false, "error": error})),
+                    Err(error) => backend_error(error),
+                }
+            }
+            "finish_authentication" => {
+                let ceremony_id = match command
+                    .get("ceremony_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing ceremony identifier".to_owned())
+                    .and_then(id_from_hex)
+                {
+                    Ok(id) => id,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                let response = match response_bytes(&command) {
+                    Ok(bytes) => bytes,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                let credential_state = match self.credential_state() {
+                    Ok(state) => state.to_vec(),
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match self.backend.finish_authentication(
+                    ceremony_id,
+                    &credential_state,
+                    &response,
+                ) {
+                    Ok(verified) => {
+                        self.credential_state =
+                            Some(verified.updated_credential_state().to_vec());
+                        json!({
+                            "ok": true,
+                            "user_verified": verified.user_verified(),
+                            "backup_eligible": verified.backup_eligible(),
+                            "backup_state": verified.backup_state(),
+                            "sign_count": verified.sign_count(),
+                        })
+                    }
+                    Err(error) => backend_error(error),
+                }
+            }
+            "start_authentication_wrong_origin" => {
+                let credential_state = match self.credential_state() {
+                    Ok(state) => state,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match self
+                    .wrong_origin_backend
+                    .start_authentication(credential_state)
+                {
+                    Ok(start) => start_value(start.options_json, start.ceremony_id)
+                        .unwrap_or_else(|error| json!({"ok": false, "error": error})),
+                    Err(error) => backend_error(error),
+                }
+            }
+            "finish_authentication_wrong_origin" => {
+                let ceremony_id = match command
+                    .get("ceremony_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing ceremony identifier".to_owned())
+                    .and_then(id_from_hex)
+                {
+                    Ok(id) => id,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                let response = match response_bytes(&command) {
+                    Ok(bytes) => bytes,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                let credential_state = match self.credential_state() {
+                    Ok(state) => state,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match self.wrong_origin_backend.finish_authentication(
+                    ceremony_id,
+                    credential_state,
+                    &response,
+                ) {
+                    Ok(_) => json!({"ok": false, "error": "origin policy unexpectedly accepted"}),
+                    Err(error) => backend_error(error),
+                }
+            }
+            "replay_authentication" => {
+                let ceremony_id = match command
+                    .get("ceremony_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing ceremony identifier".to_owned())
+                    .and_then(id_from_hex)
+                {
+                    Ok(id) => id,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                let response = match response_bytes(&command) {
+                    Ok(bytes) => bytes,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                let credential_state = match self.credential_state() {
+                    Ok(state) => state.to_vec(),
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match self.backend.finish_authentication(
+                    ceremony_id,
+                    &credential_state,
+                    &response,
+                ) {
+                    Ok(_) => json!({"ok": false, "error": "replayed ceremony unexpectedly accepted"}),
+                    Err(error) => backend_error(error),
+                }
+            }
+            "start_authentication_with_tampered_state" => {
+                let mut credential_state = match self.credential_state() {
+                    Ok(state) => state.to_vec(),
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                if let Some(first) = credential_state.first_mut() {
+                    *first ^= 0xff;
+                }
+                match self.backend.start_authentication(&credential_state) {
+                    Ok(_) => json!({"ok": false, "error": "tampered credential state unexpectedly accepted"}),
+                    Err(error) => backend_error(error),
+                }
+            }
+            "cancel_authentication" => {
+                let ceremony_id = match command
+                    .get("ceremony_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing ceremony identifier".to_owned())
+                    .and_then(id_from_hex)
+                {
+                    Ok(id) => id,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match self.backend.cancel_ceremony(ceremony_id) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(error) => backend_error(error),
+                }
+            }
+            "cancel_authentication_wrong_origin" => {
+                let ceremony_id = match command
+                    .get("ceremony_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing ceremony identifier".to_owned())
+                    .and_then(id_from_hex)
+                {
+                    Ok(id) => id,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match self.wrong_origin_backend.cancel_ceremony(ceremony_id) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(error) => backend_error(error),
+                }
+            }
+            _ => json!({"ok": false, "error": "unknown operation"}),
+        }
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut harness = Harness::new().map_err(io::Error::other)?;
+    let stdin = io::stdin();
+    let mut stdout = io::BufWriter::new(io::stdout().lock());
+
+    for line in stdin.lock().lines() {
+        let response = match line {
+            Ok(line) => match serde_json::from_str::<Value>(&line) {
+                Ok(command) => harness.handle(command),
+                Err(_) => json!({"ok": false, "error": "invalid command JSON"}),
+            },
+            Err(_) => break,
+        };
+        serde_json::to_writer(&mut stdout, &response)?;
+        stdout.write_all(b"\n")?;
+        stdout.flush()?;
+    }
+    Ok(())
+}
