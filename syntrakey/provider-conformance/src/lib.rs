@@ -9,7 +9,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 use syntrakey_webauthn_backend_api::{
-    BackendError, CeremonyStart, RegistrationRequest, WebauthnBackend,
+    BackendError, CeremonyStart, RegistrationRequest, UserHandle, WebauthnBackend,
 };
 
 /// A stable, non-secret explanation of a provider contract violation.
@@ -92,6 +92,77 @@ pub fn check_malformed_registration_rejected<B: WebauthnBackend>(
         Err(other) => Err(other),
         Ok(_) => Err(BackendError::VerificationFailed),
     }
+}
+
+
+/// Exercise independent registration starts from synchronized concurrent callers.
+///
+/// The worker count is deliberately bounded so this reusable check cannot turn
+/// into an unbounded resource test on low-memory hosts. Every successful start
+/// is checked for exact challenge mapping and unique ceremony/challenge values;
+/// all created ceremonies are cancelled before returning.
+pub fn check_concurrent_registration_isolation<B: WebauthnBackend>(
+    backend: &B,
+    workers: usize,
+) -> Result<(), BackendError> {
+    if !(2..=64).contains(&workers) {
+        return Err(BackendError::InvalidInput);
+    }
+
+    let results = std::thread::scope(|scope| {
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(workers));
+        let handles = (0..workers)
+            .map(|index| {
+                let barrier = std::sync::Arc::clone(&barrier);
+                scope.spawn(move || {
+                    let user_name = format!("syntrakey-concurrency-{index}");
+                    barrier.wait();
+                    backend.start_registration(RegistrationRequest {
+                        user_handle: UserHandle([index as u8; 16]),
+                        user_name: &user_name,
+                        user_display_name: &user_name,
+                        exclude_credential_ids: &[],
+                    })
+                })
+            })
+            .collect::<Vec<_>>();
+        handles
+            .into_iter()
+            .map(|handle| handle.join())
+            .collect::<Vec<_>>()
+    });
+
+    let mut ceremonies = Vec::with_capacity(workers);
+    let mut valid = true;
+    for result in results {
+        match result {
+            Ok(Ok(start)) => ceremonies.push(start),
+            Ok(Err(_)) | Err(_) => valid = false,
+        }
+    }
+
+    let mut ceremony_ids = std::collections::HashSet::with_capacity(ceremonies.len());
+    let mut challenges = std::collections::HashSet::with_capacity(ceremonies.len());
+    for ceremony in &ceremonies {
+        if check_ceremony_start(ceremony).is_err()
+            || !ceremony_ids.insert(ceremony.ceremony_id)
+            || !challenges.insert(ceremony.challenge.as_bytes().to_vec())
+        {
+            valid = false;
+        }
+    }
+
+    let mut cleanup_ok = true;
+    for ceremony in &ceremonies {
+        if backend.cancel_ceremony(ceremony.ceremony_id).is_err() {
+            cleanup_ok = false;
+        }
+    }
+
+    if !valid || ceremonies.len() != workers || !cleanup_ok {
+        return Err(BackendError::BackendUnavailable);
+    }
+    Ok(())
 }
 
 /// Error from starting and checking a registration ceremony.
