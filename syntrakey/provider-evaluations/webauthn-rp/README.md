@@ -9,8 +9,19 @@ This crate is an isolated candidate probe for the exact webauthn_rp 0.3.0 releas
 - Exact upstream package version and declared project MSRV compatibility (Rust 1.88+).
 - The first-passkey registration builder produces a discoverable credential request with userVerification: required.
 - The library's server-side registration state is retained as a private, move-only value.
-- The serialized browser options contain the exact 32-byte challenge extracted from the JSON.
+- The serialized browser options contain the exact challenge bytes extracted from the JSON. For this pinned release the challenge is 16 bytes (128 random bits), because webauthn_rp stores Challenge as a u128 and serializes it as 16 little-endian bytes.
 - Authentication verification settings explicitly pin allowed origins and enable update_uv.
+
+## Challenge-length compatibility finding
+
+The current backend API in SyntraKey requires an exact 32-byte raw challenge. That fixed-size assumption is stricter than the WebAuthn specification's recommendation of at least 16 bytes and prevents a direct adapter to this candidate.
+
+The provider-neutral API should instead carry exact raw challenge bytes under an explicit bound (minimum 16 bytes, bounded maximum), while the RP-service coordinator computes SHA-256 over those exact bytes for the existing 32-byte durable challenge digest. The raw challenge remains paired with the provider's private ceremony state and must match byte-for-byte during verification. This preserves:
+- a 128-bit minimum random challenge, consistent with W3C guidance;
+- exact challenge matching in the provider verifier;
+- a fixed 32-byte canonical digest in the durable-store schema and evidence chain.
+
+That API contract change is **not included in this evaluation PR**. It is a separate integration slice and must update both existing adapters and the shared contract tests.
 
 ## Known gaps before this can implement WebauthnBackend
 
