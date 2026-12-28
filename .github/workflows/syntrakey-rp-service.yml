@@ -116,7 +116,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: syntrakey-rp-service-license-evidence
-          path: \${{ runner.temp }}/syntrakey-rp-service-third-party-licenses.md
+          path: ${{ runner.temp }}/syntrakey-rp-service-third-party-licenses.md
           if-no-files-found: error
           retention-days: 90
       - name: Preserve generated lockfile for review
