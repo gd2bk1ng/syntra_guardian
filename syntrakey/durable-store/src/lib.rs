@@ -618,10 +618,9 @@ pub struct DurableStore {
 }
 
 impl DurableStore {
-    /// Open the fixed database file inside a pre-provisioned service-owned
-    /// directory. The directory must be owned by the effective service UID
-    /// and inaccessible to group/other users.
     /// Explicitly initialize a brand-new store in an empty, pre-provisioned directory.
+    /// The directory must be owned by the effective service UID and inaccessible
+    /// to group/other users.
     ///
     /// This must be called only by a separately authorized first-time bootstrap path
     /// after its external trust/anti-rollback anchor is established. Normal service
@@ -2070,11 +2069,17 @@ mod tests {
         let store = DurableStore::initialize_new(directory.path()).expect("initialize new store");
         assert_eq!(store.schema_version().expect("schema version"), 3);
         drop(store);
+        let database = directory.path().join(DATABASE_FILE);
+        let original_bytes = fs::read(&database).expect("read initialized database");
 
         assert!(matches!(
             DurableStore::initialize_new(directory.path()),
             Err(StoreError::DatabaseAlreadyExists)
         ));
+        assert_eq!(
+            fs::read(&database).expect("read database after refused reinitialization"),
+            original_bytes
+        );
         let reopened = DurableStore::open_existing(directory.path()).expect("open existing store");
         assert_eq!(reopened.schema_version().expect("schema version"), 3);
     }
