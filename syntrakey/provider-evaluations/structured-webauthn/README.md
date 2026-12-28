@@ -84,13 +84,27 @@ audit the generated lockfile; any advisory blocks this evaluation.
   migration contract. Credential schema compatibility, backup/restore,
   authenticated state binding, crash recovery, and provider-upgrade migration
   tests remain outstanding.
-- Current tests exercise API wiring, basic configuration rejection, envelope
-  bounds, raw challenge mapping, malformed registration input, cancellation,
-  and ceremony type separation. They do **not** include a real authenticator
-  fixture or prove successful signed registration/authentication, invalid
-  signature rejection, origin/RP-ID parity, UV enforcement parity, BE/BS
-  semantics, counter behavior, replay/concurrency/expiry under stress, or
-  cross-provider credential migration.
+- The Rust unit/conformance tests cover API wiring, configuration rejection,
+  envelope bounds, raw challenge mapping, malformed registration input,
+  cancellation, and ceremony type separation.
+- A separate test-only browser bridge is enabled by the `browser-harness`
+  Cargo feature. Its CI job runs Chromium's DevTools Protocol virtual CTAP2
+  authenticator through the browser's native `navigator.credentials.create`
+  and `navigator.credentials.get` APIs. Chromium generates the credential
+  key, attestation, client data, authenticator data, and signed assertions;
+  the harness passes those exact browser responses into the provider.
+- The browser job checks successful registration and authentication,
+  malformed-attestation rejection, configured-origin rejection for both
+  ceremonies, invalid-signature rejection, one-time ceremony consumption and
+  replay rejection, credential-envelope tampering, UV policy, BE/BS reporting
+  and a BS state transition, and signature-counter regression. The negative
+  signature/attestation cases mutate bytes of genuine browser responses; they
+  do not invent replacement credential material.
+- The virtual authenticator is a deterministic software test device, not a
+  physical security key and not a FIDO certification test. Native YubiKey
+  acceptance remains separate. Concurrency stress, real-device diversity,
+  credential migration across provider implementations, backup/restore,
+  restart recovery, and cross-provider compatibility remain outstanding.
 - No independent security review or formal verification is claimed.
 
 ## Security and adoption gates
@@ -98,8 +112,10 @@ audit the generated lockfile; any advisory blocks this evaluation.
 The isolated workflow generates and audits the exact candidate lockfile,
 applies the repository's deny-by-default SPDX license policy, produces
 third-party license evidence, and runs format, check, tests, and strict Clippy
-on Rust 1.99 and stable. Any advisory, license-policy rejection, MSRV failure,
-test failure, or lint failure blocks the candidate.
+on Rust 1.99 and stable. A separate Rust 1.99 job installs pinned Node.js and
+Chrome actions, builds the test-only bridge, and runs the Chromium virtual
+authenticator suite. Any advisory, license-policy rejection, MSRV failure,
+test failure, lint failure, or browser-conformance failure blocks the candidate.
 
 Even with green CI, adoption requires real authenticator/simulator test
 fixtures, full shared cryptographic conformance, a documented algorithm
