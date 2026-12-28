@@ -9,7 +9,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use serde_json::Value;
 use syntrakey_webauthn_backend_api::{
-    BackendError, CeremonyStart, ChallengeBytes, RegistrationRequest, WebauthnBackend,
+    BackendError, CeremonyStart, RegistrationRequest, WebauthnBackend,
 };
 
 /// A stable, non-secret explanation of a provider contract violation.
@@ -60,7 +60,10 @@ pub fn start_registration_checked<B: WebauthnBackend>(
     let start = backend
         .start_registration(request)
         .map_err(RegistrationContractError::Backend)?;
-    check_ceremony_start(&start).map_err(RegistrationContractError::Contract)?;
+    if let Err(violation) = check_ceremony_start(&start) {
+        let _ = backend.cancel_ceremony(start.ceremony_id);
+        return Err(RegistrationContractError::Contract(violation));
+    }
     Ok(start)
 }
 
