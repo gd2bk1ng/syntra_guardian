@@ -89,7 +89,7 @@ jobs:
         run: |
           cargo about generate --all-features --locked --fail \
             -o "$RUNNER_TEMP/webauthn-rp-third-party-licenses.md" \
-            ../../../../about.hbs
+            ../../../about.hbs
           test -s "$RUNNER_TEMP/webauthn-rp-third-party-licenses.md"
 
       - name: Format
