@@ -25,14 +25,17 @@ jobs:
   conformance:
     name: Rust 1.88 shared contract harness
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          components: rustfmt, clippy
+          persist-credentials: false
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
       - name: Format
-        run: cargo fmt --manifest-path syntrakey/provider-conformance/Cargo.toml -- --check
+        run: cargo +1.88.0 fmt --manifest-path syntrakey/provider-conformance/Cargo.toml -- --check
       - name: Test
-        run: cargo test --manifest-path syntrakey/provider-conformance/Cargo.toml
+        run: cargo +1.88.0 test --manifest-path syntrakey/provider-conformance/Cargo.toml
       - name: Strict Clippy
-        run: cargo clippy --manifest-path syntrakey/provider-conformance/Cargo.toml --all-targets -- -D warnings
+        run: cargo +1.88.0 clippy --manifest-path syntrakey/provider-conformance/Cargo.toml --all-targets -- -D warnings
