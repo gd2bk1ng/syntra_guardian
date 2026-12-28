@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+use syntrakey_webauthn_backend_api::UserHandle as GuardianUserHandle;
 use webauthn_rp::{
     DiscoverableAuthenticationServerState, RegistrationServerState,
     request::{auth::AuthenticationVerificationOptions, register::UserHandle16},
@@ -35,8 +36,8 @@ impl PendingServerStates {
 }
 
 /// Map Guardian's stable 16-byte principal handle without generating a new ID.
-pub fn user_handle_from_guardian(bytes: [u8; 16]) -> UserHandle16 {
-    UserHandle16::from(bytes)
+pub fn user_handle_from_guardian(handle: GuardianUserHandle) -> UserHandle16 {
+    UserHandle16::from(handle.0)
 }
 
 /// Construct an explicit verification profile for the RP's allowed origins.
@@ -48,13 +49,14 @@ pub fn user_handle_from_guardian(bytes: [u8; 16]) -> UserHandle16 {
 pub fn authentication_verification_options<'a>(
     allowed_origins: &'a [&'a str],
 ) -> AuthenticationVerificationOptions<'a, 'a, &'a str, &'a str> {
-    let mut options = AuthenticationVerificationOptions::default();
-    options.allowed_origins = allowed_origins;
-    options.allowed_top_origins = None;
-    options.update_uv = true;
-    options.error_on_unsolicited_extensions = true;
-    options.client_data_json_relaxed = true;
-    options
+    AuthenticationVerificationOptions {
+        allowed_origins,
+        allowed_top_origins: None,
+        update_uv: true,
+        error_on_unsolicited_extensions: true,
+        client_data_json_relaxed: true,
+        ..AuthenticationVerificationOptions::default()
+    }
 }
 
 #[cfg(test)]
@@ -63,9 +65,9 @@ mod tests {
 
     #[test]
     fn guardian_user_handle_is_preserved_as_the_candidate_16_byte_type() {
-        let bytes = [0x5a; 16];
-        let candidate = user_handle_from_guardian(bytes);
-        assert_eq!(candidate.as_ref(), bytes.as_slice());
+        let guardian_handle = GuardianUserHandle([0x5a; 16]);
+        let candidate = user_handle_from_guardian(guardian_handle);
+        assert_eq!(candidate.as_ref(), guardian_handle.0.as_slice());
     }
 
     #[test]
