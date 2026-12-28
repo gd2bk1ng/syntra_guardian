@@ -10,7 +10,8 @@ use std::io::{self, BufRead, Write};
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
 use syntrakey_webauthn_backend_api::{
-    BackendError, CeremonyId, RegistrationRequest, UserHandle, WebauthnBackend,
+    AuthenticationVerification, BackendError, CeremonyId, RegistrationRequest, UserHandle,
+    WebauthnBackend,
 };
 
 use syntrakey_structured_webauthn_evaluation::StructuredBackend;
