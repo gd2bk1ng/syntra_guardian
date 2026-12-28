@@ -274,12 +274,7 @@ impl Harness {
                     Ok(state) => state.to_vec(),
                     Err(error) => return json!({"ok": false, "error": error}),
                 };
-                match concurrent_finish(
-                    &self.backend,
-                    ceremony_id,
-                    &credential_state,
-                    &response,
-                ) {
+                match concurrent_finish(&self.backend, ceremony_id, &credential_state, &response) {
                     Ok((updated_state, loser_error)) => {
                         self.credential_state = Some(updated_state);
                         json!({
@@ -479,8 +474,14 @@ fn concurrent_finish(
         )),
         (first, second) => Err(format!(
             "expected exactly one successful finish and one consumed-ceremony rejection; got ({}, {})",
-            match first { Ok(_) => "success".to_owned(), Err(error) => format!("{error:?}") },
-            match second { Ok(_) => "success".to_owned(), Err(error) => format!("{error:?}") },
+            match first {
+                Ok(_) => "success".to_owned(),
+                Err(error) => format!("{error:?}"),
+            },
+            match second {
+                Ok(_) => "success".to_owned(),
+                Err(error) => format!("{error:?}"),
+            },
         )),
     }
 }
