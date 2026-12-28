@@ -35,7 +35,7 @@ The adapter currently:
 - accepts HTTPS origins and loopback HTTP origins for local development only;
 - starts passkey registration using a stable 16-byte identity handle and existing credential exclusions;
 - starts authentication for one previously stored passkey;
-- serializes browser-facing options and extracts the exact 32-byte base64url challenge;
+- serializes browser-facing options and extracts exact base64url challenge bytes into a bounded 16–64 byte provider-neutral value;
 - retains the library's typed registration/authentication state server-side in a bounded process-local map;
 - applies a 120-second ceremony lifetime and a 1,024-pending-ceremony capacity ceiling;
 - verifies browser responses through the high-level `webauthn-rs` API;
@@ -66,7 +66,7 @@ The adapter intentionally does not enable `danger-allow-state-serialisation`. Ty
 ## Security invariants shared by both backends
 
 Backend selection must not change:
-- challenge generation, exact challenge binding, expiry, and one-time consumption;
+- challenge generation, exact raw challenge binding, expiry, and one-time consumption; canonical durable binding is SHA-256 of those exact bytes;
 - RP ID and origin validation;
 - signature verification and accepted algorithm policy;
 - user-presence and user-verification requirements;
@@ -100,3 +100,12 @@ The high-level `webauthn-rs` API is used rather than its lower-level core API. T
 - The current typed ceremony-state store is process-local; production use requires the explicit single-process/restart-invalidation contract or a shared protected store for multi-worker deployments.
 - The challenge-binding prototype is in sibling open draft PR #119 and is not part of PR #120's base. No production ingress currently wires the two together.
 - PR #120 remains open/draft and unmerged.
+
+
+## Provider-neutral challenge length
+
+The shared backend API now uses `ChallengeBytes`, preserving the exact challenge bytes emitted by each selected provider while enforcing a 16–64 byte bound. This avoids hard-coding one library's raw challenge length into the provider interface. The minimum follows WebAuthn's recommendation for at least 16 bytes of cryptographically random challenge data; the maximum is a local resource bound.
+
+The RP-service coordinator must compute SHA-256 over the exact raw challenge returned by the backend and pass that 32-byte digest to the durable challenge store. It must not replace the browser-visible challenge with that digest, generate a second challenge, truncate/pad the challenge, or compare a normalized value. The selected provider's typed server-side state remains the authoritative verifier binding. A future integration test must prove the browser options' challenge, the challenge inside the signed client data, the provider state, and the digest submitted to the store all correspond to the same raw bytes.
+
+The coordinator is not yet implemented; this document records its required behavior, not a verified runtime path.
