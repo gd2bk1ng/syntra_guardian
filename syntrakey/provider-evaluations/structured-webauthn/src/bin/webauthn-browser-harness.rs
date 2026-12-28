@@ -43,10 +43,76 @@ fn id_from_hex(value: &str) -> Result<CeremonyId, String> {
 }
 
 fn response_bytes(command: &Value) -> Result<Vec<u8>, String> {
-    let response = command
+    let browser_credential = command
         .get("response")
-        .ok_or_else(|| "missing response object".to_owned())?;
-    serde_json::to_vec(response).map_err(|_| "response serialization failed".to_owned())
+        .ok_or_else(|| "missing browser credential object".to_owned())?;
+    let browser_response = browser_credential
+        .get("response")
+        .ok_or_else(|| "missing browser credential response".to_owned())?;
+    let authenticator_attachment = browser_credential
+        .get("authenticatorAttachment")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let client_extension_results = browser_credential
+        .get("clientExtensionResults")
+        .cloned()
+        .ok_or_else(|| "missing client extension results".to_owned())?;
+    let credential_type = browser_credential
+        .get("type")
+        .cloned()
+        .unwrap_or_else(|| Value::String("public-key".to_owned()));
+    let client_data_json = browser_response
+        .get("clientDataJSON")
+        .cloned()
+        .ok_or_else(|| "missing client data JSON".to_owned())?;
+
+    // structured-webauthn's *_from_json_custom methods deliberately accept
+    // compact, flat response objects. Convert the browser's standard nested
+    // PublicKeyCredential shape without decoding, rewriting, or normalizing
+    // any signed WebAuthn byte strings.
+    let normalized = if let Some(attestation_object) = browser_response.get("attestationObject") {
+        let transports = browser_response
+            .get("transports")
+            .cloned()
+            .unwrap_or_else(|| json!([]));
+        json!({
+            "attestationObject": attestation_object,
+            "authenticatorAttachment": authenticator_attachment,
+            "clientDataJSON": client_data_json,
+            "clientExtensionResults": client_extension_results,
+            "transports": transports,
+            "type": credential_type,
+        })
+    } else {
+        let authenticator_data = browser_response
+            .get("authenticatorData")
+            .cloned()
+            .ok_or_else(|| "missing authenticator data".to_owned())?;
+        let signature = browser_response
+            .get("signature")
+            .cloned()
+            .ok_or_else(|| "missing assertion signature".to_owned())?;
+        let credential_id = browser_credential
+            .get("rawId")
+            .cloned()
+            .ok_or_else(|| "missing credential rawId".to_owned())?;
+        let user_handle = browser_response
+            .get("userHandle")
+            .cloned()
+            .unwrap_or(Value::Null);
+        json!({
+            "authenticatorAttachment": authenticator_attachment,
+            "authenticatorData": authenticator_data,
+            "clientDataJSON": client_data_json,
+            "clientExtensionResults": client_extension_results,
+            "id": credential_id,
+            "signature": signature,
+            "type": credential_type,
+            "userHandle": user_handle,
+        })
+    };
+
+    serde_json::to_vec(&normalized).map_err(|_| "response serialization failed".to_owned())
 }
 
 fn request() -> RegistrationRequest<'static> {
