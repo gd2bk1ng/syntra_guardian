@@ -52,6 +52,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/structured-webauthn-browser-target
         run: |
           cargo +1.99.0 build --locked --manifest-path syntrakey/provider-evaluations/structured-webauthn/Cargo.toml --features browser-harness --bin syntrakey-webauthn-browser-harness
+          cargo +1.99.0 clippy --locked --manifest-path syntrakey/provider-evaluations/structured-webauthn/Cargo.toml --features browser-harness --bin syntrakey-webauthn-browser-harness -- -D warnings
 
       - name: Run Chromium virtual authenticator conformance
         env:
