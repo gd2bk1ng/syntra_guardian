@@ -678,7 +678,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_registration_response_consumes_pending_state() {
+    fn malformed_registration_response_remains_cancellable() {
         let backend = backend();
         let started = backend
             .start_registration(RegistrationRequest {
