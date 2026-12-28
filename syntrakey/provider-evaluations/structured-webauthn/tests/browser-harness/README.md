@@ -21,6 +21,9 @@ The CI run covers:
 - Challenge-to-ceremony binding using a valid signed assertion against the
   wrong pending challenge, followed by acceptance against its own challenge.
 - Replay rejection after successful completion.
+- Concurrent finish race: two synchronized Rust workers submit the same unchanged
+  browser-signed assertion for one ceremony; exactly one must verify and the
+  other must receive `CeremonyNotFoundOrExpired`.
 - Credential-envelope tampering rejection.
 - User-verification behavior, including preservation of a verified result's
   UV=false flag for the Guardian coordinator to deny.
@@ -36,5 +39,4 @@ Run from the repository root after building the test bridge:
 The test uses a software virtual authenticator, not a physical security key
 and not a FIDO certification environment. Native YubiKey acceptance,
 cross-platform physical-device diversity, concurrency stress, provider
-migration, durable credential migration, restart/recovery, and independent
-security review remain separate gates.
+migration, durable credential migration, restart/recovery, broader concurrency stress, and independent security review remain separate gates.
