@@ -454,12 +454,12 @@ fn concurrent_finish(
     let barrier = Arc::new(Barrier::new(3));
     let (first, second) = thread::scope(|scope| {
         let first_barrier = Arc::clone(&barrier);
-        let first = scope.spawn(|| {
+        let first = scope.spawn(move || {
             first_barrier.wait();
             backend.finish_authentication(ceremony_id, credential_state, response)
         });
         let second_barrier = Arc::clone(&barrier);
-        let second = scope.spawn(|| {
+        let second = scope.spawn(move || {
             second_barrier.wait();
             backend.finish_authentication(ceremony_id, credential_state, response)
         });
