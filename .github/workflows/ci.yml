@@ -65,7 +65,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust 1.88.0
-        run: rustup toolchain install 1.88.0 --profile minimal
+        run: rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
 
       - name: Format shared SyntraKey backend API with Rust 1.88.0
         run: cargo +1.88.0 fmt --manifest-path syntrakey/backend-api/Cargo.toml -- --check
