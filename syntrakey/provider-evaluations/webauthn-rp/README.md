@@ -14,14 +14,14 @@ This crate is an isolated candidate probe for the exact webauthn_rp 0.3.0 releas
 
 ## Challenge-length compatibility finding
 
-The current backend API in SyntraKey requires an exact 32-byte raw challenge. That fixed-size assumption is stricter than the WebAuthn specification's recommendation of at least 16 bytes and prevents a direct adapter to this candidate.
+The provider-neutral API originally required an exact 32-byte raw challenge. That fixed-size assumption was stricter than the WebAuthn specification's recommendation of at least 16 bytes and prevented a direct adapter to this candidate.
 
-The provider-neutral API should instead carry exact raw challenge bytes under an explicit bound (minimum 16 bytes, bounded maximum), while the RP-service coordinator computes SHA-256 over those exact bytes for the existing 32-byte durable challenge digest. The raw challenge remains paired with the provider's private ceremony state and must match byte-for-byte during verification. This preserves:
+The stacked challenge-contract change replaces that array with a typed `ChallengeBytes` value, bounded to 16–64 raw bytes. The RP-service coordinator must compute SHA-256 over these exact bytes when creating the existing 32-byte durable challenge digest. The raw challenge remains paired with the provider's private ceremony state and must match byte-for-byte during verification. This preserves:
 - a 128-bit minimum random challenge, consistent with W3C guidance;
 - exact challenge matching in the provider verifier;
 - a fixed 32-byte canonical digest in the durable-store schema and evidence chain.
 
-That API contract change is **not included in this evaluation PR**. It is a separate integration slice and must update both existing adapters and the shared contract tests.
+The bounded type is now exercised by this candidate probe and by the existing shared adapter tests. The future RP-service coordinator has not yet been implemented, so durable digest creation is documented as a required integration step rather than claimed as active behavior.
 
 ## Known gaps before this can implement WebauthnBackend
 
