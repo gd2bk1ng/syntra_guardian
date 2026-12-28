@@ -133,6 +133,17 @@ async function performWebAuthn(kind, options) {
   const optionsLiteral = JSON.stringify(options);
   const setup = "(() => {" +
     "const publicKey = " + optionsLiteral + ".publicKey;" +
+    "const decode = (value) => {" +
+    "const normalized = value.replace(/-/g, '+').replace(/_/g, '/');" +
+    "const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);" +
+    "const binary = atob(padded);" +
+    "return Uint8Array.from(binary, (character) => character.charCodeAt(0));" +
+    "};" +
+    "publicKey.challenge = decode(publicKey.challenge);" +
+    (kind === "create"
+      ? "publicKey.user.id = decode(publicKey.user.id);" +
+        "(publicKey.excludeCredentials || []).forEach((item) => { item.id = decode(item.id); });"
+      : "(publicKey.allowCredentials || []).forEach((item) => { item.id = decode(item.id); });") +
     "window.__webauthnResult = new Promise((resolve) => {" +
     "document.getElementById('invoke').onclick = async () => {" +
     "try {" +
