@@ -52,6 +52,33 @@ jobs:
       - name: Verify dependency graph fingerprint
         working-directory: syntrakey/rp-service
         run: sha256sum --check Cargo.lock.sha256
+      - name: Install RustSec audit tool
+        if: matrix.toolchain == 'stable'
+        run: cargo +stable install cargo-audit --version 0.22.2 --locked
+      - name: Audit generated RP-service dependency graph
+        if: matrix.toolchain == 'stable'
+        run: cargo +stable audit --file syntrakey/rp-service/Cargo.lock
+      - name: Install pinned dependency-license tools
+        if: matrix.toolchain == 'stable'
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          cargo +stable install cargo-deny --version 0.22.3 --locked
+          cargo +stable install cargo-about --version 0.9.3 --locked
+      - name: Enforce RP-service dependency license policy
+        if: matrix.toolchain == 'stable'
+        run: |
+          cargo deny --config "$GITHUB_WORKSPACE/deny.toml" \
+            --manifest-path "$GITHUB_WORKSPACE/syntrakey/rp-service/Cargo.toml" \
+            check licenses
+      - name: Generate RP-service third-party license evidence
+        if: matrix.toolchain == 'stable'
+        working-directory: syntrakey/rp-service
+        run: |
+          cargo about generate --all-features --locked --fail \
+            -o "$RUNNER_TEMP/syntrakey-rp-service-third-party-licenses.md" \
+            ../../about.hbs
+          test -s "$RUNNER_TEMP/syntrakey-rp-service-third-party-licenses.md"
       - name: Format RP service workspace
         run: cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/rp-service/Cargo.toml -- --check
       - name: Format backend adapter and API
