@@ -1,7 +1,6 @@
 //! Rust 1.89+ RustCrypto WebAuthn adapter using the pinned 0.6.3 verifier.
 pub use syntrakey_webauthn_backend_api as api;
 
-#[path = "../../shared/adapter.rs"]
 mod adapter;
 
 pub use adapter::{Backend, VerifiedAuthentication};
