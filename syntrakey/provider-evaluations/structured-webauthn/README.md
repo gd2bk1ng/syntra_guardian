@@ -22,8 +22,10 @@ side effects.
 - Browser options are serialized by the candidate library. The exact raw
   challenge is extracted without normalization and passed through the shared
   `ChallengeBytes` contract.
-- Registration and authentication use a configured RP ID and exact configured
-  origin. Cross-origin/top-origin allowances are not configured.
+- Registration and authentication use a configured domain RP ID and exact
+  configured origin. IP-address origins/RP IDs are rejected; HTTP is permitted
+  only for loopback development, including the `localhost` domain. Cross-origin
+  and top-origin allowances are not configured.
 - Registration uses the library's passkey option builder, but overrides its
   default algorithm set. This first candidate permits **ES256 only**; it does
   not expose the library's ML-DSA, EdDSA, ES384, or RS256 options. Tests inspect
