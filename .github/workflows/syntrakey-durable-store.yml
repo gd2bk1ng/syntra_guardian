@@ -36,6 +36,10 @@ jobs:
           rustup toolchain install 1.89.0 --profile minimal --component rustfmt --component clippy
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
 
+      - name: Resolve the explicitly patched rustix version
+        run: cargo +1.89.0 update --manifest-path syntrakey/durable-store/Cargo.toml -p rustix --precise 1.1.6
+
+
       - name: Format check
         run: cargo +1.89.0 fmt --manifest-path syntrakey/durable-store/Cargo.toml -- --check
 
@@ -56,3 +60,12 @@ jobs:
 
       - name: Clippy stable
         run: cargo +stable clippy --manifest-path syntrakey/durable-store/Cargo.toml --all-targets --all-features --locked -- -D warnings
+
+      - name: Preserve verified durable-store lockfile
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: syntrakey-durable-store-cargo-lock
+          path: syntrakey/durable-store/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
