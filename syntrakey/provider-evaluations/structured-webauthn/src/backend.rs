@@ -788,11 +788,7 @@ mod tests {
         let backend = backend();
         let clock = Instant::now();
         let expired = start_test_registration(&backend);
-        set_test_expiry(
-            &backend,
-            expired.ceremony_id,
-            clock + CEREMONY_LIFETIME,
-        );
+        set_test_expiry(&backend, expired.ceremony_id, clock + CEREMONY_LIFETIME);
 
         // Obtain a genuine typed pending state, then reinsert it with an
         // explicit monotonic sample at the exact expiry boundary.
