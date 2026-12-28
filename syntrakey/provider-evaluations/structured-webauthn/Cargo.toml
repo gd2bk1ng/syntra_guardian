@@ -22,3 +22,11 @@ unsafe_code = "forbid"
 
 [lints.clippy]
 all = "warn"
+
+[features]
+browser-harness = []
+
+[[bin]]
+name = "syntrakey-webauthn-browser-harness"
+path = "src/bin/webauthn-browser-harness.rs"
+required-features = ["browser-harness"]
