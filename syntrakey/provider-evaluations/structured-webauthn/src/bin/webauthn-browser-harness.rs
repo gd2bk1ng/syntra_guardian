@@ -35,8 +35,7 @@ fn id_from_hex(value: &str) -> Result<CeremonyId, String> {
     let mut bytes = [0_u8; 32];
     for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
         let text = std::str::from_utf8(pair).map_err(|_| "invalid ceremony identifier")?;
-        bytes[index] = u8::from_str_radix(text, 16)
-            .map_err(|_| "invalid ceremony identifier")?;
+        bytes[index] = u8::from_str_radix(text, 16).map_err(|_| "invalid ceremony identifier")?;
     }
     Ok(CeremonyId(bytes))
 }
@@ -58,8 +57,8 @@ fn request() -> RegistrationRequest<'static> {
 }
 
 fn start_value(options_json: Vec<u8>, ceremony_id: CeremonyId) -> Result<Value, String> {
-    let options: Value =
-        serde_json::from_slice(&options_json).map_err(|_| "invalid generated options".to_owned())?;
+    let options: Value = serde_json::from_slice(&options_json)
+        .map_err(|_| "invalid generated options".to_owned())?;
     Ok(json!({
         "ok": true,
         "ceremony_id": id_to_hex(ceremony_id),
@@ -203,11 +202,10 @@ impl Harness {
                     Ok(state) => state.to_vec(),
                     Err(error) => return json!({"ok": false, "error": error}),
                 };
-                match self.backend.finish_authentication(
-                    ceremony_id,
-                    &credential_state,
-                    &response,
-                ) {
+                match self
+                    .backend
+                    .finish_authentication(ceremony_id, &credential_state, &response)
+                {
                     Ok(verified) => {
                         self.credential_state =
                             Some(verified.updated_credential_state().to_vec());
@@ -281,11 +279,10 @@ impl Harness {
                     Ok(state) => state.to_vec(),
                     Err(error) => return json!({"ok": false, "error": error}),
                 };
-                match self.backend.finish_authentication(
-                    ceremony_id,
-                    &credential_state,
-                    &response,
-                ) {
+                match self
+                    .backend
+                    .finish_authentication(ceremony_id, &credential_state, &response)
+                {
                     Ok(_) => json!({"ok": false, "error": "replayed ceremony unexpectedly accepted"}),
                     Err(error) => backend_error(error),
                 }
@@ -299,7 +296,9 @@ impl Harness {
                     *first ^= 0xff;
                 }
                 match self.backend.start_authentication(&credential_state) {
-                    Ok(_) => json!({"ok": false, "error": "tampered credential state unexpectedly accepted"}),
+                    Ok(_) => {
+                        json!({"ok": false, "error": "tampered credential state unexpectedly accepted"})
+                    }
                     Err(error) => backend_error(error),
                 }
             }
