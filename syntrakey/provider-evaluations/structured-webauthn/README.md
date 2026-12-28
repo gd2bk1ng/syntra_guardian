@@ -23,9 +23,14 @@ side effects.
   `ChallengeBytes` contract.
 - Registration and authentication use a configured RP ID and exact configured
   origin. Cross-origin/top-origin allowances are not configured.
-- Registration uses the library's passkey option builder. Authentication
-  explicitly requests user verification and uses fail-closed signature-counter
-  enforcement.
+- Registration uses the library's passkey option builder, but overrides its
+  default algorithm set. This first candidate permits **ES256 only**; it does
+  not expose the library's ML-DSA, EdDSA, ES384, or RS256 options. Tests inspect
+  the serialized browser options and assert ES256-only, resident-key Required,
+  and user-verification Required. Any expansion requires an explicit SyntraKey
+  algorithm-policy decision and new compatibility/security tests.
+- Authentication explicitly requests user verification and uses fail-closed
+  signature-counter enforcement.
 - A verified assertion that reports `user_verified = false` remains a verified
   assertion result for the RP-service coordinator to deny under Guardian
   policy. It is not treated as successful authorization.
@@ -67,9 +72,10 @@ audit the generated lockfile; any advisory blocks this evaluation.
   preserve that NOTICE as well as the Apache license.
 - The upstream crate is pre-1.0 and may change its MSRV or API policy. Re-check
   exact release metadata and dependencies on every future candidate update.
-- It exposes ML-DSA-44/65/87 as well as Ed25519, ES256, ES384, and RS256. An
-  explicit SyntraKey algorithm allowlist and compatibility review remain
-  mandatory; the candidate must not silently expand accepted algorithms.
+- The upstream crate exposes ML-DSA-44/65/87 as well as Ed25519, ES256, ES384,
+  and RS256. The adapter explicitly restricts this evaluation to ES256, and
+  the test suite checks the serialized options. A production algorithm-policy
+  decision and interoperability review remain mandatory before any expansion.
 - The credential envelope format is experimental and version 1 is not a
   migration contract. Credential schema compatibility, backup/restore,
   authenticated state binding, crash recovery, and provider-upgrade migration
