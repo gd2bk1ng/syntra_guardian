@@ -66,8 +66,7 @@ mod tests {
         let backend = backend();
         let start = start_registration_checked(&backend, registration_request())
             .expect("registration challenge contract");
-        check_cancel_is_idempotent(&backend, &start)
-            .expect("idempotent cancellation");
+        check_cancel_is_idempotent(&backend, &start).expect("idempotent cancellation");
     }
 
     #[test]
