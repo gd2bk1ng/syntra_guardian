@@ -1,0 +1,5 @@
+# This isolated candidate graph has no optional Chrono dependency.
+# Do not inherit the broader RP-service optional-Chrono ignore from repository root.
+[output]
+quiet = false
+deny = ["warnings"]
