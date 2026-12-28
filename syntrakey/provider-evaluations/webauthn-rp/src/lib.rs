@@ -99,7 +99,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn candidate_starts_a_32_byte_challenge_and_requires_uv_for_passkeys() {
+    fn candidate_starts_a_bounded_128_bit_challenge_and_requires_uv_for_passkeys() {
         let started = start_first_passkey_registration().expect("candidate registration starts");
         // webauthn_rp 0.3.0 uses a uniformly random 128-bit (16-byte) challenge.
         // This meets the W3C recommendation; the provider-neutral API must not
