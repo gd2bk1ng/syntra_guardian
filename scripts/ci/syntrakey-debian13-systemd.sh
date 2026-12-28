@@ -13,9 +13,7 @@ test -f "$TRANSPORT"
 test -f "$MAIN"
 
 python3 - "$UNIT" "$SERVICE" "$TRANSPORT" "$MAIN" <<'PY'
-import configparser
 import pathlib
-import re
 import sys
 
 unit_path, service_path, transport_path, main_path = map(pathlib.Path, sys.argv[1:])
@@ -104,6 +102,7 @@ cleanup() { rm -rf "$VERIFY_ROOT"; }
 trap cleanup EXIT
 install -D -m 0644 "$UNIT" "$VERIFY_ROOT/etc/systemd/system/syntrakey-rp-service.service"
 install -D -m 0755 /bin/true "$VERIFY_ROOT/usr/libexec/syntra-guardian/syntrakey-rp-service"
+
 # systemd-analyze resolves implicit/default target dependencies from the
 # verification root. Supply the actual Trixie target unit files without
 # starting a manager or copying host runtime state.
@@ -111,8 +110,45 @@ for target in sysinit.target local-fs.target multi-user.target; do
   install -D -m 0644 "/usr/lib/systemd/system/$target" \
     "$VERIFY_ROOT/usr/lib/systemd/system/$target"
 done
-groupadd --system syntra-guardian-ipc
-useradd --system --no-create-home --gid syntra-guardian-ipc syntra-guardian-auth
+
+# Populate only the disposable verification root's account databases.
+# Never call groupadd/useradd against the host's /etc account databases.
+install -D -m 0644 /dev/null "$VERIFY_ROOT/etc/passwd"
+install -D -m 0644 /dev/null "$VERIFY_ROOT/etc/group"
+install -D -m 0640 /dev/null "$VERIFY_ROOT/etc/shadow"
+install -D -m 0640 /dev/null "$VERIFY_ROOT/etc/gshadow"
+if [[ -f /etc/login.defs ]]; then
+  install -D -m 0644 /etc/login.defs "$VERIFY_ROOT/etc/login.defs"
+fi
+if [[ -f /etc/default/useradd ]]; then
+  install -D -m 0644 /etc/default/useradd "$VERIFY_ROOT/etc/default/useradd"
+fi
+
+host_account_db_before="$(
+  sha256sum /etc/passwd /etc/group /etc/shadow /etc/gshadow | sha256sum | awk '{print $1}'
+)"
+
+groupadd --root "$VERIFY_ROOT" --system syntra-guardian-ipc
+useradd --root "$VERIFY_ROOT" --system --no-create-home \
+  --shell /usr/sbin/nologin --gid syntra-guardian-ipc syntra-guardian-auth
+
+grep -q '^syntra-guardian-ipc:' "$VERIFY_ROOT/etc/group"
+ipc_gid="$(awk -F: '$1 == "syntra-guardian-ipc" { print $3 }' "$VERIFY_ROOT/etc/group")"
+test -n "$ipc_gid"
+awk -F: -v gid="$ipc_gid" \
+  '$1 == "syntra-guardian-auth" && $4 == gid && $7 == "/usr/sbin/nologin" { found=1 } END { exit !found }' \
+  "$VERIFY_ROOT/etc/passwd"
+
+host_account_db_after="$(
+  sha256sum /etc/passwd /etc/group /etc/shadow /etc/gshadow | sha256sum | awk '{print $1}'
+)"
+if [[ "$host_account_db_before" != "$host_account_db_after" ]]; then
+  echo "ERROR: systemd verification changed the host account databases" >&2
+  exit 1
+fi
+
 systemd-analyze verify --root="$VERIFY_ROOT" syntrakey-rp-service.service
 
+echo "Disposable account fixture: PASS"
+echo "Host account database preservation: PASS"
 echo "Debian 13 systemd unit verification: PASS"
