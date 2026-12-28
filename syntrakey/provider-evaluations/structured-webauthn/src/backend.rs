@@ -13,9 +13,8 @@ use std::{
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::Value;
 use structured_webauthn::{
-    AuthenticatedCredential16, CredentialCreationOptions16,
-    NonDiscoverableAuthentication16, NonDiscoverableAuthenticationServerState,
-    Registration, RegistrationServerState16,
+    AuthenticatedCredential16, CredentialCreationOptions16, NonDiscoverableAuthentication16,
+    NonDiscoverableAuthenticationServerState, Registration, RegistrationServerState16,
     bin::{Decode, Encode},
     request::{
         Credentials, PublicKeyCredentialDescriptor, RpId, UserVerificationRequirement,
@@ -34,8 +33,8 @@ use structured_webauthn::{
     },
 };
 use syntrakey_webauthn_backend_api::{
-    BackendError, CeremonyId, CeremonyStart, ChallengeBytes, RegisteredCredential as ApiCredential,
-    RegistrationRequest, WebauthnBackend, AuthenticationVerification,
+    AuthenticationVerification, BackendError, CeremonyId, CeremonyStart, ChallengeBytes,
+    RegisteredCredential as ApiCredential, RegistrationRequest, WebauthnBackend,
 };
 use url::{Host, Url};
 use uuid::Uuid;
@@ -65,8 +64,9 @@ enum PendingCeremony {
 impl PendingCeremony {
     fn expires_at(&self) -> Instant {
         match self {
-            Self::Registration { expires_at, .. }
-            | Self::Authentication { expires_at, .. } => *expires_at,
+            Self::Registration { expires_at, .. } | Self::Authentication { expires_at, .. } => {
+                *expires_at
+            }
         }
     }
 }
@@ -125,7 +125,10 @@ struct CredentialEnvelope {
 }
 
 impl StructuredBackend {
-    pub fn new(rp_id: impl Into<String>, rp_origin: impl Into<String>) -> Result<Self, BackendError> {
+    pub fn new(
+        rp_id: impl Into<String>,
+        rp_origin: impl Into<String>,
+    ) -> Result<Self, BackendError> {
         let rp_id = rp_id.into();
         let rp_origin = normalize_origin(&rp_origin.into())?;
         let parsed_rp_id = parse_rp_id(&rp_id)?;
@@ -282,8 +285,8 @@ impl WebauthnBackend for StructuredBackend {
         if response_json.is_empty() || response_json.len() > MAX_RESPONSE_JSON_BYTES {
             return Err(BackendError::InvalidInput);
         }
-        let response =
-            Registration::from_json_custom(response_json).map_err(|_| BackendError::InvalidInput)?;
+        let response = Registration::from_json_custom(response_json)
+            .map_err(|_| BackendError::InvalidInput)?;
         let pending = self.take_ceremony(ceremony_id)?;
         let state = match pending {
             PendingCeremony::Registration { state, .. } => state,
@@ -311,10 +314,7 @@ impl WebauthnBackend for StructuredBackend {
         })
     }
 
-    fn start_authentication(
-        &self,
-        credential_state: &[u8],
-    ) -> Result<CeremonyStart, BackendError> {
+    fn start_authentication(&self, credential_state: &[u8]) -> Result<CeremonyStart, BackendError> {
         let envelope = decode_credential_envelope(credential_state)?;
         let rp_id = self.rp_id()?;
         let id = CredentialId::try_from(envelope.credential_id.clone().into_boxed_slice())
@@ -409,8 +409,9 @@ impl WebauthnBackend for StructuredBackend {
 
         // Read flags only after the library has successfully verified the
         // client data, RP ID hash, authenticator data, and signature.
-        let authenticator_data = AuthenticatorData::try_from(response.response().authenticator_data())
-            .map_err(|_| BackendError::VerificationFailed)?;
+        let authenticator_data =
+            AuthenticatorData::try_from(response.response().authenticator_data())
+                .map_err(|_| BackendError::VerificationFailed)?;
         let flags = authenticator_data.flags();
         let dynamic_state = credential.dynamic_state();
         let updated_credential_state = encode_credential_envelope(
@@ -474,9 +475,7 @@ fn parse_rp_id(value: &str) -> Result<RpId, BackendError> {
 }
 
 fn validate_text(value: &str) -> Result<(), BackendError> {
-    if value.is_empty()
-        || value.len() > MAX_USER_NAME_BYTES
-        || value.chars().any(char::is_control)
+    if value.is_empty() || value.len() > MAX_USER_NAME_BYTES || value.chars().any(char::is_control)
     {
         return Err(BackendError::InvalidInput);
     }
@@ -544,7 +543,8 @@ fn encode_credential_envelope(
     if static_state_bytes.is_empty() || static_state_bytes.len() > MAX_STATIC_STATE_BYTES {
         return Err(BackendError::CredentialStateInvalid);
     }
-    let id_len = u16::try_from(credential_id.len()).map_err(|_| BackendError::CredentialStateInvalid)?;
+    let id_len =
+        u16::try_from(credential_id.len()).map_err(|_| BackendError::CredentialStateInvalid)?;
     let static_len = u16::try_from(static_state_bytes.len())
         .map_err(|_| BackendError::CredentialStateInvalid)?;
     let transport = transports
@@ -694,7 +694,11 @@ mod tests {
         ));
         // Malformed JSON is rejected before the paired library state is
         // removed; cancellation stays safe and idempotent.
-        backend.cancel_ceremony(started.ceremony_id).expect("cancel");
-        backend.cancel_ceremony(started.ceremony_id).expect("cancel again");
+        backend
+            .cancel_ceremony(started.ceremony_id)
+            .expect("cancel");
+        backend
+            .cancel_ceremony(started.ceremony_id)
+            .expect("cancel again");
     }
 }
