@@ -208,8 +208,7 @@ impl Harness {
                     .finish_authentication(ceremony_id, &credential_state, &response)
                 {
                     Ok(verified) => {
-                        self.credential_state =
-                            Some(verified.updated_credential_state().to_vec());
+                        self.credential_state = Some(verified.updated_credential_state().to_vec());
                         json!({
                             "ok": true,
                             "user_verified": verified.user_verified(),
@@ -284,7 +283,9 @@ impl Harness {
                     .backend
                     .finish_authentication(ceremony_id, &credential_state, &response)
                 {
-                    Ok(_) => json!({"ok": false, "error": "replayed ceremony unexpectedly accepted"}),
+                    Ok(_) => {
+                        json!({"ok": false, "error": "replayed ceremony unexpectedly accepted"})
+                    }
                     Err(error) => backend_error(error),
                 }
             }
