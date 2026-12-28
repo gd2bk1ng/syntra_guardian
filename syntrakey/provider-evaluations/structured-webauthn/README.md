@@ -90,8 +90,13 @@ audit the generated lockfile; any advisory blocks this evaluation.
   starts 32 registration ceremonies from synchronized concurrent callers and
   checks that every ceremony ID and raw challenge is unique, every options
   challenge maps byte-for-byte, and all pending test ceremonies are cleaned up.
-  This is a bounded concurrency-isolation check, not a throughput benchmark or
-  a concurrent finish/replay race test.
+  This is a bounded concurrency-isolation check, not a throughput benchmark.
+- The browser harness also submits one unchanged, genuinely signed Chromium
+  assertion to two synchronized Rust worker threads for the same pending
+  ceremony. It requires exactly one successful verification and exactly one
+  `CeremonyNotFoundOrExpired` result. This exercises the candidate's
+  take-before-verify single-use boundary under a real concurrent finish race;
+  it is not a broad load or stress test.
 - A separate test-only browser bridge is enabled by the `browser-harness`
   Cargo feature. Its CI job runs Chromium's DevTools Protocol virtual CTAP2
   authenticator through the browser's native `navigator.credentials.create`
@@ -106,8 +111,8 @@ audit the generated lockfile; any advisory blocks this evaluation.
   credential-envelope tampering, UV behavior, BE/BS reporting and a BS state
   transition, and signature-counter regression. The negative
   signature/attestation cases mutate bytes of genuine browser responses; the
-  challenge-mismatch case reuses an unchanged genuine signed response. They do
-  not invent replacement credential material.
+  challenge-mismatch and concurrent-finish cases reuse unchanged genuine signed
+  responses. They do not invent replacement credential material.
 - The UV-negative browser case allows the user agent to reject the request when
   UV is unavailable, or accepts only an adapter result that explicitly keeps
   user_verified=false; Guardian's coordinator must still deny authorization
