@@ -14,13 +14,20 @@ pub struct CeremonyId(pub [u8; 32]);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UserHandle(pub [u8; 16]);
 
+/// Minimum and maximum raw WebAuthn challenge sizes accepted by every backend.
+pub const MIN_CHALLENGE_BYTES: usize = 16;
+pub const MAX_CHALLENGE_BYTES: usize = 64;
+
 /// Browser-facing options and the exact challenge extracted from those options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CeremonyStart {
     /// Serialized creation/request options. Never accept this back as trusted state.
     pub options_json: Vec<u8>,
-    /// Exact 32-byte challenge represented in options_json, decoded as base64url.
-    pub challenge: [u8; 32],
+    /// Exact raw challenge bytes represented in options_json, decoded as base64url.
+    /// Supported lengths are 16 through 64 bytes; libraries need not use the same
+    /// challenge width. The host coordinator must hash these exact bytes before
+    /// storing the fixed-width challenge digest in Guardian's durable transaction.
+    pub challenge: Vec<u8>,
     /// Opaque handle for the paired typed library state retained server-side.
     pub ceremony_id: CeremonyId,
 }
@@ -79,6 +86,8 @@ pub trait WebauthnBackend: Send + Sync {
 
     /// Start registration with UV Required. The returned challenge must be
     /// extracted from the serialized browser options and match byte-for-byte.
+    /// The host coordinator persists only a SHA-256 digest of these raw bytes;
+    /// it must not assume every selected library uses a 32-byte challenge.
     fn start_registration(
         &self,
         request: RegistrationRequest<'_>,
