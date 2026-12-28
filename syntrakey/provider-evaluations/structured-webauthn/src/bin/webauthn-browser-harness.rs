@@ -451,6 +451,7 @@ fn concurrent_finish(
     credential_state: &[u8],
     response: &[u8],
 ) -> Result<(Vec<u8>, String), String> {
+    // Release both workers together; the main thread is the third barrier participant.
     let barrier = Arc::new(Barrier::new(3));
     let (first, second) = thread::scope(|scope| {
         let first_barrier = Arc::clone(&barrier);
