@@ -6,5 +6,6 @@
 ignore = ["RUSTSEC-2026-0543"]
 
 [output]
-# Treat all remaining RustSec warnings (including unsound and unmaintained code) as failures.
+# Keep the full audit report visible and fail on remaining informational warnings.
+quiet = false
 deny = ["warnings"]
