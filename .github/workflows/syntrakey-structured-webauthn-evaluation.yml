@@ -17,6 +17,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  browser-conformance:
+    name: Chromium virtual authenticator conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Set up Chrome
+        id: chrome
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        with:
+          chrome-version: stable
+          install-dependencies: true
+
+      - name: Install Rust 1.99 toolchain
+        run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
+
+      - name: Generate isolated candidate lockfile
+        run: cargo +1.99.0 generate-lockfile --manifest-path syntrakey/provider-evaluations/structured-webauthn/Cargo.toml
+
+      - name: Build test-only browser bridge
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/structured-webauthn-browser-target
+        run: |
+          cargo +1.99.0 build --locked --manifest-path syntrakey/provider-evaluations/structured-webauthn/Cargo.toml --features browser-harness --bin syntrakey-webauthn-browser-harness
+          cargo +1.99.0 clippy --locked --manifest-path syntrakey/provider-evaluations/structured-webauthn/Cargo.toml --features browser-harness --bin syntrakey-webauthn-browser-harness -- -D warnings
+
+      - name: Run Chromium virtual authenticator conformance
+        env:
+          HARNESS_BIN: ${{ runner.temp }}/structured-webauthn-browser-target/debug/syntrakey-webauthn-browser-harness
+          CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
+        run: |
+          node --version
+          "${CHROME_BIN}" --version
+          node syntrakey/provider-evaluations/structured-webauthn/tests/browser-harness/virtual-authenticator.mjs
+
   evaluation:
     name: Rust 1.99 and stable provider evaluation
     runs-on: ubuntu-latest
