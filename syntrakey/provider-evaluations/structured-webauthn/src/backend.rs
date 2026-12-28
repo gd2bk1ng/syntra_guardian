@@ -148,14 +148,11 @@ impl StructuredBackend {
         let parsed_rp_id = parse_rp_id(&rp_id)?;
         let origin = Url::parse(&rp_origin).map_err(|_| BackendError::InvalidInput)?;
         let host = origin.host_str().ok_or(BackendError::InvalidInput)?;
+        if host.parse::<IpAddr>().is_ok() {
+            return Err(BackendError::InvalidInput);
+        }
         let rp_text = parsed_rp_id.as_ref();
-
-        let host_is_ip = matches!(origin.host(), Some(Host::Ipv4(_) | Host::Ipv6(_)));
-        let rp_matches_origin = if host_is_ip {
-            host == rp_text
-        } else {
-            host == rp_text || host.ends_with(&format!(".{rp_text}"))
-        };
+        let rp_matches_origin = host == rp_text || host.ends_with(&format!(".{rp_text}"));
         if !rp_matches_origin {
             return Err(BackendError::InvalidInput);
         }
