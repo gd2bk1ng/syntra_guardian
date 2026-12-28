@@ -5,8 +5,8 @@
 //! from their own tests so every implementation is checked against the same
 //! observable contract.
 
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::Value;
 use syntrakey_webauthn_backend_api::{
     BackendError, CeremonyStart, RegistrationRequest, WebauthnBackend,
@@ -108,10 +108,7 @@ mod tests {
 
     fn start(challenge: Vec<u8>, encoded: &str) -> CeremonyStart {
         CeremonyStart {
-            options_json: format!(
-                r#"{{"publicKey":{{"challenge":"{encoded}"}}}}"#
-            )
-            .into_bytes(),
+            options_json: format!(r#"{{"publicKey":{{"challenge":"{encoded}"}}}}"#).into_bytes(),
             challenge: ChallengeBytes::new(challenge).unwrap(),
             ceremony_id: CeremonyId([0x5a; 32]),
         }
