@@ -159,6 +159,21 @@ impl Harness {
                     Err(error) => backend_error(error),
                 }
             }
+            "cancel_registration" => {
+                let ceremony_id = match command
+                    .get("ceremony_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing ceremony identifier".to_owned())
+                    .and_then(id_from_hex)
+                {
+                    Ok(id) => id,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match self.backend.cancel_ceremony(ceremony_id) {
+                    Ok(()) => json!({"ok": true}),
+                    Err(error) => backend_error(error),
+                }
+            }
             "start_authentication" => {
                 let credential_state = match self.credential_state() {
                     Ok(state) => state,
