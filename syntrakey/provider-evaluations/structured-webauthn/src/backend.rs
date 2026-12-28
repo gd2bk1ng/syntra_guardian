@@ -698,10 +698,12 @@ mod tests {
         let pending = ceremonies.get_mut(&id).expect("pending ceremony exists");
         match pending {
             PendingCeremony::Registration {
-                expires_at: current, ..
+                expires_at: current,
+                ..
             }
             | PendingCeremony::Authentication {
-                expires_at: current, ..
+                expires_at: current,
+                ..
             } => *current = expires_at,
         }
     }
@@ -738,11 +740,13 @@ mod tests {
             backend.ceremonies.lock().expect("ceremony map lock").len(),
             MAX_PENDING_CEREMONIES
         );
-        assert!(backend
-            .ceremonies
-            .lock()
-            .expect("ceremony map lock")
-            .contains_key(&recovered.ceremony_id));
+        assert!(
+            backend
+                .ceremonies
+                .lock()
+                .expect("ceremony map lock")
+                .contains_key(&recovered.ceremony_id)
+        );
     }
 
     #[test]
@@ -756,31 +760,28 @@ mod tests {
             clock + CEREMONY_LIFETIME,
         );
 
-        assert!(backend
-            .take_ceremony_at(
-                before_boundary.ceremony_id,
-                clock + Duration::from_secs(299),
-            )
-            .is_ok());
+        assert!(
+            backend
+                .take_ceremony_at(
+                    before_boundary.ceremony_id,
+                    clock + Duration::from_secs(299),
+                )
+                .is_ok()
+        );
 
         let at_boundary = start_test_registration(&backend);
-        set_test_expiry(
-            &backend,
-            at_boundary.ceremony_id,
-            clock + CEREMONY_LIFETIME,
-        );
+        set_test_expiry(&backend, at_boundary.ceremony_id, clock + CEREMONY_LIFETIME);
         assert!(matches!(
-            backend.take_ceremony_at(
-                at_boundary.ceremony_id,
-                clock + CEREMONY_LIFETIME,
-            ),
+            backend.take_ceremony_at(at_boundary.ceremony_id, clock + CEREMONY_LIFETIME,),
             Err(BackendError::CeremonyNotFoundOrExpired)
         ));
-        assert!(!backend
-            .ceremonies
-            .lock()
-            .expect("ceremony map lock")
-            .contains_key(&at_boundary.ceremony_id));
+        assert!(
+            !backend
+                .ceremonies
+                .lock()
+                .expect("ceremony map lock")
+                .contains_key(&at_boundary.ceremony_id)
+        );
     }
 
     #[test]
