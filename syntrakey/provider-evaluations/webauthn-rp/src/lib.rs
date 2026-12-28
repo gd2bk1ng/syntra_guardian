@@ -7,14 +7,8 @@
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::Value;
 use webauthn_rp::{
-    request::{
-        AsciiDomain,
-        RpId,
-        auth::AuthenticationVerificationOptions,
-        register::UserHandle16,
-    },
-    PublicKeyCredentialCreationOptions,
-    RegistrationServerState,
+    PublicKeyCredentialCreationOptions, RegistrationServerState,
+    request::{AsciiDomain, RpId, auth::AuthenticationVerificationOptions, register::UserHandle16},
 };
 
 pub const CANDIDATE_CRATE: &str = "webauthn_rp";
@@ -55,12 +49,9 @@ pub fn start_first_passkey_registration() -> Result<StartedRegistration, String>
     );
     let user_id = UserHandle16::new_uuid_v4();
     let (server_state, client_state) =
-        PublicKeyCredentialCreationOptions::first_passkey_with_blank_user_info(
-            &rp_id,
-            &user_id,
-        )
-        .start_ceremony()
-        .map_err(|_| "candidate registration ceremony creation failed".to_owned())?;
+        PublicKeyCredentialCreationOptions::first_passkey_with_blank_user_info(&rp_id, &user_id)
+            .start_ceremony()
+            .map_err(|_| "candidate registration ceremony creation failed".to_owned())?;
 
     let options_json = serde_json::to_vec(&client_state)
         .map_err(|_| "candidate registration options could not be serialized".to_owned())?;
