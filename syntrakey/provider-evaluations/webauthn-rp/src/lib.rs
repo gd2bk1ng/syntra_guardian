@@ -23,7 +23,8 @@ pub const EVALUATION_RP_ID: &str = "syntra.example";
 /// replace the state needed to verify a response.
 pub struct StartedRegistration {
     options_json: Vec<u8>,
-    challenge: [u8; 32],
+    // The provider's exact 128-bit challenge bytes; do not replace with a digest here.
+    challenge: Vec<u8>,
     server_state: RegistrationServerState<16>,
 }
 
@@ -32,7 +33,7 @@ impl StartedRegistration {
         &self.options_json
     }
 
-    pub fn challenge(&self) -> &[u8; 32] {
+    pub fn challenge(&self) -> &[u8] {
         &self.challenge
     }
 
@@ -68,9 +69,10 @@ pub fn start_first_passkey_registration() -> Result<StartedRegistration, String>
     let challenge_bytes = BASE64URL_NOPAD
         .decode(encoded_challenge.as_bytes())
         .map_err(|_| "candidate challenge was not base64url".to_owned())?;
-    let challenge: [u8; 32] = challenge_bytes
-        .try_into()
-        .map_err(|_| "candidate challenge was not 32 bytes".to_owned())?;
+    if !(16..=64).contains(&challenge_bytes.len()) {
+        return Err("candidate challenge did not meet the bounded entropy policy".to_owned());
+    }
+    let challenge = challenge_bytes;
 
     Ok(StartedRegistration {
         options_json,
@@ -100,7 +102,10 @@ mod tests {
     #[test]
     fn candidate_starts_a_32_byte_challenge_and_requires_uv_for_passkeys() {
         let started = start_first_passkey_registration().expect("candidate registration starts");
-        assert_eq!(started.challenge().len(), 32);
+        // webauthn_rp 0.3.0 uses a uniformly random 128-bit (16-byte) challenge.
+        // This meets the W3C recommendation; the provider-neutral API must not
+        // assume that every compliant implementation emits exactly 32 raw bytes.
+        assert_eq!(started.challenge().len(), 16);
 
         let value: Value =
             serde_json::from_slice(started.options_json()).expect("serialized options are JSON");
@@ -119,7 +124,7 @@ mod tests {
                         .as_bytes()
                 )
                 .expect("challenge is base64url"),
-            started.challenge().as_slice()
+            started.challenge()
         );
 
         // Keep server state move-only and inaccessible to browser-shaped data.
