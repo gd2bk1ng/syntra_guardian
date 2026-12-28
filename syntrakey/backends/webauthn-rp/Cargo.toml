@@ -10,7 +10,7 @@ license = "MIT OR Apache-2.0"
 
 [dependencies]
 syntrakey-webauthn-backend-api = { path = "../../backend-api" }
-webauthn_rp = { version = "=0.3.0", features = ["bin", "serde_relaxed"] }
+webauthn_rp = { version = "=0.3.0", features = ["bin", "serde_relaxed", "custom"] }
 
 [lints.rust]
 unsafe_code = "forbid"
