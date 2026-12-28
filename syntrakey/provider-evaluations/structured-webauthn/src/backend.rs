@@ -48,7 +48,7 @@ const MAX_RESPONSE_JSON_BYTES: usize = 1024 * 1024;
 const MAX_OPTIONS_JSON_BYTES: usize = 1024 * 1024;
 const MAX_EXCLUDED_CREDENTIALS: usize = 64;
 const MAX_PENDING_CEREMONIES: usize = 1024;
-const CEREMONY_LIFETIME: Duration = Duration::from_secs(120);
+const CEREMONY_LIFETIME: Duration = Duration::from_secs(300);
 const MAX_USER_NAME_BYTES: usize = 256;
 
 // Keep the first candidate deliberately narrow. structured-webauthn's
@@ -623,6 +623,12 @@ fn decode_credential_envelope(input: &[u8]) -> Result<CredentialEnvelope, Backen
     }
     let static_state = StaticStateCompressed::decode(static_state_bytes.as_slice())
         .map_err(|_| BackendError::CredentialStateInvalid)?;
+    if !matches!(
+        &static_state.credential_public_key,
+        CompressedPubKey::P256(_)
+    ) {
+        return Err(BackendError::CredentialStateInvalid);
+    }
     let dynamic_state = DynamicState::decode(dynamic_state_bytes)
         .map_err(|_| BackendError::CredentialStateInvalid)?;
 
