@@ -403,9 +403,8 @@ impl Display for StoreError {
             Self::DatabaseNotFound => {
                 formatter.write_str("durable database is missing; explicit bootstrap is required")
             }
-            Self::DatabaseAlreadyExists => {
-                formatter.write_str("durable database already exists; initialization is not permitted")
-            }
+            Self::DatabaseAlreadyExists => formatter
+                .write_str("durable database already exists; initialization is not permitted"),
             Self::UnexpectedStateDirectoryContents => {
                 formatter.write_str("new store initialization requires an empty state directory")
             }
@@ -635,10 +634,7 @@ impl DurableStore {
         Self::open_internal(state_directory, false)
     }
 
-    fn open_internal(
-        state_directory: &Path,
-        initialize_new: bool,
-    ) -> Result<Self, StoreError> {
+    fn open_internal(state_directory: &Path, initialize_new: bool) -> Result<Self, StoreError> {
         // Inspect the caller-supplied path before canonicalization: canonicalizing
         // first would resolve a final-component symlink and hide that it was supplied.
         let supplied_metadata = fs::symlink_metadata(state_directory)?;
@@ -2754,7 +2750,8 @@ mod tests {
         use std::thread;
 
         let (directory, first_store) = setup_authentication_store(0);
-        let second_store = DurableStore::open_existing(directory.path()).expect("open second connection");
+        let second_store =
+            DurableStore::open_existing(directory.path()).expect("open second connection");
         let barrier = Arc::new(Barrier::new(2));
         let first_barrier = Arc::clone(&barrier);
         let second_barrier = Arc::clone(&barrier);
