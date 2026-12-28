@@ -223,13 +223,21 @@ impl StructuredBackend {
     /// concurrent or replayed finish cannot reuse a pending server state,
     /// including after an invalid response attempt.
     fn take_ceremony(&self, id: CeremonyId) -> Result<PendingCeremony, BackendError> {
-        self.take_ceremony_at(id, Instant::now())
+        self.take_ceremony_with_clock(id, Instant::now)
     }
 
     fn take_ceremony_at(
         &self,
         id: CeremonyId,
         now: Instant,
+    ) -> Result<PendingCeremony, BackendError> {
+        self.take_ceremony_with_clock(id, || now)
+    }
+
+    fn take_ceremony_with_clock(
+        &self,
+        id: CeremonyId,
+        clock: impl FnOnce() -> Instant,
     ) -> Result<PendingCeremony, BackendError> {
         let mut ceremonies = self
             .ceremonies
@@ -238,7 +246,9 @@ impl StructuredBackend {
         let pending = ceremonies
             .remove(&id)
             .ok_or(BackendError::CeremonyNotFoundOrExpired)?;
-        if pending.expires_at() <= now {
+        // Sample after locking so mutex contention cannot make the expiry
+        // decision use a stale monotonic timestamp.
+        if pending.expires_at() <= clock() {
             return Err(BackendError::CeremonyNotFoundOrExpired);
         }
         Ok(pending)

@@ -91,6 +91,13 @@ audit the generated lockfile; any advisory blocks this evaluation.
   checks that every ceremony ID and raw challenge is unique, every options
   challenge maps byte-for-byte, and all pending test ceremonies are cleaned up.
   This is a bounded concurrency-isolation check, not a throughput benchmark.
+- Private deterministic clock-sample helpers exercise the candidate's 1,024-entry
+  pending-ceremony capacity (rejecting the next start and recovering one slot
+  after cancellation) and its exact 300-second expiry boundary. Tests accept a
+  ceremony at 299 seconds, reject it at 300 seconds, and verify that a new
+  insertion prunes state that has reached expiry. Production samples the
+  monotonic clock internally after acquiring the pending-state lock; no clock
+  or test control is exposed through the provider API.
 - The browser harness also submits one unchanged, genuinely signed Chromium
   assertion to two synchronized Rust worker threads for the same pending
   ceremony. It requires exactly one successful verification and exactly one
@@ -120,8 +127,7 @@ audit the generated lockfile; any advisory blocks this evaluation.
   authorization.
 - The virtual authenticator is a deterministic software test device, not a
   physical security key and not a FIDO certification test. Native YubiKey
-  acceptance remains separate. Concurrent completion/replay races, broader
-  concurrency stress, real-device diversity,
+  acceptance remains separate. Broader concurrency stress, real-device diversity,
   credential migration across provider implementations, backup/restore,
   restart recovery, and cross-provider compatibility remain outstanding.
 - No independent security review or formal verification is claimed.
