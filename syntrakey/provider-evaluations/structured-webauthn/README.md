@@ -1,28 +1,99 @@
 # SyntraKey structured-webauthn compatibility evaluation
 
-Status: **IN PROGRESS / evaluation-only**.
+Status: **IN PROGRESS / isolated evaluation only**.
 
-This package pins `structured-webauthn = 0.1.1` and tests its surface independently of the production RP service. It consumes SyntraKey's shared `ChallengeBytes` API, but it is not registered as a production provider and does not access stored credentials.
+This package now contains an initial implementation of SyntraKey's
+provider-neutral `WebauthnBackend` contract using the exact
+`structured-webauthn = 0.1.1` release. It remains outside the production RP
+service, is not selected by the build, and cannot issue grants or authorize
+side effects.
+
+## Provider boundary
+
+- Concrete registration and authentication server-state types remain private
+  to this candidate crate and are retained only in process memory.
+- Only the stable backend API types cross the provider boundary.
+- The candidate uses `Instant`-based ceremony expiry, a 120-second pending
+  ceremony lifetime, a 1,024-entry pending-state cap, and one-time state
+  removal before cryptographic verification.
+- A random opaque ceremony identifier is only a lookup handle. It is not
+  accepted as a substitute for the library-created typed ceremony state.
+- Browser options are serialized by the candidate library. The exact raw
+  challenge is extracted without normalization and passed through the shared
+  `ChallengeBytes` contract.
+- Registration and authentication use a configured RP ID and exact configured
+  origin. Cross-origin/top-origin allowances are not configured.
+- Registration uses the library's passkey option builder. Authentication
+  explicitly requests user verification and uses fail-closed signature-counter
+  enforcement.
+- A verified assertion that reports `user_verified = false` remains a verified
+  assertion result for the RP-service coordinator to deny under Guardian
+  policy. It is not treated as successful authorization.
+
+## Provider-private credential envelope
+
+The candidate currently encodes a bounded, version-tagged `SWA1` envelope
+containing the credential ID, 16-byte user handle, authenticator transports,
+the library's encoded static credential state, and dynamic state. Parsing
+rejects out-of-range lengths, invalid library state, and trailing bytes.
+
+This envelope is **not** a shared SyntraKey persistence schema or an IPC
+format. It does not provide authentication, tamper detection, or anti-rollback
+by itself. It must remain an opaque provider-owned field inside the RP
+service's independently protected durable credential record. No production
+record migration or restart recovery is implemented here.
 
 ## Why this candidate is being evaluated
 
-The current `webauthn_rp 0.3.0` candidate compiled and passed its small API probe, but its strict RustSec audit found three advisories in its dependency graph:
+The earlier `webauthn_rp 0.3.0` candidate compiled and passed its small API
+probe, but its strict RustSec audit reported advisories in its dependency
+graph:
 - `crypto-bigint 0.5.5` — RUSTSEC-2026-0387;
 - `curve25519-dalek 4.1.4` — RUSTSEC-2026-0620;
 - `rsa 0.9.10` — RUSTSEC-2023-0071.
 
-The structured candidate currently declares newer major dependency lines (`ed25519-dalek 3`, `p256/p384 0.14`, `rsa 0.10`) corresponding to the patched upstream lines identified by those advisories. This is a hypothesis to verify by auditing its exact generated lockfile, not a presumption that the candidate is free of advisories.
+The structured candidate declares newer major dependency lines for several
+cryptographic components. That was a reason to evaluate it, not evidence that
+its exact dependency graph is free of advisories. The candidate workflow must
+audit the generated lockfile; any advisory blocks this evaluation.
 
 ## Compatibility and limitations
 
 - Exact candidate release: 0.1.1.
-- Declared MSRV: Rust 1.99.0. This branch tests Rust 1.99.0 and current stable separately. It does not raise the Guardian core MSRV.
-- License: Apache-2.0. The upstream crate includes a NOTICE preserving the origin and licensing of code derived from `webauthn_rp`; future distribution must preserve that NOTICE as well as the Apache license.
-- Upstream is pre-1.0 and may move its MSRV with patch releases. Re-check exact release metadata for every future selection.
-- It advertises ML-DSA-44/65/87 in addition to Ed25519, ES256, ES384 and RS256. This broadens the algorithm surface and requires an explicit SyntraKey algorithm allowlist and compatibility review; do not accept new algorithms just because the library supports them.
-- Server ceremony state is move-only/in-memory by default and should remain so in the first provider. Use bounded TTL/capacity and restart invalidation; do not enable serializable state as a shortcut.
-- The probe is limited to passkey registration option/challenge construction and exact byte mapping. It does not yet prove signed registration/authentication parity, origin/RP ID enforcement, UV policy, counter semantics, BE/BS, state serialization, or migration.
+- Declared MSRV: Rust 1.99.0. The isolated workflow tests Rust 1.99.0 and
+  current stable separately; this does not raise Guardian core's Rust 1.88 MSRV.
+- License: Apache-2.0. The upstream crate includes a NOTICE preserving the
+  origin and licensing of code derived from `webauthn_rp`; distribution must
+  preserve that NOTICE as well as the Apache license.
+- The upstream crate is pre-1.0 and may change its MSRV or API policy. Re-check
+  exact release metadata and dependencies on every future candidate update.
+- It exposes ML-DSA-44/65/87 as well as Ed25519, ES256, ES384, and RS256. An
+  explicit SyntraKey algorithm allowlist and compatibility review remain
+  mandatory; the candidate must not silently expand accepted algorithms.
+- The credential envelope format is experimental and version 1 is not a
+  migration contract. Credential schema compatibility, backup/restore,
+  authenticated state binding, crash recovery, and provider-upgrade migration
+  tests remain outstanding.
+- Current tests exercise API wiring, basic configuration rejection, envelope
+  bounds, raw challenge mapping, malformed registration input, cancellation,
+  and ceremony type separation. They do **not** include a real authenticator
+  fixture or prove successful signed registration/authentication, invalid
+  signature rejection, origin/RP-ID parity, UV enforcement parity, BE/BS
+  semantics, counter behavior, replay/concurrency/expiry under stress, or
+  cross-provider credential migration.
+- No independent security review or formal verification is claimed.
 
-## Security gate
+## Security and adoption gates
 
-The workflow runs exact candidate lock generation, strict RustSec audit, deny-by-default SPDX license policy, third-party license evidence generation, format, check, tests and Clippy on Rust 1.99 and stable. Any advisory, policy rejection, MSRV failure or lint/test error blocks the candidate.
+The isolated workflow generates and audits the exact candidate lockfile,
+applies the repository's deny-by-default SPDX license policy, produces
+third-party license evidence, and runs format, check, tests, and strict Clippy
+on Rust 1.99 and stable. Any advisory, license-policy rejection, MSRV failure,
+test failure, or lint failure blocks the candidate.
+
+Even with green CI, adoption requires real authenticator/simulator test
+fixtures, full shared cryptographic conformance, a documented algorithm
+allowlist, credential envelope integrity and migration design, restart and
+rollback/recovery analysis, native platform acceptance, and independent
+security review. Until then this candidate remains an isolated research
+implementation only.
