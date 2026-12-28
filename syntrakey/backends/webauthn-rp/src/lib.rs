@@ -8,12 +8,8 @@
 #![forbid(unsafe_code)]
 
 use webauthn_rp::{
-    DiscoverableAuthenticationServerState,
-    RegistrationServerState,
-    request::{
-        auth::AuthenticationVerificationOptions,
-        register::UserHandle16,
-    },
+    DiscoverableAuthenticationServerState, RegistrationServerState,
+    request::{auth::AuthenticationVerificationOptions, register::UserHandle16},
 };
 
 /// Stable identifier for this candidate backend and verifier version.
@@ -69,7 +65,7 @@ mod tests {
     fn guardian_user_handle_is_preserved_as_the_candidate_16_byte_type() {
         let bytes = [0x5a; 16];
         let candidate = user_handle_from_guardian(bytes);
-        assert_eq!(candidate.as_ref(), bytes);
+        assert_eq!(candidate.as_ref(), bytes.as_slice());
     }
 
     #[test]
@@ -77,7 +73,7 @@ mod tests {
         let origins = ["https://syntra.example"];
         let options = authentication_verification_options(&origins);
 
-        assert_eq!(options.allowed_origins, origins);
+        assert_eq!(options.allowed_origins, &origins[..]);
         assert!(options.allowed_top_origins.is_none());
         assert!(options.update_uv);
         assert!(options.error_on_unsolicited_extensions);
