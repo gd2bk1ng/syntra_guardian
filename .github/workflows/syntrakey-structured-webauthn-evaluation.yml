@@ -39,6 +39,10 @@ jobs:
       - name: Record candidate lock fingerprint
         run: sha256sum syntrakey/provider-evaluations/structured-webauthn/Cargo.lock
 
+      - name: Install RustSec audit tool
+        if: matrix.toolchain == 'stable'
+        run: cargo +stable install cargo-audit --version 0.22.2 --locked
+
       - name: Audit exact candidate dependency graph
         if: matrix.toolchain == 'stable'
         run: cargo +stable audit --file syntrakey/provider-evaluations/structured-webauthn/Cargo.lock
