@@ -5,7 +5,11 @@
 //! production entry point. It keeps one backend instance alive while the
 //! Node/CDP test driver performs real browser WebAuthn ceremonies.
 
-use std::io::{self, BufRead, Write};
+use std::{
+    io::{self, BufRead, Write},
+    sync::{Arc, Barrier},
+    thread,
+};
 
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
@@ -252,6 +256,36 @@ impl Harness {
                     Err(error) => backend_error(error),
                 }
             }
+            "race_finish_authentication" => {
+                let ceremony_id = match command
+                    .get("ceremony_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "missing ceremony identifier".to_owned())
+                    .and_then(id_from_hex)
+                {
+                    Ok(id) => id,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                let response = match response_bytes(&command) {
+                    Ok(bytes) => bytes,
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                let credential_state = match self.credential_state() {
+                    Ok(state) => state.to_vec(),
+                    Err(error) => return json!({"ok": false, "error": error}),
+                };
+                match concurrent_finish(&self.backend, ceremony_id, &credential_state, &response) {
+                    Ok((updated_state, loser_error)) => {
+                        self.credential_state = Some(updated_state);
+                        json!({
+                            "ok": true,
+                            "successes": 1,
+                            "loser_error": loser_error,
+                        })
+                    }
+                    Err(error) => json!({"ok": false, "error": error}),
+                }
+            }
             "finish_authentication" => {
                 let ceremony_id = match command
                     .get("ceremony_id")
@@ -403,6 +437,52 @@ impl Harness {
             }
             _ => json!({"ok": false, "error": "unknown operation"}),
         }
+    }
+}
+
+fn concurrent_finish(
+    backend: &StructuredBackend,
+    ceremony_id: CeremonyId,
+    credential_state: &[u8],
+    response: &[u8],
+) -> Result<(Vec<u8>, String), String> {
+    // Release both workers together; the main thread is the third barrier participant.
+    let barrier = Arc::new(Barrier::new(3));
+    let (first, second) = thread::scope(|scope| {
+        let first_barrier = Arc::clone(&barrier);
+        let first = scope.spawn(move || {
+            first_barrier.wait();
+            backend.finish_authentication(ceremony_id, credential_state, response)
+        });
+        let second_barrier = Arc::clone(&barrier);
+        let second = scope.spawn(move || {
+            second_barrier.wait();
+            backend.finish_authentication(ceremony_id, credential_state, response)
+        });
+        barrier.wait();
+        let first = first.join().map_err(|_| "first finish worker panicked")?;
+        let second = second.join().map_err(|_| "second finish worker panicked")?;
+        Ok::<_, &str>((first, second))
+    })
+    .map_err(str::to_owned)?;
+
+    match (first, second) {
+        (Ok(winner), Err(BackendError::CeremonyNotFoundOrExpired))
+        | (Err(BackendError::CeremonyNotFoundOrExpired), Ok(winner)) => Ok((
+            winner.updated_credential_state().to_vec(),
+            "CeremonyNotFoundOrExpired".to_owned(),
+        )),
+        (first, second) => Err(format!(
+            "expected exactly one successful finish and one consumed-ceremony rejection; got ({}, {})",
+            match first {
+                Ok(_) => "success".to_owned(),
+                Err(error) => format!("{error:?}"),
+            },
+            match second {
+                Ok(_) => "success".to_owned(),
+                Err(error) => format!("{error:?}"),
+            },
+        )),
     }
 }
 

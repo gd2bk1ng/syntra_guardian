@@ -86,7 +86,24 @@ audit the generated lockfile; any advisory blocks this evaluation.
   tests remain outstanding.
 - The Rust unit/conformance tests cover API wiring, configuration rejection,
   envelope bounds, raw challenge mapping, malformed registration input,
-  cancellation, and ceremony type separation.
+  cancellation, and ceremony type separation. The shared conformance crate also
+  starts 32 registration ceremonies from synchronized concurrent callers and
+  checks that every ceremony ID and raw challenge is unique, every options
+  challenge maps byte-for-byte, and all pending test ceremonies are cleaned up.
+  This is a bounded concurrency-isolation check, not a throughput benchmark.
+- Private deterministic clock-sample helpers exercise the candidate's 1,024-entry
+  pending-ceremony capacity (rejecting the next start and recovering one slot
+  after cancellation) and its exact 300-second expiry boundary. Tests accept a
+  ceremony at 299 seconds, reject it at 300 seconds, and verify that a new
+  insertion prunes state that has reached expiry. Production samples the
+  monotonic clock internally after acquiring the pending-state lock; no clock
+  or test control is exposed through the provider API.
+- The browser harness also submits one unchanged, genuinely signed Chromium
+  assertion to two synchronized Rust worker threads for the same pending
+  ceremony. It requires exactly one successful verification and exactly one
+  `CeremonyNotFoundOrExpired` result. This exercises the candidate's
+  take-before-verify single-use boundary under a real concurrent finish race;
+  it is not a broad load or stress test.
 - A separate test-only browser bridge is enabled by the `browser-harness`
   Cargo feature. Its CI job runs Chromium's DevTools Protocol virtual CTAP2
   authenticator through the browser's native `navigator.credentials.create`
@@ -101,8 +118,8 @@ audit the generated lockfile; any advisory blocks this evaluation.
   credential-envelope tampering, UV behavior, BE/BS reporting and a BS state
   transition, and signature-counter regression. The negative
   signature/attestation cases mutate bytes of genuine browser responses; the
-  challenge-mismatch case reuses an unchanged genuine signed response. They do
-  not invent replacement credential material.
+  challenge-mismatch and concurrent-finish cases reuse unchanged genuine signed
+  responses. They do not invent replacement credential material.
 - The UV-negative browser case allows the user agent to reject the request when
   UV is unavailable, or accepts only an adapter result that explicitly keeps
   user_verified=false; Guardian's coordinator must still deny authorization
@@ -110,7 +127,7 @@ audit the generated lockfile; any advisory blocks this evaluation.
   authorization.
 - The virtual authenticator is a deterministic software test device, not a
   physical security key and not a FIDO certification test. Native YubiKey
-  acceptance remains separate. Concurrency stress, real-device diversity,
+  acceptance remains separate. Broader concurrency stress, real-device diversity,
   credential migration across provider implementations, backup/restore,
   restart recovery, and cross-provider compatibility remain outstanding.
 - No independent security review or formal verification is claimed.

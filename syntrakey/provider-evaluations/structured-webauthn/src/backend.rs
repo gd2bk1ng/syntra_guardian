@@ -169,7 +169,16 @@ impl StructuredBackend {
     }
 
     fn insert_ceremony(&self, ceremony: PendingCeremony) -> Result<CeremonyId, BackendError> {
-        let now = Instant::now();
+        self.insert_ceremony_at(ceremony, Instant::now())
+    }
+
+    // Passing the monotonic sample explicitly keeps boundary behavior
+    // deterministic in unit tests without exposing a clock in the backend API.
+    fn insert_ceremony_at(
+        &self,
+        ceremony: PendingCeremony,
+        now: Instant,
+    ) -> Result<CeremonyId, BackendError> {
         let mut ceremonies = self
             .ceremonies
             .lock()
@@ -214,6 +223,23 @@ impl StructuredBackend {
     /// concurrent or replayed finish cannot reuse a pending server state,
     /// including after an invalid response attempt.
     fn take_ceremony(&self, id: CeremonyId) -> Result<PendingCeremony, BackendError> {
+        self.take_ceremony_with_clock(id, Instant::now)
+    }
+
+    #[cfg(test)]
+    fn take_ceremony_at(
+        &self,
+        id: CeremonyId,
+        now: Instant,
+    ) -> Result<PendingCeremony, BackendError> {
+        self.take_ceremony_with_clock(id, || now)
+    }
+
+    fn take_ceremony_with_clock(
+        &self,
+        id: CeremonyId,
+        clock: impl FnOnce() -> Instant,
+    ) -> Result<PendingCeremony, BackendError> {
         let mut ceremonies = self
             .ceremonies
             .lock()
@@ -221,7 +247,9 @@ impl StructuredBackend {
         let pending = ceremonies
             .remove(&id)
             .ok_or(BackendError::CeremonyNotFoundOrExpired)?;
-        if pending.expires_at() <= Instant::now() {
+        // Sample after locking so mutex contention cannot make the expiry
+        // decision use a stale monotonic timestamp.
+        if pending.expires_at() <= clock() {
             return Err(BackendError::CeremonyNotFoundOrExpired);
         }
         Ok(pending)
@@ -663,6 +691,134 @@ mod tests {
     fn backend() -> StructuredBackend {
         StructuredBackend::new("example.com", "https://example.com")
             .expect("valid RP configuration")
+    }
+
+    fn start_test_registration(backend: &StructuredBackend) -> CeremonyStart {
+        backend
+            .start_registration(RegistrationRequest {
+                user_handle: UserHandle([0x42; 16]),
+                user_name: "syntra-capacity-test",
+                user_display_name: "Syntra Capacity Test",
+                exclude_credential_ids: &[],
+            })
+            .expect("registration ceremony starts")
+    }
+
+    fn set_test_expiry(backend: &StructuredBackend, id: CeremonyId, expires_at: Instant) {
+        let mut ceremonies = backend.ceremonies.lock().expect("ceremony map lock");
+        let pending = ceremonies.get_mut(&id).expect("pending ceremony exists");
+        match pending {
+            PendingCeremony::Registration {
+                expires_at: current,
+                ..
+            }
+            | PendingCeremony::Authentication {
+                expires_at: current,
+                ..
+            } => *current = expires_at,
+        }
+    }
+
+    #[test]
+    fn pending_ceremony_capacity_is_bounded_and_recovers_after_cancellation() {
+        let backend = backend();
+        let mut first_id = None;
+
+        for _ in 0..MAX_PENDING_CEREMONIES {
+            let started = start_test_registration(&backend);
+            first_id.get_or_insert(started.ceremony_id);
+        }
+
+        assert_eq!(
+            backend.ceremonies.lock().expect("ceremony map lock").len(),
+            MAX_PENDING_CEREMONIES
+        );
+        assert!(matches!(
+            backend.start_registration(RegistrationRequest {
+                user_handle: UserHandle([0x43; 16]),
+                user_name: "syntra-over-capacity",
+                user_display_name: "Syntra Over Capacity",
+                exclude_credential_ids: &[],
+            }),
+            Err(BackendError::CeremonyCapacityExceeded)
+        ));
+
+        backend
+            .cancel_ceremony(first_id.expect("first ceremony id"))
+            .expect("cancellation frees one slot");
+        let recovered = start_test_registration(&backend);
+        assert_eq!(
+            backend.ceremonies.lock().expect("ceremony map lock").len(),
+            MAX_PENDING_CEREMONIES
+        );
+        assert!(
+            backend
+                .ceremonies
+                .lock()
+                .expect("ceremony map lock")
+                .contains_key(&recovered.ceremony_id)
+        );
+    }
+
+    #[test]
+    fn ceremony_expiry_is_exact_at_the_300_second_boundary() {
+        let backend = backend();
+        let clock = Instant::now();
+        let before_boundary = start_test_registration(&backend);
+        set_test_expiry(
+            &backend,
+            before_boundary.ceremony_id,
+            clock + CEREMONY_LIFETIME,
+        );
+
+        assert!(
+            backend
+                .take_ceremony_at(
+                    before_boundary.ceremony_id,
+                    clock + Duration::from_secs(299),
+                )
+                .is_ok()
+        );
+
+        let at_boundary = start_test_registration(&backend);
+        set_test_expiry(&backend, at_boundary.ceremony_id, clock + CEREMONY_LIFETIME);
+        assert!(matches!(
+            backend.take_ceremony_at(at_boundary.ceremony_id, clock + CEREMONY_LIFETIME,),
+            Err(BackendError::CeremonyNotFoundOrExpired)
+        ));
+        assert!(
+            !backend
+                .ceremonies
+                .lock()
+                .expect("ceremony map lock")
+                .contains_key(&at_boundary.ceremony_id)
+        );
+    }
+
+    #[test]
+    fn insertion_prunes_ceremonies_expired_at_the_exact_boundary() {
+        let backend = backend();
+        let clock = Instant::now();
+        let expired = start_test_registration(&backend);
+        set_test_expiry(&backend, expired.ceremony_id, clock + CEREMONY_LIFETIME);
+
+        // Obtain a genuine typed pending state, then reinsert it with an
+        // explicit monotonic sample at the exact expiry boundary.
+        let replacement = start_test_registration(&backend);
+        let pending = backend
+            .ceremonies
+            .lock()
+            .expect("ceremony map lock")
+            .remove(&replacement.ceremony_id)
+            .expect("replacement pending state exists");
+        let replacement_id = backend
+            .insert_ceremony_at(pending, clock + CEREMONY_LIFETIME)
+            .expect("expired entry is pruned before insertion");
+
+        let ceremonies = backend.ceremonies.lock().expect("ceremony map lock");
+        assert_eq!(ceremonies.len(), 1);
+        assert!(!ceremonies.contains_key(&expired.ceremony_id));
+        assert!(ceremonies.contains_key(&replacement_id));
     }
 
     #[test]

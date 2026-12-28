@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -362,6 +363,21 @@ try {
   });
   assertBackendError(validReplay, "CeremonyNotFoundOrExpired", "successful ceremony could be replayed");
 
+  // Submit one genuine browser-signed assertion from two synchronized Rust
+  // workers against the same pending ceremony. Exactly one may consume it.
+  const concurrentFinish = await startAndPerformAuthentication();
+  const concurrentFinishResult = await rpc({
+    op: "race_finish_authentication",
+    ceremony_id: concurrentFinish.start.ceremony_id,
+    response: concurrentFinish.response,
+  });
+  assert(
+    concurrentFinishResult.ok &&
+      concurrentFinishResult.successes === 1 &&
+      concurrentFinishResult.loser_error === "CeremonyNotFoundOrExpired",
+    "concurrent finish did not produce exactly one winner: " + JSON.stringify(concurrentFinishResult),
+  );
+
   // Chromium can change BS while preserving BE; the provider must retain it.
   await cdp("WebAuthn.setCredentialProperties", {
     authenticatorId,
@@ -425,7 +441,17 @@ try {
   try { await cdp("WebAuthn.disable"); } catch { /* Browser may already have exited. */ }
   if (socket && socket.readyState === WebSocket.OPEN) socket.close();
   harness.stdin.end();
-  chrome.kill("SIGTERM");
+  if (chrome.exitCode === null && chrome.signalCode === null) {
+    const exited = once(chrome, "exit");
+    chrome.kill("SIGTERM");
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(false), 5000));
+    const result = await Promise.race([exited.then(() => true), timeout]);
+    if (!result && chrome.exitCode === null && chrome.signalCode === null) {
+      const forcedExit = once(chrome, "exit");
+      chrome.kill("SIGKILL");
+      await forcedExit;
+    }
+  }
   await new Promise((resolve) => httpServer.close(resolve));
-  await rm(profile, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

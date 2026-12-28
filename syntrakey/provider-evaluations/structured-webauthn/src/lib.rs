@@ -19,8 +19,8 @@ mod tests {
         BackendError, RegistrationRequest, UserHandle, WebauthnBackend,
     };
     use syntrakey_webauthn_provider_conformance::{
-        check_cancel_is_idempotent, check_malformed_registration_rejected,
-        start_registration_checked,
+        check_cancel_is_idempotent, check_concurrent_registration_isolation,
+        check_malformed_registration_rejected, start_registration_checked,
     };
 
     fn backend() -> StructuredBackend {
@@ -83,6 +83,13 @@ mod tests {
         let start = start_registration_checked(&backend, registration_request())
             .expect("registration challenge contract");
         check_cancel_is_idempotent(&backend, &start).expect("idempotent cancellation");
+    }
+
+    #[test]
+    fn shared_conformance_checks_concurrent_ceremony_isolation() {
+        let backend = backend();
+        check_concurrent_registration_isolation(&backend, 32)
+            .expect("32 synchronized registration ceremonies remain isolated");
     }
 
     #[test]
