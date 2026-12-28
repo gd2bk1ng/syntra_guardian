@@ -35,6 +35,63 @@ jobs:
       - name: Record candidate dependency graph
         run: sha256sum syntrakey/provider-evaluations/webauthn-rp/Cargo.lock
 
+      - name: Prove optional chrono feature is absent
+        run: |
+          cargo +stable tree --locked --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --all-features -e features > "$RUNNER_TEMP/webauthn-rp-feature-tree.txt"
+          if grep -Eq '(^|[[:space:]])chrono v0\.4' "$RUNNER_TEMP/webauthn-rp-feature-tree.txt"; then
+            echo "ERROR: chrono is in the active webauthn_rp feature graph; the narrow RUSTSEC-2026-0543 ignore is not valid" >&2
+            grep -n -C 4 'chrono v0' "$RUNNER_TEMP/webauthn-rp-feature-tree.txt" >&2
+            exit 1
+          fi
+          echo "Optional serde_with chrono feature is not active in the candidate feature graph."
+
+      - name: Install RustSec audit tool
+        run: cargo +stable install cargo-audit --version 0.22.2 --locked
+
+      - name: Audit candidate dependency graph
+        run: cargo +stable audit --file syntrakey/provider-evaluations/webauthn-rp/Cargo.lock
+
+      - name: Install checksum-pinned license tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/webauthn-rp-license-tools/deny" "$RUNNER_TEMP/webauthn-rp-license-tools/about" "$RUNNER_TEMP/webauthn-rp-license-tools/bin"
+
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz \
+            -o "$RUNNER_TEMP/webauthn-rp-cargo-deny.tar.gz"
+          printf '%s  %s\n' \
+            'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c' \
+            "$RUNNER_TEMP/webauthn-rp-cargo-deny.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/webauthn-rp-cargo-deny.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/webauthn-rp-license-tools/deny"
+          install -m 0755 "$RUNNER_TEMP/webauthn-rp-license-tools/deny/cargo-deny" "$RUNNER_TEMP/webauthn-rp-license-tools/bin/cargo-deny"
+
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+            https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz \
+            -o "$RUNNER_TEMP/webauthn-rp-cargo-about.tar.gz"
+          printf '%s  %s\n' \
+            '3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4' \
+            "$RUNNER_TEMP/webauthn-rp-cargo-about.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/webauthn-rp-cargo-about.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/webauthn-rp-license-tools/about"
+          install -m 0755 "$RUNNER_TEMP/webauthn-rp-license-tools/about/cargo-about" "$RUNNER_TEMP/webauthn-rp-license-tools/bin/cargo-about"
+
+          echo "$RUNNER_TEMP/webauthn-rp-license-tools/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/webauthn-rp-license-tools/bin:$PATH"
+          cargo deny --version
+          cargo about --version
+
+      - name: Enforce candidate dependency license policy
+        run: |
+          cargo deny --config "$GITHUB_WORKSPACE/deny.toml" \
+            --manifest-path "$GITHUB_WORKSPACE/syntrakey/provider-evaluations/webauthn-rp/Cargo.toml" \
+            check licenses
+
+      - name: Generate candidate third-party license evidence
+        working-directory: syntrakey/provider-evaluations/webauthn-rp
+        run: |
+          cargo about generate --all-features --locked --fail \
+            -o "$RUNNER_TEMP/webauthn-rp-third-party-licenses.md" \
+            ../../../../about.hbs
+          test -s "$RUNNER_TEMP/webauthn-rp-third-party-licenses.md"
+
       - name: Format
         run: cargo +1.88.0 fmt --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml -- --check
 
@@ -55,6 +112,15 @@ jobs:
 
       - name: Clippy stable
         run: cargo +stable clippy --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --all-targets --all-features --locked -- -D warnings
+
+      - name: Upload candidate license evidence
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: syntrakey-webauthn-rp-license-evidence
+          path: ${{ runner.temp }}/webauthn-rp-third-party-licenses.md
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Preserve candidate lockfile
         if: always()
