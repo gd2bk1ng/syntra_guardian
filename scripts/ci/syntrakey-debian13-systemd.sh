@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 UNIT="$ROOT/syntrakey/rp-service/syntrakey-rp-service.service"
 SERVICE="$ROOT/syntrakey/rp-service/service.rs"
 TRANSPORT="$ROOT/syntrakey/rp-service/linux_transport.rs"
