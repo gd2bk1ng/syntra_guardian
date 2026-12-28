@@ -8,14 +8,17 @@ python3 scripts/ops/syntrakey-host-preflight.py
 
 The script uses only the Python standard library and makes no changes. It checks
 the reference service account/group, root-owned trusted configuration and its
-schema, persistent/runtime directory ownership and modes, installed executable,
-and presence of the systemd unit. It does not print configuration contents,
-credentials, or client UID values.
+schema, that both configured client UIDs resolve to local accounts and have
+effective primary/supplementary membership in the dedicated IPC group,
+persistent/runtime directory ownership and modes, installed executable, and
+presence of the systemd unit. It does not print configuration contents,
+credentials, account names, or client UID values.
 
-A missing prerequisite or unsafe resource is reported as a failure. A missing
-optional local passwd entry for a configured client UID or an absent installed
-systemd unit is reported as a warning. Exit status is 0 when no failures are
-found, 1 when one or more checks fail, and 2 when the host is unsupported.
+A missing prerequisite, unresolved client UID, missing IPC-group membership,
+or unsafe resource is reported as a failure. An absent installed systemd unit
+remains a warning because the preflight can be run before installation. Exit
+status is 0 when no failures are found, 1 when one or more checks fail, and 2
+when the host is unsupported.
 
 This is a read-only diagnostic, not a provisioner or deployment proof. It does
 not create or repair accounts, groups, directories, files, sockets, or unit
