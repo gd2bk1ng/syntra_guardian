@@ -1,0 +1,66 @@
+name: SyntraKey webauthn_rp adapter compatibility proof
+
+on:
+  pull_request:
+    paths:
+      - "syntrakey/backends/webauthn-rp/**"
+      - "syntrakey/backend-api/**"
+      - ".github/workflows/syntrakey-webauthn-rp-adapter.yml"
+  push:
+    branches: [main]
+    paths:
+      - "syntrakey/backends/webauthn-rp/**"
+      - "syntrakey/backend-api/**"
+      - ".github/workflows/syntrakey-webauthn-rp-adapter.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syntrakey-webauthn-rp-adapter-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compatibility:
+    name: Rust ${{ matrix.toolchain }} webauthn_rp compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ["1.89.0", "stable"]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install "${{ matrix.toolchain }}" --profile minimal --component rustfmt --component clippy
+
+      - name: Generate candidate dependency lockfile
+        run: cargo +${{ matrix.toolchain }} generate-lockfile --manifest-path syntrakey/backends/webauthn-rp/Cargo.toml
+
+      - name: Record candidate lockfile fingerprint
+        run: sha256sum syntrakey/backends/webauthn-rp/Cargo.lock
+
+      - name: Format
+        run: cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/backends/webauthn-rp/Cargo.toml -- --check
+
+      - name: Check
+        run: cargo +${{ matrix.toolchain }} check --manifest-path syntrakey/backends/webauthn-rp/Cargo.toml --all-targets --locked
+
+      - name: Test
+        run: cargo +${{ matrix.toolchain }} test --manifest-path syntrakey/backends/webauthn-rp/Cargo.toml --all-targets --locked
+
+      - name: Clippy
+        run: cargo +${{ matrix.toolchain }} clippy --manifest-path syntrakey/backends/webauthn-rp/Cargo.toml --all-targets --all-features --locked -- -D warnings
+
+      - name: Preserve candidate lockfile
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: syntrakey-webauthn-rp-cargo-lock-${{ matrix.toolchain }}
+          path: syntrakey/backends/webauthn-rp/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
