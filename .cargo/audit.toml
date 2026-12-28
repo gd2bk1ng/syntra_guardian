@@ -1,0 +1,11 @@
+# RP-service and durable-store dependency audit policy.
+# Cargo.lock can retain optional packages that are not enabled in the compiled graph.
+# RUSTSEC-2026-0543 is ignored only while the RP-service feature-tree guard proves
+# that serde_with's optional chrono_0_4 feature is not activated.
+[advisories]
+ignore = ["RUSTSEC-2026-0543"]
+
+[output]
+# Keep the full audit report visible and fail on remaining informational warnings.
+quiet = false
+deny = ["warnings"]

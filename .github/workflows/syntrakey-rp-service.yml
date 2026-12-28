@@ -52,6 +52,16 @@ jobs:
       - name: Verify dependency graph fingerprint
         working-directory: syntrakey/rp-service
         run: sha256sum --check Cargo.lock.sha256
+      - name: Prove the optional chrono feature is not active
+        if: matrix.toolchain == 'stable'
+        run: |
+          cargo +stable tree --locked --manifest-path syntrakey/rp-service/Cargo.toml --all-features -e features > "$RUNNER_TEMP/rp-service-feature-tree.txt"
+          if grep -Eq '(^|[[:space:]])chrono v0\.4' "$RUNNER_TEMP/rp-service-feature-tree.txt"; then
+            echo "ERROR: chrono is in the active RP-service feature graph; the narrow RustSec ignore is no longer valid" >&2
+            grep -n -C 4 'chrono v0' "$RUNNER_TEMP/rp-service-feature-tree.txt" >&2
+            exit 1
+          fi
+          echo "Optional serde_with chrono feature is not active in the RP-service feature graph."
       - name: Install RustSec audit tool
         if: matrix.toolchain == 'stable'
         run: cargo +stable install cargo-audit --version 0.22.2 --locked
