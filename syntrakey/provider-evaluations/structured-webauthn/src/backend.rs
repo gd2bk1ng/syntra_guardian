@@ -24,7 +24,8 @@ use structured_webauthn::{
             NonDiscoverableCredentialRequestOptions, SignatureCounterEnforcement,
         },
         register::{
-            PublicKeyCredentialUserEntity16, RegistrationVerificationOptions, UserHandle16,
+            CoseAlgorithmIdentifier, CoseAlgorithmIdentifiers, PublicKeyCredentialUserEntity16,
+            RegistrationVerificationOptions, UserHandle16,
         },
     },
     response::{
@@ -49,6 +50,17 @@ const MAX_EXCLUDED_CREDENTIALS: usize = 64;
 const MAX_PENDING_CEREMONIES: usize = 1024;
 const CEREMONY_LIFETIME: Duration = Duration::from_secs(120);
 const MAX_USER_NAME_BYTES: usize = 256;
+
+// Keep the first candidate deliberately narrow. structured-webauthn's
+// convenience passkey builder defaults to every algorithm it supports,
+// including ML-DSA. SyntraKey does not silently inherit that wider surface.
+const CANDIDATE_ALGORITHMS: CoseAlgorithmIdentifiers = CoseAlgorithmIdentifiers::ALL
+    .remove(CoseAlgorithmIdentifier::Mldsa87)
+    .remove(CoseAlgorithmIdentifier::Mldsa65)
+    .remove(CoseAlgorithmIdentifier::Mldsa44)
+    .remove(CoseAlgorithmIdentifier::Eddsa)
+    .remove(CoseAlgorithmIdentifier::Es384)
+    .remove(CoseAlgorithmIdentifier::Rs256);
 
 enum PendingCeremony {
     Registration {
@@ -248,7 +260,7 @@ impl WebauthnBackend for StructuredBackend {
             });
         }
 
-        let options = CredentialCreationOptions16::passkey(
+        let mut options = CredentialCreationOptions16::passkey(
             &rp_id,
             PublicKeyCredentialUserEntity16 {
                 id: &user_handle,
@@ -257,6 +269,7 @@ impl WebauthnBackend for StructuredBackend {
             },
             excluded,
         );
+        options.public_key.pub_key_cred_params = CANDIDATE_ALGORITHMS;
         let (server_state, client_state) = options
             .start_ceremony()
             .map_err(|_| BackendError::InvalidInput)?;
