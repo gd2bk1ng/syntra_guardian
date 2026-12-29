@@ -22,7 +22,7 @@ The candidate requests ES256, resident credentials, UV Required, and no attestat
 
 The bridge binds to `127.0.0.1:8765`, checks the exact `Host` and `Origin` on POST routes, caps request bodies, sets no-store/security headers, and exposes only the test routes. Candidate credential state and ceremony state are retained in process memory only. They are not persisted or sent to the RP service. Stopping the process discards the in-memory copy; the physical credential remains stored on the YubiKey.
 
-Use a separate credential clearly named **syntrakey-passki-physical-eval**. Do not delete any existing credential as part of this test. A low-level `fido2-cred` credential from another test cannot be adopted because its server-side challenge/ceremony state was not created by this provider.
+Create a separate resident test credential. The bridge supplies the user name `syntrakey-passki-physical-evaluation` and display name **SyntraKey Passki Physical Evaluation**; look for that label in the authenticator/browser prompt. Do not delete any existing credential as part of this test. A low-level `fido2-cred` credential from another test cannot be adopted because its server-side challenge/ceremony state was not created by this provider.
 
 The page never asks for or records the authenticator PIN. Enter it only in Firefox's local authenticator prompt if asked, and touch the YubiKey when prompted. Never place the PIN in a shell command, page field, log, or chat message.
 
