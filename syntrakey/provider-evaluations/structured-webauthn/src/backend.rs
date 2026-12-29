@@ -768,7 +768,7 @@ mod tests {
 
         let mut signed_data = authenticator_data.clone();
         signed_data.extend_from_slice(&Sha256::digest(&client_data_json));
-        let signature = test_signing_key().sign(&signed_data);
+        let signature: p256::ecdsa::Signature = test_signing_key().sign(&signed_data);
         let mut signature_der = signature.to_der().as_bytes().to_vec();
         if corrupt_signature {
             let last = signature_der.len() - 1;
