@@ -732,16 +732,12 @@ mod tests {
         .expect("registration client data JSON");
 
         serde_json::to_vec(&serde_json::json!({
-            "id": BASE64URL_NOPAD.encode(&test_credential_id()),
-            "rawId": BASE64URL_NOPAD.encode(&test_credential_id()),
-            "type": "public-key",
-            "response": {
-                "attestationObject": BASE64URL_NOPAD.encode(&attestation),
-                "clientDataJSON": BASE64URL_NOPAD.encode(&client_data_json),
-                "transports": ["internal"]
-            },
+            "attestationObject": BASE64URL_NOPAD.encode(&attestation),
             "authenticatorAttachment": "platform",
-            "clientExtensionResults": {}
+            "clientDataJSON": BASE64URL_NOPAD.encode(&client_data_json),
+            "clientExtensionResults": {},
+            "transports": ["internal"],
+            "type": "public-key"
         }))
         .expect("registration response JSON")
     }
@@ -776,17 +772,14 @@ mod tests {
         }
 
         serde_json::to_vec(&serde_json::json!({
-            "id": BASE64URL_NOPAD.encode(&test_credential_id()),
-            "rawId": BASE64URL_NOPAD.encode(&test_credential_id()),
-            "type": "public-key",
-            "response": {
-                "authenticatorData": BASE64URL_NOPAD.encode(&authenticator_data),
-                "clientDataJSON": BASE64URL_NOPAD.encode(&client_data_json),
-                "signature": BASE64URL_NOPAD.encode(&signature_der),
-                "userHandle": null
-            },
             "authenticatorAttachment": "platform",
-            "clientExtensionResults": {}
+            "authenticatorData": BASE64URL_NOPAD.encode(&authenticator_data),
+            "clientDataJSON": BASE64URL_NOPAD.encode(&client_data_json),
+            "clientExtensionResults": {},
+            "id": BASE64URL_NOPAD.encode(&test_credential_id()),
+            "signature": BASE64URL_NOPAD.encode(&signature_der),
+            "type": "public-key",
+            "userHandle": null
         }))
         .expect("authentication response JSON")
     }
