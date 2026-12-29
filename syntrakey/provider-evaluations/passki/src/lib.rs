@@ -502,7 +502,6 @@ fn validate_credential_id(credential_id: &[u8]) -> Result<(), BackendError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use p256::elliptic_curve::sec1::ToSec1Point;
     use syntrakey_webauthn_backend_api::UserHandle;
     use syntrakey_webauthn_provider_conformance::{
         check_cancel_is_idempotent, check_malformed_registration_rejected,
