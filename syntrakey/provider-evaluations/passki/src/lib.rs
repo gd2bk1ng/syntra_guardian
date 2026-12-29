@@ -51,6 +51,7 @@ struct CredentialEnvelope {
 enum PendingCeremony {
     Registration {
         state: RegistrationState,
+        user_handle: [u8; 16],
         expires_at: Instant,
     },
     Authentication {
@@ -109,8 +110,6 @@ impl AuthenticationVerification for PasskiAuthenticationResult {
 /// Passki-backed WebAuthn provider candidate. Its interface is the same stable
 /// contract used by the isolated RustCrypto and structured-webauthn adapters.
 pub struct PasskiBackend {
-    rp_id: String,
-    rp_origin: String,
     relying_party: Passki,
     ceremonies: Mutex<HashMap<CeremonyId, PendingCeremony>>,
 }
@@ -125,8 +124,6 @@ impl PasskiBackend {
         let relying_party = Passki::new(&rp_id, &origins, "SyntraKey");
 
         Ok(Self {
-            rp_id,
-            rp_origin,
             relying_party,
             ceremonies: Mutex::new(HashMap::new()),
         })
@@ -175,6 +172,7 @@ impl PasskiBackend {
         &self,
         mut challenge: RegistrationChallenge,
         state: RegistrationState,
+        user_handle: [u8; 16],
     ) -> Result<CeremonyStart, BackendError> {
         challenge
             .pub_key_cred_params
@@ -190,6 +188,7 @@ impl PasskiBackend {
         }
         let ceremony_id = self.insert_ceremony(PendingCeremony::Registration {
             state,
+            user_handle,
             expires_at: Instant::now() + CEREMONY_LIFETIME,
         })?;
         Ok(CeremonyStart {
@@ -294,7 +293,7 @@ impl WebauthnBackend for PasskiBackend {
                 options,
             )
             .map_err(|_| BackendError::BackendUnavailable)?;
-        self.registration_start(challenge, state)
+        self.registration_start(challenge, state, request.user_handle.0)
     }
 
     fn finish_registration(
@@ -308,8 +307,12 @@ impl WebauthnBackend for PasskiBackend {
         let response: RegistrationCredential =
             serde_json::from_slice(response_json).map_err(|_| BackendError::InvalidInput)?;
         let pending = self.take_ceremony(ceremony_id)?;
-        let state = match pending {
-            PendingCeremony::Registration { state, .. } => state,
+        let (state, user_handle) = match pending {
+            PendingCeremony::Registration {
+                state,
+                user_handle,
+                ..
+            } => (state, user_handle),
             PendingCeremony::Authentication { .. } => {
                 return Err(BackendError::VerificationFailed);
             }
@@ -323,7 +326,7 @@ impl WebauthnBackend for PasskiBackend {
             .map_err(|_| BackendError::VerificationFailed)?;
         let envelope = CredentialEnvelope {
             version: ENVELOPE_VERSION,
-            user_handle: state.user.id_as_bytes(),
+            user_handle,
             passkey,
         };
         let credential_state = Self::encode_envelope(&envelope)?;
