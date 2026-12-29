@@ -593,3 +593,14 @@ This checkpoint records evidence and blockers; it does not mark SyntraKey produc
 - The #150 RP-service stable job fails at license enforcement because the parent RP-service graph still contains `webauthn-rs 0.6.3` MPL-2.0 packages. This must not be misattributed to the isolated `webauthn_rp` probe.
 - `structured-webauthn 0.1.1` candidate workflows #154/#157 passed their recorded Rust 1.99/stable audit, license, build/test, Clippy, and CodeQL checks. It declares Rust 1.99, Apache-2.0 with upstream NOTICE, is pre-1.0, and adds ML-DSA algorithms requiring explicit policy review. It remains isolated/evaluation-only and is not selected for RP-service production.
 - `webauthn-rs 0.6.3` remains rejected by the project RP-service MPL-2.0 policy. No license allowance was changed. Provider selection remains BLOCKED pending a candidate satisfying security advisories, license policy, the service MSRV, and complete physical/conformance acceptance.
+
+
+## Development checkpoint — 2026-12-29: external rollback-anchor protocol design
+
+- Guardian `main` at checkpoint start: `2922ff480bd05eaf6609685e2da5da16223b4154`; this includes merged documentation PRs #160, #163, and #164.
+- Added `docs/SYNTRAKEY_ROLLBACK_ANCHOR_PROTOCOL.md` on branch `docs/syntrakey-rollback-anchor-protocol-20261229` (initial content commit `f7caaeffa41cbc84308ebb8fc593b97d27c78eb9`).
+- The design uses an independently persisted active checkpoint plus one pending transition. The anchor durably records a candidate before SQLite commits the corresponding security mutation; only after exact local verification does the anchor advance and the store finalize. This closes the rollback window left by updating the anchor only after a local commit.
+- Startup reconciliation distinguishes committed, pending, stale, ahead, missing, unavailable, and mismatched states. No automatic abort of an unmatched pending intent is allowed; pre-commit crash and restored-old-database states are indistinguishable and fail closed.
+- The spec requires exact store/anchor identity, generation, evidence sequence/digest, and schema-version binding; non-mutating inspection before migration; complete evidence coverage; durable compare-and-prepare/commit semantics; readback; idempotency; and a full crash/backup/restore fault-injection matrix.
+- A bare TPM monotonic counter is explicitly insufficient. No TPM2 or other backend is selected, and no hardware capability has been verified. The Debian 13 host's `/dev/tpm0` presence is not a suitability result.
+- This is a documentation/design slice only. PR #162 remains open/draft and license-blocked; no anchor implementation, authorization path, grant issuance, or side-effect dispatch was enabled.
