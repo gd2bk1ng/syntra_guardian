@@ -4,6 +4,18 @@ Status: IN PROGRESS / evaluation-only.
 
 This crate is an isolated candidate probe for the exact webauthn_rp 0.3.0 release. It is deliberately not referenced by the RP service, Guardian, or durable store. No existing credentials are read or modified.
 
+### Exact candidate RustSec result — 2026-12-29
+
+The candidate-specific workflow generated a lockfile with 115 crate dependencies and ran pinned cargo-audit 0.22.2 against that exact file at PR #150 head `f3bb7b8b6ff17ece839f34ba90631594d89e6bba` (workflow run 52453826353). The audit **FAILED** with these three advisories:
+
+| Crate in candidate lock | Advisory | Finding | Upstream fixed-version floor reported by cargo-audit |
+|---|---|---|---|
+| crypto-bigint 0.5.5 | RUSTSEC-2026-0387 | Multiple timing-variability issues in operations intended to be constant-time | 0.7.6 |
+| curve25519-dalek 4.1.4 | RUSTSEC-2026-0620 | Scalar-multiplication arithmetic bug in AVX-512 backend | 5.1.0 |
+| rsa 0.9.10 | RUSTSEC-2023-0071 | Marvin attack: potential key recovery through timing side channels (medium severity) | 0.10.0 |
+
+Do not suppress these findings. The candidate is **NOT APPROVED** for provider selection as currently resolved. The workflow now records inverse dependency paths for all three crates so a later review can determine whether upstream-compatible version updates exist. Until the security audit is clean under the project's policy, this candidate remains an isolated API experiment only.
+
 ## Security audit status
 
 The evaluation workflow now runs the pinned RustSec auditor (cargo-audit 0.22.2) against the exact candidate Cargo.lock generated for this isolated package. Treat any advisory as a provider-selection blocker until it is either fixed by a compatible dependency update or explicitly assessed with a narrowly scoped, time-bounded security exception under project policy. Do not suppress advisories merely to make the probe green.
