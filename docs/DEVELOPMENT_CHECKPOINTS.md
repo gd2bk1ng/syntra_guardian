@@ -585,3 +585,11 @@ This checkpoint records evidence and blockers; it does not mark SyntraKey produc
 - The latest provider/acceptance tail is internally aligned from #154 through #162, but its ancestors are not reconciled to current `main` after #160 and #163. PR #117 dashboard remains a separate draft based on the prior main snapshot.
 - SyntraLang PR #60's graph diagnostic-memory finding is fixed at head `a2ae8d56601568d8d80f256e082f06b7d15d9f06`. The exact-head push workflow `52446873826` passed stable and Rust 1.95.0 format/check/test/Clippy. PR #60 remains draft and unmerged pending PR-level review/supply-chain gates and the PR #59 profile-boundary decision.
 - No Remote Desktop Commander calls were used for this reconciliation. Local checkout presence/dirty state/branch heads remain **UNVERIFIED** until the corrected read-only inventory can be run after the quota reset. No local Git fetch/rebase/checkout or bulk PR close was performed.
+
+
+## Provider candidate gate checkpoint — 2026-12-29
+
+- `webauthn_rp 0.3.0` isolated API evaluation #150 passed its Rust 1.88/stable compile/test/Clippy workflow. Its evaluation README records advisories for `crypto-bigint 0.5.5`, `curve25519-dalek 4.1.4`, and `rsa 0.9.10`; the #150 candidate workflow does not run `cargo audit` on its own lockfile. Repeat an exact-lock audit before any provider decision.
+- The #150 RP-service stable job fails at license enforcement because the parent RP-service graph still contains `webauthn-rs 0.6.3` MPL-2.0 packages. This must not be misattributed to the isolated `webauthn_rp` probe.
+- `structured-webauthn 0.1.1` candidate workflows #154/#157 passed their recorded Rust 1.99/stable audit, license, build/test, Clippy, and CodeQL checks. It declares Rust 1.99, Apache-2.0 with upstream NOTICE, is pre-1.0, and adds ML-DSA algorithms requiring explicit policy review. It remains isolated/evaluation-only and is not selected for RP-service production.
+- `webauthn-rs 0.6.3` remains rejected by the project RP-service MPL-2.0 policy. No license allowance was changed. Provider selection remains BLOCKED pending a candidate satisfying security advisories, license policy, the service MSRV, and complete physical/conformance acceptance.
