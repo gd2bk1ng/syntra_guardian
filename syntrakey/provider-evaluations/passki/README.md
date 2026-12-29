@@ -30,12 +30,20 @@ authorization policy.
 - Passki's default attestation trust behavior is not a device identity policy.
   This adapter requests `attestation: none`; Guardian must not infer hardware
   model, device assurance, or trust from an AAGUID or client-reported field.
-- Current tests cover API integration, challenge fidelity, RP/origin
-  configuration, required UV/resident-key policy, malformed input,
-  cancellation, expiry, and bounded envelope decoding. Positive signed
-  registration/authentication vectors, negative cryptographic assertions,
-  physical authenticator/browser tests, and cross-browser interoperability
-  evidence are still required.
+- Tests cover API integration, challenge fidelity, RP/origin configuration,
+  required UV/resident-key/ES256 policy, malformed input, cancellation, expiry,
+  bounded envelopes, and captured YubiKey 5 packed-registration data. A
+  deterministic P-256 test key produces signed ES256 assertions with UP+UV;
+  tests cover signature verification, counter update, forged-signature
+  rejection, failed-attempt one-shot consumption, and concurrent one-shot
+  completion.
+- The captured YubiKey registration fixture is retained under its original
+  Duo Security BSD-style license in `testdata/captured/LICENSE`. Passki checks
+  its attestation statement, but this candidate configures no attestation trust
+  anchors, so the fixture does **not** establish hardware model assurance.
+- These are captured-fixture and deterministic software tests, not a physical
+  YubiKey run of this candidate or live Firefox/Chrome interoperability
+  evidence.
 - Sustained concurrency, fuzz/property testing, durable restart and backup
   recovery, credential migration, independent security review, and formal
   analysis are not complete.
