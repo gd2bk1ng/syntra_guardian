@@ -1,0 +1,77 @@
+name: SyntraKey webauthn_rp provider evaluation
+
+on:
+  pull_request:
+    paths:
+      - "syntrakey/provider-evaluations/webauthn-rp/**"
+      - ".github/workflows/syntrakey-webauthn-rp-evaluation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syntrakey-webauthn-rp-evaluation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evaluation:
+    name: Rust 1.88 and stable provider API probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.88.0 and stable
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal --component rustfmt --component clippy
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+
+      - name: Generate candidate lockfile
+        run: cargo +stable generate-lockfile --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml
+
+      - name: Record candidate dependency graph
+        run: sha256sum syntrakey/provider-evaluations/webauthn-rp/Cargo.lock
+
+      - name: Format
+        run: cargo +1.88.0 fmt --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml -- --check
+
+      - name: Check Rust 1.88
+        run: cargo +1.88.0 check --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --all-targets --locked
+
+      - name: Test Rust 1.88
+        run: cargo +1.88.0 test --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --all-targets --locked
+
+      - name: Clippy Rust 1.88
+        run: cargo +1.88.0 clippy --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --all-targets --all-features --locked -- -D warnings
+
+      - name: Check stable
+        run: cargo +stable check --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --all-targets --locked
+
+      - name: Test stable
+        run: cargo +stable test --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --all-targets --locked
+
+      - name: Clippy stable
+        run: cargo +stable clippy --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --all-targets --all-features --locked -- -D warnings
+
+      - name: Install pinned cargo-audit
+        working-directory: ${{ runner.temp }}
+        run: cargo install cargo-audit --version 0.22.2 --locked
+
+      - name: Audit exact candidate dependency graph
+        env:
+          CANDIDATE_LOCKFILE: ${{ github.workspace }}/syntrakey/provider-evaluations/webauthn-rp/Cargo.lock
+        run: |
+          cd "$RUNNER_TEMP"
+          cargo audit --file "$CANDIDATE_LOCKFILE"
+
+      - name: Preserve candidate lockfile
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: syntrakey-webauthn-rp-candidate-lock
+          path: syntrakey/provider-evaluations/webauthn-rp/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
