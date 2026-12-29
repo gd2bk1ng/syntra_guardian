@@ -35,6 +35,12 @@ jobs:
       - name: Record candidate dependency graph
         run: sha256sum syntrakey/provider-evaluations/webauthn-rp/Cargo.lock
 
+      - name: Record inverse dependency paths for flagged crates
+        run: |
+          cargo tree --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --locked -i crypto-bigint@0.5.5
+          cargo tree --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --locked -i curve25519-dalek@4.1.4
+          cargo tree --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml --locked -i rsa@0.9.10
+
       - name: Format
         run: cargo +1.88.0 fmt --manifest-path syntrakey/provider-evaluations/webauthn-rp/Cargo.toml -- --check
 
