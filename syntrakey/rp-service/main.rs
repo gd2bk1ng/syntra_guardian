@@ -68,14 +68,8 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if _store.integrity_check().is_err() {
-        eprintln!("syntrakey-rp-service: durable state integrity check failed");
-        return ExitCode::from(2);
-    }
-    if _store.verify_evidence_chain().is_err() {
-        eprintln!("syntrakey-rp-service: durable evidence chain verification failed");
-        return ExitCode::from(2);
-    }
+    // DurableStore::open_existing verifies SQLite integrity and the complete
+    // local evidence chain before returning a usable handle.
 
     let backend = match Backend::new(RP_ID, RP_ORIGIN) {
         Ok(backend) => backend,
