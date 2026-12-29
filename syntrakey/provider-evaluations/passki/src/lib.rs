@@ -880,10 +880,8 @@ mod tests {
 
     #[test]
     fn rejects_assertion_with_wrong_rp_id_hash() {
-        let backend =
-            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
-        let (credential_state, signing_key, credential_id) =
-            es256_test_credential_state(0);
+        let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) = es256_test_credential_state(0);
         let start = backend
             .start_authentication(&credential_state)
             .expect("authentication challenge starts");
@@ -905,10 +903,8 @@ mod tests {
 
     #[test]
     fn rejects_assertion_with_wrong_challenge() {
-        let backend =
-            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
-        let (credential_state, signing_key, credential_id) =
-            es256_test_credential_state(0);
+        let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) = es256_test_credential_state(0);
         let start = backend
             .start_authentication(&credential_state)
             .expect("authentication challenge starts");
@@ -949,8 +945,7 @@ mod tests {
 
     #[test]
     fn preserves_backup_eligibility_and_updates_backup_state() {
-        let backend =
-            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
         let (credential_state, signing_key, credential_id) =
             es256_test_credential_state_with_backup(0, true, false);
         let start = backend
@@ -973,8 +968,7 @@ mod tests {
 
     #[test]
     fn rejects_backup_eligibility_change() {
-        let backend =
-            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
         let (credential_state, signing_key, credential_id) =
             es256_test_credential_state_with_backup(0, false, false);
         let start = backend
