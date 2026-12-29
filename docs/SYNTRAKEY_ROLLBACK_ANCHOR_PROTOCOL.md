@@ -254,7 +254,7 @@ Tests must distinguish expected availability loss from safety failure. A fail-cl
 
 ## 10. Hardware selection gate and next implementation sequence
 
-The connected Debian 13 test host showed /dev/tpm0, but tpm2_getcap was not installed and no capability report was collected. The development machine is Linux Mint 22.3 and showed no /dev/tpm* node in the read-only inventory. These observations do not select a backend.
+The historical device inventory referenced by the first draft is not a reliable description of the current target matrix. The active development environment was subsequently corrected to Debian GNU/Linux 13 on the fanless hardware being targeted by Syntra; the bootable Syntra OS test installation is a separate environment on an external drive and must not be conflated with the development host or with an offline Remote Desktop Commander device report. No current, target-specific TPM capability report has been verified in this checkpoint. An earlier device-node observation, including any historical /dev/tpm0 presence, is not proof of the active target's TPM capabilities or of a usable atomic anchor. Re-run a read-only inventory on the actual machine selected for SyntraKey before choosing a backend.
 
 Before adapter work:
 1. collect a read-only hardware inventory on the actual Debian 13 target, including TPM version, manufacturer, firmware, NV capacity/attributes, object hierarchy, policy support, reset/clear behavior, and available device interfaces;
