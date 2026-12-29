@@ -604,7 +604,19 @@ mod tests {
             PasskiBackend::new("localhost", "http://localhost:5000").expect("fixture RP");
         // The captured YubiKey 5 fixture carries UP and UV flags, so it
         // exercises the same required-user-verification policy as the adapter.
-        let start = start_registration_checked(
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../testdata/captured/registration_yubikey_5_packed.json"
+        ))
+        .expect("captured fixture parses");
+        let fixture_challenge = URL_SAFE_NO_PAD
+            .decode(
+                fixture["challenge"]
+                    .as_str()
+                    .expect("fixture challenge exists"),
+            )
+            .expect("fixture challenge is base64url");
+
+        let mut start = start_registration_checked(
             &backend,
             RegistrationRequest {
                 user_handle: UserHandle([0x42; 16]),
@@ -615,30 +627,33 @@ mod tests {
         )
         .expect("registration ceremony starts");
 
-        let mut fixture: Value = serde_json::from_str(include_str!(
-            "../testdata/captured/registration_yubikey_5_packed.json"
-        ))
-        .expect("captured fixture parses");
-        let credential = fixture
-            .get_mut("credential")
-            .expect("credential object");
-        let encoded_client_data = credential["response"]["clientDataJSON"]
-            .as_str()
-            .expect("clientDataJSON");
-        let client_data_bytes = URL_SAFE_NO_PAD
-            .decode(encoded_client_data)
-            .expect("client data is base64url");
-        let mut client_data: Value =
-            serde_json::from_slice(&client_data_bytes).expect("client data JSON");
-        client_data["challenge"] = serde_json::json!(
-            URL_SAFE_NO_PAD.encode(start.challenge.as_bytes())
-        );
-        credential["response"]["clientDataJSON"] = serde_json::json!(
-            URL_SAFE_NO_PAD.encode(
-                serde_json::to_vec(&client_data).expect("client data serializes")
-            )
-        );
+        // Preserve the captured clientDataJSON exactly: the packed attestation
+        // signature covers its hash, including this original challenge.
+        let mut options: Value =
+            serde_json::from_slice(&start.options_json).expect("registration options");
+        options["publicKey"]["challenge"] =
+            serde_json::json!(URL_SAFE_NO_PAD.encode(&fixture_challenge));
+        start.options_json = serde_json::to_vec(&options).expect("options serialize");
+        start.challenge =
+            ChallengeBytes::new(fixture_challenge.clone()).expect("captured challenge is bounded");
+        {
+            let mut ceremonies = backend.ceremonies.lock().expect("ceremony map lock");
+            match ceremonies
+                .get_mut(&start.ceremony_id)
+                .expect("pending registration")
+            {
+                PendingCeremony::Registration { state, .. } => {
+                    state.challenge = fixture_challenge;
+                }
+                PendingCeremony::Authentication { .. } => {
+                    panic!("expected pending registration");
+                }
+            }
+        }
 
+        let credential = fixture
+            .get("credential")
+            .expect("credential object");
         let expected_id = URL_SAFE_NO_PAD
             .decode(
                 credential["rawId"]
