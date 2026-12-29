@@ -2707,6 +2707,45 @@ mod tests {
             .verify_evidence_chain()
             .expect("verify revocation evidence");
         assert_eq!(head.sequence, 3);
+        drop(store);
+
+        DurableStore::open_existing(directory.path())
+            .expect("reopen verifies the revoked credential record snapshot");
+    }
+
+    #[test]
+    fn credential_rows_cannot_be_physically_deleted() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
+        store
+            .create_principal(PrincipalRegistration {
+                principal_id: "p-no-delete".to_owned(),
+                created_at: 1,
+            })
+            .expect("create principal");
+        store
+            .register_credential(CredentialRegistration {
+                credential_id: "credential-no-delete".to_owned(),
+                principal_id: "p-no-delete".to_owned(),
+                credential_id_digest: [0x79; 32],
+                public_key: vec![0x7a; 32],
+                credential_state: b"provider-state".to_vec(),
+                sign_count: 0,
+                backup_eligible: false,
+                backup_state: false,
+                created_at: 2,
+            })
+            .expect("register credential");
+
+        let connection = store.connection.lock().expect("connection lock");
+        assert!(
+            connection
+                .execute(
+                    "DELETE FROM credentials WHERE credential_id = 'credential-no-delete'",
+                    [],
+                )
+                .is_err()
+        );
     }
 
     #[test]
