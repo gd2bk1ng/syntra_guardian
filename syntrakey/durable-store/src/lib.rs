@@ -3023,7 +3023,7 @@ mod tests {
                 .verify_evidence_chain()
                 .expect("verify upgraded chain")
                 .sequence,
-            3
+            4
         );
     }
 
