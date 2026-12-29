@@ -1,13 +1,13 @@
 # SyntraKey durable-state security audit
 
 **Date:** 2026-12-28 / 2026-12-29 UTC  
-**Status:** Read-only audit completed; verified-open hardening proposed in draft PR #162. Independent anti-rollback remains BLOCKED / NOT IMPLEMENTED.
+**Status:** Source review updated for draft PR #162. Credential-state snapshot binding and schema-v4 migration are implemented in the proposed branch but remain IN PROGRESS pending exact-head CI and regression verification. Independent anti-rollback remains BLOCKED / NOT IMPLEMENTED.
 
 ## Scope and reviewed checkpoints
 
 - Structured WebAuthn candidate: PR #157, head `5777ddbf69999210219fd18b794dfe4dd909c3d7`.
 - Physical Firefox acceptance harness: PR #161, head `528daff3bb7efb6f946e7ee343284f6ce9b4fc58`.
-- Durable store: current stacked implementation as present at PR #161 head; schema version 3.
+- Durable store: PR #162 branch `hardening/syntrakey-verified-store-open-20261228`; proposed schema version 4. The current base PR #161 checkpoint remains schema version 3.
 - RP-service startup: current stacked implementation as present at PR #161 head.
 - Anti-rollback and recovery architecture: `docs/syntrakey/atomic-authentication-and-trusted-approval-gate.md` on `design/syntrakey-atomic-authorization-transaction`.
 
@@ -20,7 +20,7 @@ This audit is a source review, not an independent security review, a live filesy
 - SQLite runtime policy checks WAL mode, `synchronous=FULL`, foreign keys, and `trusted_schema=OFF`; SQLite version is bounded.
 - Schema migrations are transactional and their embedded SQL is SHA-256 checksummed.
 - Authentication state commit uses `BEGIN IMMEDIATE`, conditional challenge consumption and credential-version update, durable allow/deny event insertion, and evidence append in one transaction.
-- Evidence events are append-only at the SQL-trigger level. The verifier recomputes the complete chain from sequence one and checks sequence continuity, previous-digest links, and event digests.
+- Evidence events are append-only at the SQL-trigger level. The verifier recomputes the complete chain from sequence one and checks sequence continuity, previous-digest links, and event digests. PR #162 additionally proposes dedicated credential-state snapshot events: a domain-separated digest binds credential ID digest, state version, and opaque state bytes; verification compares the latest snapshot with each current credential row and rejects missing/orphaned snapshots.
 - RP-service startup currently refuses to bind IPC if SQLite integrity or evidence-chain verification fails.
 - The RP service remains explicitly non-authorizing. There is no grant issuance or side-effect dispatch path.
 
@@ -40,7 +40,7 @@ The `SWA1` envelope in the structured-webauthn evaluation crate is bounded and v
 
 Before PR #162, `open_existing` and `initialize_new` returned a usable store after migrations and runtime configuration checks, while the RP-service main separately invoked SQLite integrity and evidence-chain verification. That protected the current service startup path, but future callers could omit those checks.
 
-PR #162 moves both checks into the store-open boundary and removes duplicate RP-service scans. A regression test tampers with an evidence row, closes the store, and asserts that reopening fails closed. This narrows the caller contract; it does not solve F-1.
+PR #162 moves both checks into the store-open boundary and removes duplicate RP-service scans. It also adds schema v4 credential-state snapshots and proposes regression tests for direct credential-BLOB tampering, snapshot backfill on v3-to-v4 upgrade, and v4 migration checksum integrity. A snapshot mismatch rejects the open. The backfill establishes a baseline from the BLOB present at migration time; it does not retroactively prove that the pre-v4 value was authentic. This narrows accidental/incomplete-write gaps but does not solve F-1.
 
 ### F-4 — Filesystem durability and independent recovery remain unverified
 
@@ -50,13 +50,13 @@ WAL plus `synchronous=FULL` is a configured SQLite policy, not proof of power-lo
 
 Draft PR #162, `hardening/syntrakey-verified-store-open-20261228`, is stacked on PR #161.
 
-- After migrations, the store constructs a private handle, runs SQLite `integrity_check`, then verifies the complete local evidence chain before returning it.
+- After migrations, the store constructs a private handle, runs SQLite `integrity_check`, verifies the complete local evidence chain, then verifies that each current non-null credential-state BLOB matches its latest versioned snapshot before returning it.
 - Any failure returns an error and no usable handle.
 - RP-service startup no longer repeats the same O(n) scans.
-- Regression test: corrupt an evidence row, close the store, and verify `open_existing` rejects it.
-- README explicitly distinguishes local integrity/chain verification from freshness and anti-rollback.
+- Regression tests: corrupt an evidence row and verify `open_existing` rejects it; tamper with a credential-state BLOB without changing the snapshot; test v3-to-v4 snapshot backfill; and reject a modified v4 migration checksum.
+- README explicitly distinguishes current-state snapshot verification from full-database rewrite, freshness, and anti-rollback. Legacy v3 credentials are given an initial snapshot during migration; this is not a retroactive authenticity proof.
 
-Exact proposed head at initial PR creation: `5c44cd400f88e28986bb18bdd69a4a4362014e0b`. CI status must be rechecked against the latest PR head before calling this change VERIFIED.
+Latest source checkpoint after snapshot implementation: `d8eb154726e90e4842eafd0997e5aa1b88f4a73b` (verify current PR head before relying on this SHA). The v4 schema, tests, and docs remain IN PROGRESS until exact-head CI passes; the RP-service stable license check separately remains BLOCKED by existing MPL-2.0 dependencies in the `webauthn-rs` chain.
 
 ## Next gated work
 
