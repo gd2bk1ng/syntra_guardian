@@ -660,7 +660,6 @@ mod tests {
     use super::*;
     use data_encoding::HEXLOWER;
     use p256::ecdsa::{Signature as P256Signature, SigningKey, signature::Signer as _};
-    use p256::elliptic_curve::sec1::ToEncodedPoint;
     use sha2::{Digest as _, Sha256};
     use syntrakey_webauthn_backend_api::UserHandle;
 
@@ -767,9 +766,15 @@ mod tests {
         let rp_id_hash = Sha256::digest(b"example.org");
         let credential_id = test_credential_id();
         let signing_key = test_signing_key();
-        let public_key = signing_key.verifying_key().to_encoded_point(false);
-        let x = public_key.x().expect("P-256 x coordinate");
-        let y = public_key.y().expect("P-256 y coordinate");
+        // These coordinates are the public half of TEST_PRIVATE_KEY_HEX in
+        // the same upstream W3C vector; structured-webauthn's own vector test
+        // asserts this key pair matches.
+        let x = HEXLOWER
+            .decode(b"afefa16f97ca9b2d23eb86ccb64098d20db90856062eb249c33a9b672f26df61")
+            .expect("W3C test-vector P-256 x coordinate");
+        let y = HEXLOWER
+            .decode(b"930a56b87a2fca66334b03458abf879717c12cc68ed73290af2e2664796b9220")
+            .expect("W3C test-vector P-256 y coordinate");
 
         // WebAuthn authenticator data: RP ID hash, UP+UV+AT flags, zero
         // initial counter, a test AAGUID, credential ID, and ES256 COSE key.
@@ -788,9 +793,9 @@ mod tests {
         // -2:x, -3:y}.
         authenticator_data
             .extend_from_slice(&[0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]);
-        authenticator_data.extend_from_slice(x);
+        authenticator_data.extend_from_slice(&x);
         authenticator_data.extend_from_slice(&[0x22, 0x58, 0x20]);
-        authenticator_data.extend_from_slice(y);
+        authenticator_data.extend_from_slice(&y);
 
         // Packed self-attestation signs authenticatorData || SHA256(clientDataJSON)
         // with the credential key and embeds the DER ES256 signature in attStmt.
