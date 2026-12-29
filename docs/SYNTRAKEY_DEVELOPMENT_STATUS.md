@@ -29,7 +29,7 @@ Important scope limits:
 
 ## Open SyntraKey pull-request stack
 
-The following PRs are open draft work, not merged capabilities. The PRs form a dependency chain; a green downstream head does not make its unmerged base safe to bypass.
+The following PRs are open draft work, not merged capabilities. The PRs in this table are the latest provider/conformance acceptance tail of a much larger, still-open prerequisite tree. Their linear dependency order is exact for this tail; see the ancestry section below before rebasing or merging. A green downstream head does not make an unmerged ancestor safe to bypass.
 
 | PR | Scope | Exact-head CI readback | State |
 |---|---|---|---|
@@ -92,3 +92,43 @@ The inventory confirms that the development host is currently Linux Mint 22.3 an
 6. Re-establish the local Git working-tree and branch checkpoints on both machines before syncing or modifying local repositories.
 
 The safe current state is: physical Firefox/YubiKey candidate acceptance is verified; several isolated test suites pass on their recorded PR heads; the provider/license dependency chain is blocked; independent anti-rollback and storage crash durability remain open; and the SyntraKey work is not shipped on `main`.
+
+
+## Broader open-PR ancestry and branch synchronization
+
+**Readback:** 2026-12-29 UTC. All PRs below were still open at the time of inspection. This section describes branch ancestry, not merge approval or implementation acceptance.
+
+The current provider/conformance/physical-acceptance path is not an independent stack beginning at PR #154. Its principal upstream dependency path is:
+
+`#119 → #123 → #124 → #125 → #126 → #129 → #127 → #132 → #133 → #135 → #136 → #137 → #138 → #139 → #140 → #141 → #142 → #143 → #144 → #145 → #147 → #150 → #153 → #154 → #155 → #156 → #157 → #158 → #159 → #161 → #162`
+
+This path begins from the separate branch `architecture/syntrakey-foundation-b0-amendment` (the base reported by PRs #118, #119, and #120), not directly from current `main`. The branch/PR ancestry was read from GitHub PR base/head references; it does not establish that all ancestor changes are independently correct, reviewed, or merge-ready.
+
+Parallel or sibling branches observed in the same tree:
+
+- PR #118 is physical-authenticator documentation on the foundation branch. PR #120 is the dual-WebAuthn-backend architecture on that same base; #121 and #122 extend the #120 path, and #152 is another bounded-challenge branch based on #120.
+- PR #128 is a separate atomic-authorization design branch based on #126; PR #129 is the atomic-authentication implementation branch based on #126 and is the parent used by #127.
+- PR #131 is a documentation sibling of #132 under #127. PR #134 is a test branch under #133; #135 is the Linux transport branch selected by the main ancestry path.
+- PR #146 is a documentation sibling of #147 under #145, and PR #148 extends #146. PR #149 is another provider-architecture document under #147. PR #150 is the provider-compatibility spike under #147; #151 and #153 are separate bounded-challenge descendants of #150, with #153 used by the later #154 path.
+- PR #151 was reported non-mergeable at readback. It must not be force-merged or treated as equivalent to #153 without a patch/ancestry comparison.
+
+### Stale-parent observations
+
+Several child PR base snapshots do not match the currently reported head of their named parent branch:
+
+| Child PR | Named parent branch | Child's reported base SHA | Parent PR's current reported head |
+|---|---|---|---|
+| #149 | PR #147 branch | `185d77988ef01291b30903876edb5f0e7afaad2b` | #147 `5add45530158959cc09eb6818ad68836fdf937bf` |
+| #150 | PR #147 branch | `d8941632054c1a8b77c4de685861915bf2e8c608` | #147 `5add45530158959cc09eb6818ad68836fdf937bf` |
+| #151 | PR #150 branch | `a5a994df9dc952857f444a715bcc6ecec6b5ed90` | #150 `4807aef32baf020a515722c906e452a79134961a` |
+| #153 | PR #150 branch | `a895f6c73e9253c44da93fe5bc424db4f3d180a9` | #150 `4807aef32baf020a515722c906e452a79134961a` |
+
+These differences are concrete rebase/synchronization work, not proof of code defects. Do not assume a child includes the parent's latest commits. Before accepting a child, compare its patch to the intended parent, preserve unique commits, rebase in dependency order, and run fresh exact-head CI. PR #154 currently reports its base at PR #153's current head; the later #154 → #155 → #156 → #157 → #158 → #159 → #161 → #162 tail is internally aligned by the currently reported base/head SHAs.
+
+### Current-main divergence
+
+Guardian `main` advanced from `7d52b5d6119e9beeeeed3bf32d665c5f89a4919b` through the independent PR #160 dependency update (`7b1da563e982882f03ad2336f3199bb7a287757d`) and the documentation merge PR #163 (`b418b3db1413ec98304f930e9ea97b2f5a5d1756`). The older SyntraKey foundation ancestry has not been reconciled onto that current `main` baseline. The independent read-only dashboard PR #117 also remains open/draft and is based on the earlier `7d52b5d...` main snapshot.
+
+This makes the current stack **BLOCKED for broad merge/rebase** until its root, sibling branches, duplicate/parallel paths, and stale parent references have been reconciled. The inherited MPL-2.0 RP-service dependency failure in #156/#162 is an additional independent blocker. Do not close or discard these branches in bulk: first inventory unique commits and patch equivalence, then record an explicit disposition for each branch.
+
+The correct next sequence is to establish a clean, preserved local Git inventory on both hosts; identify the actual foundation/root branch and common ancestor; compare patch-equivalence for sibling branches; select the canonical provider and challenge-contract path; replay the selected commits onto current `main` in dependency order; rerun exact-head tests/security/license checks; and only then decide which redundant or superseded PRs may be closed. Remote host quota is currently reserved until its reset, so no local alignment or Git mutation is claimed in this checkpoint.
