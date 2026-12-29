@@ -658,7 +658,157 @@ fn read_u16(input: &mut &[u8]) -> Result<usize, BackendError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use data_encoding::HEXLOWER;
+    use p256::ecdsa::{signature::Signer as _, SigningKey};
+    use sha2::{Digest as _, Sha256};
     use syntrakey_webauthn_backend_api::UserHandle;
+
+    // W3C WebAuthn Level 3 ES256 "none" attestation test vector, also used
+    // by structured-webauthn's own response parser tests. This key is public
+    // conformance test material only and MUST NOT be used outside tests.
+    const TEST_PRIVATE_KEY_HEX: &str =
+        "6e68e7a58484a3264f66b77f5d6dc5bc36a47085b615c9727ab334e8c369c2ee";
+    const TEST_CREDENTIAL_ID_HEX: &str =
+        "f91f391db4c9b2fde0ea70189cba3fb63f579ba6122b33ad94ff3ec330084be4";
+    const TEST_ATTESTATION_OBJECT_HEX: &str = concat!(
+        "a363666d74646e6f6e656761747453746d74a068617574684461746158a4",
+        "bfabc37432958b063360d3ad6461c9c4735ae7f8edd46592a5e0f01452b2e4b55",
+        "59000000008446ccb9ab1db374750b2367ff6f3a1f0020",
+        "f91f391db4c9b2fde0ea70189cba3fb63f579ba6122b33ad94ff3ec330084be4",
+        "a5010203262001215820afefa16f97ca9b2d23eb86ccb64098d20db90856062eb249c33a9b672f26df61",
+        "225820930a56b87a2fca66334b03458abf879717c12cc68ed73290af2e2664796b9220"
+    );
+
+    fn test_backend() -> StructuredBackend {
+        StructuredBackend::new("example.org", "https://example.org")
+            .expect("valid test RP configuration")
+    }
+
+    fn test_signing_key() -> SigningKey {
+        let private_key = HEXLOWER
+            .decode(TEST_PRIVATE_KEY_HEX.as_bytes())
+            .expect("valid W3C test vector key");
+        SigningKey::from_slice(&private_key).expect("valid P-256 test key")
+    }
+
+    fn test_credential_id() -> Vec<u8> {
+        HEXLOWER
+            .decode(TEST_CREDENTIAL_ID_HEX.as_bytes())
+            .expect("valid W3C test vector credential ID")
+    }
+
+    fn registration_response(challenge: &[u8], unsupported_algorithm: bool) -> Vec<u8> {
+        let mut attestation = HEXLOWER
+            .decode(TEST_ATTESTATION_OBJECT_HEX.as_bytes())
+            .expect("valid W3C none-attestation vector");
+        let rp_id_hash = Sha256::digest(b"example.org");
+        let rp_hash_offset = attestation
+            .windows(rp_id_hash.len())
+            .position(|window| window == rp_id_hash.as_slice())
+            .expect("RP ID hash in authenticator data");
+
+        // The passkey creation options require user verification. The W3C
+        // vector has UP/BE/BS/AT; add UV while preserving all other fields.
+        attestation[rp_hash_offset + 32] |= 0x04;
+
+        if unsupported_algorithm {
+            // The COSE key in the vector is P-256/ES256 (alg=-7, CBOR 0x26).
+            // Replace only the algorithm identifier with EdDSA (alg=-8).
+            let cose_key_prefix = [0xa5, 0x01, 0x02, 0x03, 0x26];
+            let alg_offset = attestation
+                .windows(cose_key_prefix.len())
+                .position(|window| window == cose_key_prefix)
+                .expect("COSE ES256 key in W3C vector")
+                + 4;
+            attestation[alg_offset] = 0x27;
+        }
+
+        let client_data_json = serde_json::to_vec(&serde_json::json!({
+            "type": "webauthn.create",
+            "challenge": BASE64URL_NOPAD.encode(challenge),
+            "origin": "https://example.org",
+            "crossOrigin": false
+        }))
+        .expect("registration client data JSON");
+
+        serde_json::to_vec(&serde_json::json!({
+            "id": BASE64URL_NOPAD.encode(&test_credential_id()),
+            "rawId": BASE64URL_NOPAD.encode(&test_credential_id()),
+            "type": "public-key",
+            "response": {
+                "attestationObject": BASE64URL_NOPAD.encode(&attestation),
+                "clientDataJSON": BASE64URL_NOPAD.encode(&client_data_json),
+                "transports": ["internal"]
+            },
+            "authenticatorAttachment": "platform",
+            "clientExtensionResults": {}
+        }))
+        .expect("registration response JSON")
+    }
+
+    fn authentication_response(
+        challenge: &[u8],
+        origin: &str,
+        sign_count: u32,
+        flags: u8,
+        corrupt_signature: bool,
+    ) -> Vec<u8> {
+        let client_data_json = serde_json::to_vec(&serde_json::json!({
+            "type": "webauthn.get",
+            "challenge": BASE64URL_NOPAD.encode(challenge),
+            "origin": origin,
+            "crossOrigin": false
+        }))
+        .expect("authentication client data JSON");
+
+        let mut authenticator_data = Vec::with_capacity(37);
+        authenticator_data.extend_from_slice(&Sha256::digest(b"example.org"));
+        authenticator_data.push(flags);
+        authenticator_data.extend_from_slice(&sign_count.to_be_bytes());
+
+        let mut signed_data = authenticator_data.clone();
+        signed_data.extend_from_slice(&Sha256::digest(&client_data_json));
+        let signature = test_signing_key().sign(&signed_data);
+        let mut signature_der = signature.to_der().as_bytes().to_vec();
+        if corrupt_signature {
+            let last = signature_der.len() - 1;
+            signature_der[last] ^= 0x01;
+        }
+
+        serde_json::to_vec(&serde_json::json!({
+            "id": BASE64URL_NOPAD.encode(&test_credential_id()),
+            "rawId": BASE64URL_NOPAD.encode(&test_credential_id()),
+            "type": "public-key",
+            "response": {
+                "authenticatorData": BASE64URL_NOPAD.encode(&authenticator_data),
+                "clientDataJSON": BASE64URL_NOPAD.encode(&client_data_json),
+                "signature": BASE64URL_NOPAD.encode(&signature_der),
+                "userHandle": null
+            },
+            "authenticatorAttachment": "platform",
+            "clientExtensionResults": {}
+        }))
+        .expect("authentication response JSON")
+    }
+
+    fn start_test_registration(backend: &StructuredBackend) -> CeremonyStart {
+        backend
+            .start_registration(RegistrationRequest {
+                user_handle: UserHandle([7; 16]),
+                user_name: "structured-webauthn-test",
+                user_display_name: "Structured WebAuthn Test",
+                exclude_credential_ids: &[],
+            })
+            .expect("registration starts")
+    }
+
+    fn finish_test_registration(backend: &StructuredBackend) -> ApiCredential {
+        let started = start_test_registration(backend);
+        let response = registration_response(started.challenge.as_bytes(), false);
+        backend
+            .finish_registration(started.ceremony_id, &response)
+            .expect("valid signed-compatible none-attestation registration")
+    }
 
     fn backend() -> StructuredBackend {
         StructuredBackend::new("example.com", "https://example.com")
@@ -702,6 +852,183 @@ mod tests {
     }
 
     #[test]
+    fn verifies_full_es256_registration_and_signed_authentication() {
+        let backend = test_backend();
+        let credential = finish_test_registration(&backend);
+        assert_eq!(credential.credential_id, test_credential_id());
+
+        let started = backend
+            .start_authentication(&credential.credential_state)
+            .expect("authentication starts");
+        let response = authentication_response(
+            started.challenge.as_bytes(),
+            "https://example.org",
+            1,
+            0x1d, // UP + UV + BE + BS
+            false,
+        );
+        let result = backend
+            .finish_authentication(
+                started.ceremony_id,
+                &credential.credential_state,
+                &response,
+            )
+            .expect("valid ES256 assertion verifies");
+
+        assert!(result.user_verified);
+        assert!(result.backup_eligible);
+        assert!(result.backup_state);
+        assert_eq!(result.sign_count, 1);
+
+        // Counter rollback is rejected after the updated dynamic state is
+        // returned and used for the next ceremony.
+        let second = backend
+            .start_authentication(&result.updated_credential_state)
+            .expect("second authentication starts");
+        let replayed_counter = authentication_response(
+            second.challenge.as_bytes(),
+            "https://example.org",
+            1,
+            0x1d,
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(
+                second.ceremony_id,
+                &result.updated_credential_state,
+                &replayed_counter,
+            ),
+            Err(BackendError::VerificationFailed)
+        ));
+    }
+
+    #[test]
+    fn rejects_unsupported_registration_algorithm() {
+        let backend = test_backend();
+        let started = start_test_registration(&backend);
+        let response = registration_response(started.challenge.as_bytes(), true);
+        assert!(matches!(
+            backend.finish_registration(started.ceremony_id, &response),
+            Err(BackendError::VerificationFailed)
+        ));
+    }
+
+    #[test]
+    fn rejects_wrong_origin_and_corrupt_assertion_signature() {
+        let backend = test_backend();
+        let credential = finish_test_registration(&backend);
+
+        let wrong_origin = backend
+            .start_authentication(&credential.credential_state)
+            .expect("authentication starts");
+        let wrong_origin_response = authentication_response(
+            wrong_origin.challenge.as_bytes(),
+            "https://attacker.example",
+            1,
+            0x1d,
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(
+                wrong_origin.ceremony_id,
+                &credential.credential_state,
+                &wrong_origin_response,
+            ),
+            Err(BackendError::VerificationFailed)
+        ));
+
+        let bad_signature = backend
+            .start_authentication(&credential.credential_state)
+            .expect("authentication starts again");
+        let bad_signature_response = authentication_response(
+            bad_signature.challenge.as_bytes(),
+            "https://example.org",
+            1,
+            0x1d,
+            true,
+        );
+        assert!(matches!(
+            backend.finish_authentication(
+                bad_signature.ceremony_id,
+                &credential.credential_state,
+                &bad_signature_response,
+            ),
+            Err(BackendError::VerificationFailed)
+        ));
+    }
+
+    #[test]
+    fn rejects_missing_user_verification_and_wrong_challenge() {
+        let backend = test_backend();
+        let credential = finish_test_registration(&backend);
+
+        let missing_uv = backend
+            .start_authentication(&credential.credential_state)
+            .expect("authentication starts");
+        let no_uv_response = authentication_response(
+            missing_uv.challenge.as_bytes(),
+            "https://example.org",
+            1,
+            0x19, // UP + BE + BS; no UV
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(
+                missing_uv.ceremony_id,
+                &credential.credential_state,
+                &no_uv_response,
+            ),
+            Err(BackendError::VerificationFailed)
+        ));
+
+        let wrong_challenge = backend
+            .start_authentication(&credential.credential_state)
+            .expect("authentication starts again");
+        let mut altered_challenge = wrong_challenge.challenge.as_bytes().to_vec();
+        altered_challenge[0] ^= 0x01;
+        let wrong_challenge_response = authentication_response(
+            &altered_challenge,
+            "https://example.org",
+            1,
+            0x1d,
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(
+                wrong_challenge.ceremony_id,
+                &credential.credential_state,
+                &wrong_challenge_response,
+            ),
+            Err(BackendError::VerificationFailed)
+        ));
+    }
+
+    #[test]
+    fn malformed_registration_response_remains_cancellable() {
+        let backend = backend();
+        let started = backend
+            .start_registration(RegistrationRequest {
+                user_handle: UserHandle([7; 16]),
+                user_name: "syntra-test",
+                user_display_name: "Syntra Test",
+                exclude_credential_ids: &[],
+            })
+            .expect("registration starts");
+        assert_eq!(started.challenge.as_bytes().len(), 16);
+        assert!(matches!(
+            backend.finish_registration(started.ceremony_id, b"{"),
+            Err(BackendError::InvalidInput)
+        ));
+        // Malformed JSON is rejected before the paired library state is
+        // removed; cancellation stays safe and idempotent.
+        backend
+            .cancel_ceremony(started.ceremony_id)
+            .expect("cancel");
+        backend
+            .cancel_ceremony(started.ceremony_id)
+            .expect("cancel again");
+    }
+}    #[test]
     fn malformed_registration_response_remains_cancellable() {
         let backend = backend();
         let started = backend
