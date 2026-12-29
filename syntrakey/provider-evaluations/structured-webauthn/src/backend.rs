@@ -1241,11 +1241,7 @@ mod tests {
                 let ceremony_id = started.ceremony_id;
                 std::thread::spawn(move || {
                     barrier.wait();
-                    backend.finish_authentication(
-                        ceremony_id,
-                        &credential_state,
-                        &response,
-                    )
+                    backend.finish_authentication(ceremony_id, &credential_state, &response)
                 })
             })
             .collect::<Vec<_>>();
@@ -1259,10 +1255,7 @@ mod tests {
         assert_eq!(
             results
                 .iter()
-                .filter(|result| matches!(
-                    result,
-                    Err(BackendError::CeremonyNotFoundOrExpired)
-                ))
+                .filter(|result| matches!(result, Err(BackendError::CeremonyNotFoundOrExpired)))
                 .count(),
             1
         );
@@ -1291,11 +1284,13 @@ mod tests {
             backend.take_ceremony(started.ceremony_id),
             Err(BackendError::CeremonyNotFoundOrExpired)
         ));
-        assert!(!backend
-            .ceremonies
-            .lock()
-            .expect("ceremony lock")
-            .contains_key(&started.ceremony_id));
+        assert!(
+            !backend
+                .ceremonies
+                .lock()
+                .expect("ceremony lock")
+                .contains_key(&started.ceremony_id)
+        );
     }
 
     #[test]
