@@ -604,3 +604,15 @@ This checkpoint records evidence and blockers; it does not mark SyntraKey produc
 - The spec requires exact store/anchor identity, generation, evidence sequence/digest, and schema-version binding; non-mutating inspection before migration; complete evidence coverage; durable compare-and-prepare/commit semantics; readback; idempotency; and a full crash/backup/restore fault-injection matrix.
 - A bare TPM monotonic counter is explicitly insufficient. No TPM2 or other backend is selected, and no hardware capability has been verified. The Debian 13 host's `/dev/tpm0` presence is not a suitability result.
 - This is a documentation/design slice only. PR #162 remains open/draft and license-blocked; no anchor implementation, authorization path, grant issuance, or side-effect dispatch was enabled.
+
+## Development checkpoint — 2026-12-29: exact-lock RustSec audit rejects webauthn_rp candidate
+
+- Guardian `main` at checkpoint start: `8de3a3463a154375ebe2d8ad80081fbd29212e24` (PR #165 external rollback-anchor protocol design merge). PR #165 post-merge Guardian CI, third-party license policy, and CodeQL Rust/Actions passed.
+- Candidate: `webauthn_rp 0.3.0` isolated evaluation in PR #150. On candidate audit run head `f3bb7b8b6ff17ece839f34ba90631594d89e6bba`, Rust 1.88/stable formatting, check, tests, and strict Clippy passed before the security audit step.
+- Added pinned `cargo-audit 0.22.2` to the isolated candidate workflow. Run `52453826353` generated candidate lock SHA-256 `adea1db2f84f0891cac1c90a7fe4d65e00727a2c8d5fb5689b3920d5709748ce`, scanned 115 dependencies, and **FAILED** with three advisories:
+  - `crypto-bigint 0.5.5` — RUSTSEC-2026-0387; reverse path through `elliptic-curve 0.13.8` and `p256 0.13.2` / `p384 0.13.1`; audit fixed-version floor >=0.7.6.
+  - `curve25519-dalek 4.1.4` — RUSTSEC-2026-0620; reverse path through `ed25519-dalek 2.2.0`; audit fixed-version floor >=5.1.0.
+  - `rsa 0.9.10` — RUSTSEC-2023-0071, medium severity; direct dependency of `webauthn_rp 0.3.0`; audit fixed-version floor >=0.10.0.
+- The exact generated Cargo.lock was preserved as artifact #18115019765 (ZIP SHA-256 `2fb1df01513076aee96616aba2113d04dcb5aad1faf3eefebb9e22cbb95e5d31`). A reverse-dependency walk of that exact archived lockfile established the paths above.
+- **Provider decision: BLOCKED / NOT APPROVED as currently resolved.** No advisories were suppressed or allowlisted. A later PR #150 branch edit adds inverse `cargo tree` output, but no fresh Actions run has validated that newer step; the reverse-path analysis recorded here came from the archived lockfile itself. PR #150 remains stale against its prerequisite base and is not mergeable.
+- PR #162 remains open/draft; its RP-service stable lane inherits the MPL-2.0 `webauthn-rs` dependency blocker. No license policy was changed and no SyntraKey implementation was merged by this provider audit.
