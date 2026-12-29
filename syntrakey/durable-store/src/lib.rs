@@ -734,10 +734,16 @@ impl DurableStore {
 
         apply_migrations(&mut connection)?;
 
-        Ok(Self {
+        let store = Self {
             connection: Mutex::new(connection),
             sqlite_version,
-        })
+        };
+        // Never hand a caller a writable store until SQLite structure and the
+        // complete local evidence chain have both been checked. This does not
+        // establish freshness or protect against rollback without an anchor.
+        store.integrity_check()?;
+        store.verify_evidence_chain()?;
+        Ok(store)
     }
 
     /// Return the SQLite library version used by this connection.
@@ -2858,6 +2864,26 @@ mod tests {
         }
         assert!(matches!(
             store.verify_evidence_chain(),
+            Err(StoreError::IntegrityCheckFailed(_))
+        ));
+    }
+
+    #[test]
+    fn reopening_refuses_a_store_with_a_tampered_evidence_chain() {
+        let (directory, store) = setup_authentication_store(0);
+        store
+            .commit_authentication(authentication_commit("event-reopen-tamper", 2, 1, true, 1))
+            .expect("authentication");
+        {
+            let connection = store.connection.lock().expect("connection lock");
+            connection.execute_batch(
+                "DROP TRIGGER evidence_events_no_update;\n                 UPDATE evidence_events SET event_type = 'tampered' WHERE sequence = 1;",
+            ).expect("tamper fixture");
+        }
+        drop(store);
+
+        assert!(matches!(
+            DurableStore::open_existing(directory.path()),
             Err(StoreError::IntegrityCheckFailed(_))
         ));
     }
