@@ -18,6 +18,7 @@ This package is the isolated, single-host SQLite persistence foundation for Synt
 - `initialize_new` requires a completely empty state directory and refuses to overwrite any existing database or unexpected contents. It is a bootstrap API, not a service-startup fallback; its caller must establish the independent trust/anti-rollback anchor first.
 - Rejects a database symlink, non-regular file, unexpected owner, or group/other file permissions.
 - Verifies WAL mode, synchronous=FULL, foreign keys, and trusted_schema=OFF.
+- Refuses to return a usable store until SQLite integrity and the complete local evidence chain have been verified on every open/initialization. This detects internal corruption/tampering, not database rollback or whole-store replacement without an independent anchor.
 - Applies checksummed, transactional schema migrations v1 through v3.
 - Provides narrow typed principal/credential registration and server-bound authentication-challenge creation.
 - Commits a cryptographically verified authentication result in one IMMEDIATE transaction: conditional challenge consumption, credential state/counter/version update on allow, allow/deny event insertion, and append-only evidence-chain insertion.
