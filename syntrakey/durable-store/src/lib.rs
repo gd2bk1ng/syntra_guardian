@@ -364,6 +364,14 @@ BEGIN
 END;
 "#;
 
+const MIGRATION_V4: &str = r#"
+CREATE TRIGGER credentials_no_delete
+BEFORE DELETE ON credentials
+BEGIN
+    SELECT RAISE(ABORT, 'credentials are revoked, not deleted');
+END;
+"#;
+
 #[derive(Debug)]
 pub enum StoreError {
     Io(std::io::Error),
@@ -738,9 +746,9 @@ impl DurableStore {
             connection: Mutex::new(connection),
             sqlite_version,
         };
-        // Never hand a caller a writable store until SQLite structure and the
-        // complete local evidence chain have both been checked. This does not
-        // establish freshness or protect against rollback without an anchor.
+        // Never hand a caller a writable store until SQLite structure,
+        // the evidence chain, and credential-state snapshots have been checked.
+        // This does not establish freshness or protect against rollback without an anchor.
         store.integrity_check()?;
         store.verify_evidence_chain()?;
         Ok(store)
@@ -889,6 +897,13 @@ impl DurableStore {
             "credential_registered",
             &registration.credential_id,
             payload_digest.as_ref(),
+            registration.created_at,
+        )?;
+        append_credential_state_snapshot(
+            &transaction,
+            registration.credential_id_digest.as_slice(),
+            &registration.credential_state,
+            1,
             registration.created_at,
         )?;
         transaction.commit()?;
@@ -1498,6 +1513,19 @@ impl DurableStore {
             payload_digest.as_ref(),
             commit.created_at,
         )?;
+        if outcome.0 == "allow" {
+            let next_state_version = commit
+                .expected_credential_state_version
+                .checked_add(1)
+                .ok_or(StoreError::InvalidInput("credential state version"))?;
+            append_credential_state_snapshot(
+                &transaction,
+                credential_digest,
+                &commit.verified.credential_state,
+                next_state_version,
+                commit.created_at,
+            )?;
+        }
 
         transaction.commit()?;
         match outcome.1 {
@@ -1591,6 +1619,7 @@ impl DurableStore {
                 StoreError::IntegrityCheckFailed("evidence sequence overflow".to_owned())
             })?;
         }
+        verify_credential_state_snapshots(&connection)?;
         Ok(head)
     }
 
@@ -1763,6 +1792,113 @@ fn append_evidence_event(
     Ok(())
 }
 
+fn credential_state_entity_key(credential_id_digest: &[u8]) -> Result<String, StoreError> {
+    if credential_id_digest.len() != 32 {
+        return Err(StoreError::IntegrityCheckFailed(
+            "credential state snapshot identifier is invalid".to_owned(),
+        ));
+    }
+    Ok(credential_id_digest
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect())
+}
+
+fn credential_state_snapshot_digest(
+    credential_id_digest: &[u8],
+    credential_state: &[u8],
+    state_version: i64,
+) -> Result<ring::digest::Digest, StoreError> {
+    if credential_id_digest.len() != 32 || credential_state.is_empty() || state_version <= 0 {
+        return Err(StoreError::InvalidInput("credential state snapshot"));
+    }
+    let mut payload = Vec::new();
+    payload.extend_from_slice(b"syntrakey-credential-state-snapshot-v1\\0");
+    append_field(&mut payload, credential_id_digest);
+    append_field(&mut payload, &state_version.to_be_bytes());
+    append_field(&mut payload, credential_state);
+    Ok(digest(&SHA256, &payload))
+}
+
+fn append_credential_state_snapshot(
+    transaction: &rusqlite::Transaction<'_>,
+    credential_id_digest: &[u8],
+    credential_state: &[u8],
+    state_version: i64,
+    created_at: i64,
+) -> Result<(), StoreError> {
+    let entity_key = credential_state_entity_key(credential_id_digest)?;
+    let payload_digest =
+        credential_state_snapshot_digest(credential_id_digest, credential_state, state_version)?;
+    let event_id = format!("credential-state-snapshot:{entity_key}:{state_version}");
+    append_evidence_event(
+        transaction,
+        &event_id,
+        "credential_state_snapshot",
+        &entity_key,
+        payload_digest.as_ref(),
+        created_at,
+    )
+}
+
+fn verify_credential_state_snapshots(connection: &Connection) -> Result<(), StoreError> {
+    let mut statement = connection.prepare(
+        r#"SELECT credential_id_digest, credential_state, state_version,
+                  (SELECT payload_digest FROM evidence_events AS event
+                   WHERE event.event_type = 'credential_state_snapshot'
+                     AND event.entity_id = upper(hex(credentials.credential_id_digest))
+                   ORDER BY event.sequence DESC LIMIT 1)
+           FROM credentials ORDER BY credential_id"#,
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, Vec<u8>>(0)?,
+            row.get::<_, Option<Vec<u8>>>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, Option<Vec<u8>>>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (credential_id_digest, credential_state, state_version, expected_digest) = row?;
+        match (credential_state, expected_digest) {
+            (Some(state), Some(expected)) => {
+                let computed =
+                    credential_state_snapshot_digest(&credential_id_digest, &state, state_version)?;
+                if expected.as_slice() != computed.as_ref() {
+                    return Err(StoreError::IntegrityCheckFailed(
+                        "credential state does not match its latest evidence snapshot".to_owned(),
+                    ));
+                }
+            }
+            (None, None) => {}
+            _ => {
+                return Err(StoreError::IntegrityCheckFailed(
+                    "credential state evidence snapshot is missing or orphaned".to_owned(),
+                ));
+            }
+        }
+    }
+    drop(statement);
+
+    let has_orphan_snapshot: bool = connection.query_row(
+        r#"SELECT EXISTS(
+               SELECT 1 FROM evidence_events AS event
+               LEFT JOIN credentials AS credential
+                 ON event.entity_id = upper(hex(credential.credential_id_digest))
+               WHERE event.event_type = 'credential_state_snapshot'
+                 AND credential.credential_id IS NULL
+           )"#,
+        [],
+        |row| row.get(0),
+    )?;
+    if has_orphan_snapshot {
+        return Err(StoreError::IntegrityCheckFailed(
+            "credential state evidence refers to a missing credential".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 fn evidence_event_digest(
     sequence: i64,
     event_id: &str,
@@ -1824,8 +1960,9 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
     let expected_v1 = digest(&SHA256, MIGRATION_V1.as_bytes());
     let expected_v2 = digest(&SHA256, MIGRATION_V2.as_bytes());
     let expected_v3 = digest(&SHA256, MIGRATION_V3.as_bytes());
+    let expected_v4 = digest(&SHA256, MIGRATION_V4.as_bytes());
     if let Some((version, _)) = applied.last()
-        && *version > 3
+        && *version > 4
     {
         return Err(StoreError::UnsupportedSchemaVersion(*version));
     }
@@ -1835,21 +1972,32 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
             record_migration(&transaction, 1, expected_v1.as_ref())?;
             apply_migration_v2(&transaction)?;
             apply_migration_v3(&transaction)?;
+            apply_migration_v4(&transaction)?;
         }
         [(1, checksum_v1)] if checksum_v1.as_slice() == expected_v1.as_ref() => {
             apply_migration_v2(&transaction)?;
             apply_migration_v3(&transaction)?;
+            apply_migration_v4(&transaction)?;
         }
         [(1, checksum_v1), (2, checksum_v2)]
             if checksum_v1.as_slice() == expected_v1.as_ref()
                 && checksum_v2.as_slice() == expected_v2.as_ref() =>
         {
             apply_migration_v3(&transaction)?;
+            apply_migration_v4(&transaction)?;
         }
         [(1, checksum_v1), (2, checksum_v2), (3, checksum_v3)]
             if checksum_v1.as_slice() == expected_v1.as_ref()
                 && checksum_v2.as_slice() == expected_v2.as_ref()
-                && checksum_v3.as_slice() == expected_v3.as_ref() => {}
+                && checksum_v3.as_slice() == expected_v3.as_ref() =>
+        {
+            apply_migration_v4(&transaction)?;
+        }
+        [(1, checksum_v1), (2, checksum_v2), (3, checksum_v3), (4, checksum_v4)]
+            if checksum_v1.as_slice() == expected_v1.as_ref()
+                && checksum_v2.as_slice() == expected_v2.as_ref()
+                && checksum_v3.as_slice() == expected_v3.as_ref()
+                && checksum_v4.as_slice() == expected_v4.as_ref() => {}
         _ => return Err(StoreError::MigrationChecksumMismatch),
     }
     transaction.commit()?;
@@ -1879,6 +2027,40 @@ fn apply_migration_v3(transaction: &rusqlite::Transaction<'_>) -> Result<(), Sto
     transaction.execute_batch(MIGRATION_V3)?;
     let checksum = digest(&SHA256, MIGRATION_V3.as_bytes());
     record_migration(transaction, 3, checksum.as_ref())
+}
+
+fn apply_migration_v4(transaction: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    transaction.execute_batch(MIGRATION_V4)?;
+
+    let credentials = {
+        let mut statement = transaction.prepare(
+            "SELECT credential_id_digest, credential_state, state_version, created_at
+             FROM credentials WHERE credential_state IS NOT NULL
+             ORDER BY credential_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, Vec<u8>>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    let snapshot_time = current_unix_seconds()?;
+    for (credential_id_digest, credential_state, state_version, created_at) in credentials {
+        append_credential_state_snapshot(
+            transaction,
+            &credential_id_digest,
+            &credential_state,
+            state_version,
+            snapshot_time.max(created_at),
+        )?;
+    }
+
+    let checksum = digest(&SHA256, MIGRATION_V4.as_bytes());
+    record_migration(transaction, 4, checksum.as_ref())
 }
 
 fn current_unix_seconds() -> Result<i64, StoreError> {
@@ -2013,6 +2195,7 @@ mod tests {
             vec![
                 "principal_created",
                 "credential_registered",
+                "credential_state_snapshot",
                 "authentication_challenge_created",
             ]
         );
@@ -2020,7 +2203,7 @@ mod tests {
         let head = store
             .verify_evidence_chain()
             .expect("verify evidence chain");
-        assert_eq!(head.sequence, 3);
+        assert_eq!(head.sequence, 4);
     }
 
     fn authentication_commit(
@@ -2069,7 +2252,7 @@ mod tests {
     fn initialize_new_is_explicit_and_cannot_replace_existing_state() {
         let directory = TestDirectory::new();
         let store = DurableStore::initialize_new(directory.path()).expect("initialize new store");
-        assert_eq!(store.schema_version().expect("schema version"), 3);
+        assert_eq!(store.schema_version().expect("schema version"), 4);
         drop(store);
         let database = directory.path().join(DATABASE_FILE);
         let original_bytes = fs::read(&database).expect("read initialized database");
@@ -2106,7 +2289,7 @@ mod tests {
     fn opens_with_required_sqlite_runtime_settings_and_schema() {
         let directory = TestDirectory::new();
         let store = DurableStore::initialize_new(directory.path()).expect("open durable store");
-        assert_eq!(store.schema_version().expect("schema version"), 3);
+        assert_eq!(store.schema_version().expect("schema version"), 4);
         assert!(
             parse_sqlite_version(store.sqlite_version()).expect("version") >= MIN_SQLITE_VERSION
         );
@@ -2173,7 +2356,7 @@ mod tests {
             .expect("restrict v1 database permissions");
 
         let store = DurableStore::open_existing(directory.path()).expect("upgrade v1 database");
-        assert_eq!(store.schema_version().expect("schema version"), 3);
+        assert_eq!(store.schema_version().expect("schema version"), 4);
         let connection = store.connection.lock().expect("connection lock");
         let trust_epoch: i64 = connection
             .query_row(
@@ -2208,7 +2391,7 @@ mod tests {
     fn schema_v2_tracks_trust_epoch_and_denial_events_cannot_issue_grants() {
         let directory = TestDirectory::new();
         let store = DurableStore::initialize_new(directory.path()).expect("open");
-        assert_eq!(store.schema_version().expect("schema version"), 3);
+        assert_eq!(store.schema_version().expect("schema version"), 4);
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         let epoch: i64 = connection
@@ -2583,7 +2766,7 @@ mod tests {
     fn schema_v3_stores_opaque_credential_state_and_immutable_request_digest() {
         let directory = TestDirectory::new();
         let store = DurableStore::initialize_new(directory.path()).expect("open");
-        assert_eq!(store.schema_version().expect("schema version"), 3);
+        assert_eq!(store.schema_version().expect("schema version"), 4);
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 0, 0).expect("insert credential");
