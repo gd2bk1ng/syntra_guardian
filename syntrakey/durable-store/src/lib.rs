@@ -2977,11 +2977,22 @@ mod tests {
                 .expect("register credential");
         }
 
-        // Reconstruct the v3 checkpoint: v3 had no state-snapshot event or
-        // credential-delete trigger. This uses only test-owned temporary data.
+        // A v3 credential may have no opaque provider state yet; migration
+        // must still snapshot its complete durable row.
         {
             let connection =
                 Connection::open(directory.path().join(DATABASE_FILE)).expect("open fixture db");
+            connection
+                .execute(
+                    "INSERT INTO credentials(
+                        credential_id, principal_id, credential_id_digest, public_key,
+                        sign_count, backup_eligible, backup_state, state_version, created_at,
+                        credential_state
+                    ) VALUES ('legacy-v3-null-state', 'legacy-v3-principal', ?1, X'3434',
+                              0, 0, 0, 1, 3, NULL)",
+                    params![[0x34_u8; 32].as_slice()],
+                )
+                .expect("insert legacy credential without provider state");
             connection
                 .execute_batch(
                     "DROP TRIGGER credentials_no_delete;
@@ -2998,17 +3009,24 @@ mod tests {
             DurableStore::open_existing(directory.path()).expect("upgrade v3 credential state");
         assert_eq!(upgraded.schema_version().expect("schema version"), 4);
         let connection = upgraded.connection.lock().expect("connection lock");
-        let (event_type, entity_id, payload_digest): (String, String, Vec<u8>) = connection
-            .query_row(
-                "SELECT event_type, entity_id, payload_digest
-                 FROM evidence_events WHERE event_type = 'credential_record_snapshot'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .expect("backfilled state snapshot");
-        assert_eq!(event_type, "credential_record_snapshot");
-        assert_eq!(entity_id, credential_record_entity_key(&[0x31; 32]).unwrap());
-        assert_eq!(payload_digest.len(), 32);
+        let (snapshot_count, state_snapshot, null_state_snapshot): (i64, Vec<u8>, Vec<u8>) =
+            connection
+                .query_row(
+                    "SELECT
+                         COUNT(*),
+                         MAX(CASE WHEN entity_id = ?1 THEN payload_digest END),
+                         MAX(CASE WHEN entity_id = ?2 THEN payload_digest END)
+                     FROM evidence_events WHERE event_type = 'credential_record_snapshot'",
+                    params![
+                        credential_record_entity_key(&[0x31; 32]).unwrap(),
+                        credential_record_entity_key(&[0x34; 32]).unwrap()
+                    ],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .expect("backfilled full-record snapshots");
+        assert_eq!(snapshot_count, 2);
+        assert_eq!(state_snapshot.len(), 32);
+        assert_eq!(null_state_snapshot.len(), 32);
         drop(connection);
         assert_eq!(
             upgraded
