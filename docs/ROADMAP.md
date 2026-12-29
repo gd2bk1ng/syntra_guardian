@@ -344,7 +344,8 @@ Historical G3.4 status snapshot as of 2026-12-16; superseded by the 2026-12-18 c
 - [ ] Resolve the `webauthn-rs-proto 0.6.3` MPL-2.0 dependency blocker without expanding or weakening the approved license allowlist.
 - [ ] Complete provider selection across the isolated candidates. `webauthn_rp 0.3.0` needs a reproduced exact-lock RustSec audit; `structured-webauthn 0.1.1` passes its candidate audit/license workflow but requires Rust 1.99 and an explicit algorithm allowlist; `webauthn-rs 0.6.3` remains blocked by the existing MPL-2.0 gate. Preserve the stable provider-neutral API and do not relax license or MSRV policy to force a choice.
 - [ ] Reconcile and verify the provider/conformance PR stack in dependency order, with fresh exact-head CI after each parent change.
-- [ ] Complete independent rollback-anchor design and backend capability verification before implementation. A TPM node on the test host is not evidence that a suitable anti-rollback primitive is available.
+- [x] Specify the backend-neutral external rollback-anchor protocol, including pending-before-local-commit ordering, crash reconciliation, fail-closed restore behavior, schema migration, and fault-injection requirements. See [External Rollback-Anchor Protocol](SYNTRAKEY_ROLLBACK_ANCHOR_PROTOCOL.md). This is design only; no anchor implementation or provider is selected.
+- [ ] Verify actual anchor backend capabilities on the Debian 13 target. A TPM node on the test host is not evidence that a suitable atomic durable compare/prepare/commit primitive is available.
 - [ ] Validate filesystem durability, crash/restart, backup/restore, stale-restore, anchor-loss, and recovery behavior.
 - [ ] Complete production-provider, credential-lifecycle, independent security-review, and operational gates before any authorization or privileged side effects are enabled.
 
