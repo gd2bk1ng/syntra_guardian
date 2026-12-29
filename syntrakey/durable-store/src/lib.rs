@@ -2319,7 +2319,7 @@ mod tests {
             vec![
                 "principal_created",
                 "credential_registered",
-                "credential_state_snapshot",
+                "credential_record_snapshot",
                 "authentication_challenge_created",
             ]
         );
@@ -2685,7 +2685,14 @@ mod tests {
                 .map(|row| row.expect("evidence event type"))
                 .collect()
         };
-        assert_eq!(event_types, ["credential_revoked", "principal_revoked"]);
+        assert_eq!(
+            event_types,
+            [
+                "credential_revoked",
+                "credential_record_snapshot",
+                "principal_revoked"
+            ]
+        );
         let trust_epoch: i64 = connection
             .query_row(
                 "SELECT trust_epoch FROM principals WHERE principal_id = 'p1'",
@@ -2699,7 +2706,7 @@ mod tests {
         let head = store
             .verify_evidence_chain()
             .expect("verify revocation evidence");
-        assert_eq!(head.sequence, 2);
+        assert_eq!(head.sequence, 3);
     }
 
     #[test]
@@ -2858,7 +2865,7 @@ mod tests {
         let head = store
             .verify_evidence_chain()
             .expect("verify retried revocation evidence");
-        assert_eq!(head.sequence, 1);
+        assert_eq!(head.sequence, 2);
     }
 
     #[test]
@@ -2941,7 +2948,7 @@ mod tests {
                     "DROP TRIGGER credentials_no_delete;
                      DROP TRIGGER evidence_events_no_delete;
                      DELETE FROM evidence_events
-                       WHERE event_type = 'credential_state_snapshot';
+                       WHERE event_type = 'credential_record_snapshot';
                      UPDATE sqlite_sequence SET seq = 2 WHERE name = 'evidence_events';
                      DELETE FROM schema_migrations WHERE version = 4;",
                 )
@@ -2955,13 +2962,13 @@ mod tests {
         let (event_type, entity_id, payload_digest): (String, String, Vec<u8>) = connection
             .query_row(
                 "SELECT event_type, entity_id, payload_digest
-                 FROM evidence_events WHERE event_type = 'credential_state_snapshot'",
+                 FROM evidence_events WHERE event_type = 'credential_record_snapshot'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .expect("backfilled state snapshot");
-        assert_eq!(event_type, "credential_state_snapshot");
-        assert_eq!(entity_id, credential_state_entity_key(&[0x31; 32]).unwrap());
+        assert_eq!(event_type, "credential_record_snapshot");
+        assert_eq!(entity_id, credential_record_entity_key(&[0x31; 32]).unwrap());
         assert_eq!(payload_digest.len(), 32);
         drop(connection);
         assert_eq!(
@@ -3297,6 +3304,58 @@ mod tests {
                     params![b"tampered-credential-state".as_slice()],
                 )
                 .expect("tamper credential state without touching evidence");
+        }
+
+        assert!(matches!(
+            DurableStore::open_existing(directory.path()),
+            Err(StoreError::IntegrityCheckFailed(_))
+        ));
+    }
+
+    #[test]
+    fn reopening_refuses_credential_counter_and_backup_state_tampering() {
+        let (directory, store) = setup_authentication_store(1);
+        drop(store);
+
+        {
+            let connection =
+                Connection::open(directory.path().join(DATABASE_FILE)).expect("open raw db");
+            connection
+                .execute(
+                    "UPDATE credentials SET sign_count = 0, backup_state = 1
+                     WHERE credential_id = 'credential-auth'",
+                    [],
+                )
+                .expect("tamper counter and backup state without changing snapshot");
+        }
+
+        assert!(matches!(
+            DurableStore::open_existing(directory.path()),
+            Err(StoreError::IntegrityCheckFailed(_))
+        ));
+    }
+
+    #[test]
+    fn reopening_refuses_credential_public_key_and_revocation_tampering() {
+        let (directory, store) = setup_authentication_store(1);
+        drop(store);
+
+        {
+            let connection =
+                Connection::open(directory.path().join(DATABASE_FILE)).expect("open raw db");
+            connection
+                .execute_batch(
+                    "DROP TRIGGER credentials_identity_immutable;
+                     DROP TRIGGER credentials_revocation_monotonic;",
+                )
+                .expect("drop mutation guards for tamper simulation");
+            connection
+                .execute(
+                    "UPDATE credentials SET public_key = X'9988', revoked_at = 5
+                     WHERE credential_id = 'credential-auth'",
+                    [],
+                )
+                .expect("tamper key and revocation without changing snapshot");
         }
 
         assert!(matches!(
