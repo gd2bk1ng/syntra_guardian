@@ -7,6 +7,7 @@ All notable changes to Syntra Guardian will be documented here.
 ### Documentation
 
 - Record the SyntraKey candidate's verified physical Firefox/YubiKey acceptance, exact-head CI state, provider-license blocker, durable-store limits, and current development/test host profiles without describing the work as shipped.
+- Map the wider open SyntraKey PR ancestry, parallel branches, and stale parent snapshots so no green downstream branch is mistaken for an independently mergeable stack.
 
 - Add source installation, upgrade, and removal guidance, including the trusted-base prerequisites and current platform/release limitations.
 - Align crate package metadata with the currently implemented read-only pull-request review capability.
