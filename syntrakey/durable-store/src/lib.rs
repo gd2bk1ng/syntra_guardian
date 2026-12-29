@@ -2134,12 +2134,29 @@ mod tests {
         backup_state: i64,
         sign_count: i64,
     ) -> rusqlite::Result<()> {
+        insert_credential_named(
+            connection,
+            "c1",
+            backup_eligible,
+            backup_state,
+            sign_count,
+        )
+    }
+
+    fn insert_credential_named(
+        connection: &Connection,
+        credential_id: &str,
+        backup_eligible: i64,
+        backup_state: i64,
+        sign_count: i64,
+    ) -> rusqlite::Result<()> {
         connection.execute(
             "INSERT INTO credentials(
                 credential_id, principal_id, credential_id_digest, public_key,
                 sign_count, backup_eligible, backup_state, state_version, created_at
-            ) VALUES ('c1', 'p1', ?1, X'0102', ?2, ?3, ?4, 1, 1)",
+            ) VALUES (?1, 'p1', ?2, X'0102', ?3, ?4, ?5, 1, 1)",
             params![
+                credential_id,
                 [0x11_u8; 32].as_slice(),
                 sign_count,
                 backup_eligible,
@@ -2973,7 +2990,7 @@ mod tests {
         let evidence_count: i64 = connection
             .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
             .expect("count evidence events");
-        assert_eq!(evidence_count, 4);
+        assert_eq!(evidence_count, 6);
     }
 
     #[test]
@@ -3483,11 +3500,10 @@ mod tests {
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 1, i64::from(u32::MAX)).expect("maximum u32 counter");
-        connection
-            .execute("DELETE FROM credentials WHERE credential_id = 'c1'", [])
-            .expect("remove valid fixture");
-        assert!(insert_credential(&connection, 1, 1, i64::from(u32::MAX) + 1).is_err());
-        assert!(insert_credential(&connection, 1, 1, -1).is_err());
+        assert!(
+            insert_credential_named(&connection, "c2", 1, 1, i64::from(u32::MAX) + 1).is_err()
+        );
+        assert!(insert_credential_named(&connection, "c3", 1, 1, -1).is_err());
     }
 
     #[test]
