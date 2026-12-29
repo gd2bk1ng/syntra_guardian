@@ -333,3 +333,18 @@ Historical G3.4 status snapshot as of 2026-12-16; superseded by the 2026-12-18 c
 - The independently labelled real-PR evaluation remains open. PRs #36–#45 remain an open draft Phase B future-agent stack; successful hosted checks are not technical acceptance, independent review, or production readiness.
 - Operational security response ownership and evidence custody remain unassigned; independent review for High-severity exceptions is unavailable under the current single-maintainer arrangement. The zero-required-approval ruleset limitation, durable SOC 2 operating evidence, final branch disposition, and pre-release SBOM/checksum/signing/provenance work remain open. This project is SOC 2 readiness-oriented, not SOC 2 certified.
 - G4 remains planned and must not begin until G3.4 release gates are closed with evidence.
+
+
+## SyntraKey / maintainer-authentication workstream
+
+**Status: IN PROGRESS — candidate branches and isolated acceptance evidence only; not merged to `main` or shipped.** The current checkpoint, exact-head workflow readback, machine profiles, and open security gates are maintained in [SyntraKey Development Status](SYNTRAKEY_DEVELOPMENT_STATUS.md).
+
+- [x] Complete the isolated physical Firefox ESR + YubiKey candidate acceptance on the Debian 13 test host: registration/authentication, UP+UV, signature verification, wrong-challenge rejection, and replay rejection. This does not establish FIDO certification or production deployment.
+- [x] Complete the Chromium virtual-authenticator conformance, bounded concurrency/race, capacity, and expiry test slices on their recorded PR heads. These are software tests, not physical Chrome/YubiKey acceptance.
+- [ ] Resolve the `webauthn-rs-proto 0.6.3` MPL-2.0 dependency blocker without expanding or weakening the approved license allowlist.
+- [ ] Reconcile and verify the provider/conformance PR stack in dependency order, with fresh exact-head CI after each parent change.
+- [ ] Complete independent rollback-anchor design and backend capability verification before implementation. A TPM node on the test host is not evidence that a suitable anti-rollback primitive is available.
+- [ ] Validate filesystem durability, crash/restart, backup/restore, stale-restore, anchor-loss, and recovery behavior.
+- [ ] Complete production-provider, credential-lifecycle, independent security-review, and operational gates before any authorization or privileged side effects are enabled.
+
+PR #162's durable-store open verification remains an unmerged candidate. Its local SHA-256 evidence chain does not provide independent freshness or anti-rollback. No grants, credential migration, authorization, production provider selection, or side-effect dispatch are enabled by this workstream.
