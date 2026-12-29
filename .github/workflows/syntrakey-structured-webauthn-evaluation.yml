@@ -146,25 +146,14 @@ jobs:
         if: matrix.toolchain == 'stable'
         run: |
           mkdir -p "$RUNNER_TEMP/passki-license-tools/deny" "$RUNNER_TEMP/passki-license-tools/about" "$RUNNER_TEMP/passki-license-tools/bin"
-
-          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \\
-            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz \\
-            -o "$RUNNER_TEMP/passki-cargo-deny.tar.gz"
-          printf '%s  %s\\n' \\
-            'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c' \\
-            "$RUNNER_TEMP/passki-cargo-deny.tar.gz" | sha256sum --check --strict
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz" -o "$RUNNER_TEMP/passki-cargo-deny.tar.gz"
+          printf '%s  %s\n' 'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c' "$RUNNER_TEMP/passki-cargo-deny.tar.gz" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/passki-cargo-deny.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/passki-license-tools/deny"
           install -m 0755 "$RUNNER_TEMP/passki-license-tools/deny/cargo-deny" "$RUNNER_TEMP/passki-license-tools/bin/cargo-deny"
-
-          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \\
-            https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz \\
-            -o "$RUNNER_TEMP/passki-cargo-about.tar.gz"
-          printf '%s  %s\\n' \\
-            '3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4' \\
-            "$RUNNER_TEMP/passki-cargo-about.tar.gz" | sha256sum --check --strict
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz" -o "$RUNNER_TEMP/passki-cargo-about.tar.gz"
+          printf '%s  %s\n' '3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4' "$RUNNER_TEMP/passki-cargo-about.tar.gz" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/passki-cargo-about.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/passki-license-tools/about"
           install -m 0755 "$RUNNER_TEMP/passki-license-tools/about/cargo-about" "$RUNNER_TEMP/passki-license-tools/bin/cargo-about"
-
           echo "$RUNNER_TEMP/passki-license-tools/bin" >> "$GITHUB_PATH"
           export PATH="$RUNNER_TEMP/passki-license-tools/bin:$PATH"
           cargo deny --version
@@ -172,19 +161,12 @@ jobs:
 
       - name: Enforce Passki candidate SPDX license policy
         if: matrix.toolchain == 'stable'
-        run: |
-          cargo deny --config "$GITHUB_WORKSPACE/deny.toml" \\
-            --manifest-path "$GITHUB_WORKSPACE/syntrakey/provider-evaluations/passki/Cargo.toml" \\
-            check licenses
+        run: cargo deny --config "$GITHUB_WORKSPACE/deny.toml" --manifest-path "$GITHUB_WORKSPACE/syntrakey/provider-evaluations/passki/Cargo.toml" check licenses
 
       - name: Generate Passki third-party license evidence
         if: matrix.toolchain == 'stable'
         working-directory: syntrakey/provider-evaluations/passki
-        run: |
-          cargo about generate --all-features --locked --fail \\
-            -o "$RUNNER_TEMP/passki-third-party-licenses.md" \\
-            ../../../about.hbs
-          test -s "$RUNNER_TEMP/passki-third-party-licenses.md"
+        run: cargo about generate --all-features --locked --fail -o "$RUNNER_TEMP/passki-third-party-licenses.md" ../../../about.hbs && test -s "$RUNNER_TEMP/passki-third-party-licenses.md"
 
       - name: Format
         if: matrix.toolchain == 'stable'
