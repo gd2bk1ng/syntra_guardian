@@ -1,7 +1,8 @@
-//! Shared high-level WebAuthn adapter implementation.
+//! Provider-specific adapter implementation for the pinned `webauthn-rs` 0.6.3 line.
 //!
-//! This file is compiled separately against the pinned 0.5.5 and 0.6.3
-//! dependency graphs. The library-owned ceremony state remains typed and
+//! The concrete ceremony and credential types from `webauthn_rs` stay inside
+//! this provider crate. Only the stable SyntraKey backend API crosses the
+//! adapter boundary. The library-owned ceremony state remains typed and
 //! process-local; it is never accepted from the browser.
 
 use std::collections::{HashMap, hash_map::Entry};

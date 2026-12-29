@@ -4,10 +4,6 @@ on:
   pull_request:
     paths:
       - "syntrakey/provider-evaluations/structured-webauthn/**"
-      - "syntrakey/backend-api/**"
-      - ".github/workflows/syntrakey-structured-webauthn-evaluation.yml"
-      - ".cargo/audit.toml"
-      - "deny.toml"
 
 permissions:
   contents: read
