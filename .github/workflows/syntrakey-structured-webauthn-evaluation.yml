@@ -187,6 +187,7 @@ jobs:
           test -s "$RUNNER_TEMP/passki-third-party-licenses.md"
 
       - name: Format
+        if: matrix.toolchain == 'stable'
         run: cargo +${{ matrix.toolchain }} fmt --manifest-path syntrakey/provider-evaluations/passki/Cargo.toml -- --check
 
       - name: Check
