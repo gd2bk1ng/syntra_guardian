@@ -84,14 +84,25 @@ audit the generated lockfile; any advisory blocks this evaluation.
   migration contract. Credential schema compatibility, backup/restore,
   authenticated state binding, crash recovery, and provider-upgrade migration
   tests remain outstanding.
-- Current tests exercise API wiring, basic configuration rejection, envelope
-  bounds, raw challenge mapping, malformed registration input, cancellation,
-  and ceremony type separation. They do **not** include a real authenticator
-  fixture or prove successful signed registration/authentication, invalid
-  signature rejection, origin/RP-ID parity, UV enforcement parity, BE/BS
-  semantics, counter behavior, replay/concurrency/expiry under stress, or
-  cross-provider credential migration.
-- No independent security review or formal verification is claimed.
+- The adapter tests use deterministic W3C-derived ES256 test material.
+  They exercise packed self-attestation registration, registration followed
+  by a cryptographically verified ES256 assertion, and the observable BE/BS
+  and signature-counter values. These are synthetic software fixtures, not
+  physical authenticator or cross-browser interoperability evidence.
+- Negative tests reject unsupported registration algorithms, wrong origins
+  during both registration and authentication, a wrong RP-ID hash, missing
+  user presence, missing user verification, altered challenges, corrupted
+  assertion signatures, and counter rollback.
+- Lifecycle tests cover wrong ceremony types, malformed inputs, cancellation,
+  expiry, failed-assertion one-shot consumption, and concurrent attempts to
+  finish the same authentication ceremony. The shared conformance helpers
+  additionally check exact challenge mapping, malformed registration JSON,
+  and idempotent cancellation.
+- Still outstanding: a real authenticator/simulator fixture for this candidate,
+  extended fuzz/property and sustained concurrency testing, complete backup/
+  restore and provider-upgrade migration, cross-provider credential migration,
+  production credential-envelope authentication, and independent security
+  review or formal verification.
 
 ## Security and adoption gates
 
