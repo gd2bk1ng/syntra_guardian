@@ -89,20 +89,20 @@ This makes `structured-webauthn` the stronger **evaluation candidate** from curr
 
 ### Signed ceremony fixture verification — PR #157 exact head
 
-PR #157 head `171188ccbbe225e9ced2cfece075c3bf47777f16` adds deterministic end-to-end provider tests using the public W3C WebAuthn Level 3 ES256 `fmt=none` registration vector. Its known test key exists only under `#[cfg(test)]` and is not a production credential.
+PR #157 exact head `10edae61ac760afb8433c2184c137c8b3728b9ae` extends the isolated provider tests using the public W3C WebAuthn Level 3 ES256 vectors. The fixed P-256 key material is test-only under `#[cfg(test)]` and must never be reused as a real credential.
 
-- Registration response is parsed using the candidate library's flattened custom JSON format and verified against the fresh registration ceremony state.
-- A signed ES256 assertion is verified using the fresh challenge and `example.org` RP ID/origin. The test asserts user verification, backup eligibility/state (`BE`/`BS`), and the returned signature counter.
-- A repeated counter is rejected on the next authentication ceremony.
+- Verifies a W3C `fmt=none` ES256 registration response through the candidate library's flattened custom JSON parser and fresh registration ceremony state.
+- Verifies a **packed ES256 self-attestation** registration: the fixture constructs authenticator data with UP+UV+AT, the W3C test AAGUID/credential ID and matching P-256 COSE key, then signs `authenticatorData || SHA256(clientDataJSON)` and embeds the DER signature in a CBOR `fmt=packed`, `alg=-7` attestation statement.
+- Verifies a signed ES256 assertion against the fresh challenge and `example.org` RP ID/origin, including UP+UV, backup eligibility/state (`BE`/`BS`), and signature counter; repeated counter reuse is rejected.
 - Negative fixtures reject an unsupported EdDSA COSE algorithm (`alg=-8`), wrong origin, corrupted assertion signature, missing user-verification flag, and wrong challenge.
-- Candidate provider workflow run `52460856559` passed stable and Rust 1.99 format/check/test/Clippy; exact-lock cargo-audit 0.22.2 and SPDX policy passed against 122 dependencies (lock SHA-256 `dbb5d20a84494c0914ed75d0c94b41a827c53f044308dca23625834239f2cbea`). Guardian CI run `52460856553` passed stable and Rust 1.88; license workflow `52460856570` and CodeQL Rust/Actions run `52460856576` passed.
+- Provider workflow run `52463773349` passed stable and Rust 1.99 format/check/test/Clippy; exact-lock cargo-audit 0.22.2, SPDX policy, and third-party license evidence passed against 122 dependencies (lock SHA-256 `dbb5d20a84494c0914ed75d0c94b41a827c53f044308dca23625834239f2cbea`; artifact #18121365494, ZIP digest `cb0afdbd31a1d6e020ee2927febe0ea1515bf2d1b3047e7e36097d97ef11d94d`). Guardian CI run `52463773321` passed stable and Rust 1.88; license workflow `52463773269` and CodeQL Rust/Actions run `52463773347` passed.
 
 This is isolated provider test evidence, not physical authenticator/browser acceptance, independent security review, or production RP-service acceptance. PR #157 remains draft and unmerged on a stale parent branch. The test-only W3C private key must never be reused outside fixtures.
 
 No provider is currently selected for production. The durable store, RP-service protocol, authorization policy, and credential-state persistence must remain independent of any concrete WebAuthn library.
 
 
-The `structured-webauthn` 0.1.1 evaluation candidate has positive exact-lock audit and license evidence, but remains evaluation-only. The adapter explicitly narrows the registration algorithm list to ES256 and rejects non-P-256 credential keys. The current PR #157 head now passes W3C ES256 `fmt=none` registration and signed-assertion fixtures plus negative algorithm/origin/signature/UV/challenge/counter tests; physical Firefox/Chrome acceptance using this provider remains outstanding.
+The `structured-webauthn` 0.1.1 evaluation candidate has positive exact-lock audit and license evidence, but remains evaluation-only. The adapter explicitly narrows the registration algorithm list to ES256 and rejects non-P-256 credential keys. The current PR #157 head also passes packed ES256 self-attestation registration plus W3C `fmt=none` registration and signed-assertion fixtures, with negative algorithm/origin/signature/UV/challenge/counter tests; physical Firefox/Chrome acceptance using this provider remains outstanding.
 
 ## Durable-store and security boundaries
 
