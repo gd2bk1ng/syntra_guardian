@@ -6,9 +6,15 @@ All notable changes to Syntra Guardian will be documented here.
 
 ### Documentation
 
+- Record the SyntraKey candidate's verified physical Firefox/YubiKey acceptance, exact-head CI state, provider-license blocker, durable-store limits, and current development/test host profiles without describing the work as shipped.
+
 - Add source installation, upgrade, and removal guidance, including the trusted-base prerequisites and current platform/release limitations.
 - Align crate package metadata with the currently implemented read-only pull-request review capability.
 - Clarify the README's opening description so it reflects the shipped bounded, read-only pull-request reviewer rather than future agent capabilities.
+
+### Changed
+
+- Update the locked `libc` dependency from 0.2.191 to 0.2.192 (PR #160; merged at `7b1da563e982882f03ad2336f3199bb7a287757d`).
 
 ### Added
 
