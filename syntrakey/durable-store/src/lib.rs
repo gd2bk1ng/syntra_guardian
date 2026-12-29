@@ -1863,7 +1863,7 @@ fn load_credential_record_snapshot(
 fn credential_record_snapshot_digest(
     record: &CredentialRecordSnapshot,
 ) -> Result<ring::digest::Digest, StoreError> {
-    if !valid_identifier(&record.credential_id, 128)
+    if !valid_identifier(&record.credential_id, 256)
         || !valid_identifier(&record.principal_id, 128)
         || record.credential_id_digest.len() != 32
         || record.public_key.is_empty()
@@ -3148,6 +3148,44 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM evidence_events", [], |row| row.get(0))
             .expect("count evidence events");
         assert_eq!(evidence_count, 6);
+    }
+
+    #[test]
+    fn credential_identifier_at_documented_limit_is_snapshotted() {
+        let directory = TestDirectory::new();
+        let store = DurableStore::initialize_new(directory.path()).expect("open");
+        store
+            .create_principal(PrincipalRegistration {
+                principal_id: "snapshot-limit-principal".to_owned(),
+                created_at: 1,
+            })
+            .expect("create principal");
+        let credential_id = "c".repeat(256);
+        store
+            .register_credential(CredentialRegistration {
+                credential_id: credential_id.clone(),
+                principal_id: "snapshot-limit-principal".to_owned(),
+                credential_id_digest: [0x42; 32],
+                public_key: vec![0x43; 32],
+                credential_state: b"opaque-provider-state".to_vec(),
+                sign_count: 0,
+                backup_eligible: false,
+                backup_state: false,
+                created_at: 2,
+            })
+            .expect("register maximum-length credential identifier");
+
+        let connection = store.connection.lock().expect("connection lock");
+        let snapshot_count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM evidence_events
+                 WHERE event_type = 'credential_record_snapshot'
+                   AND entity_id = upper(hex(?1))",
+                params![[0x42_u8; 32].as_slice()],
+                |row| row.get(0),
+            )
+            .expect("count credential record snapshots");
+        assert_eq!(snapshot_count, 1);
     }
 
     #[test]
