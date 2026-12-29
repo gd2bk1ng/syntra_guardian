@@ -1813,7 +1813,7 @@ fn credential_state_snapshot_digest(
         return Err(StoreError::InvalidInput("credential state snapshot"));
     }
     let mut payload = Vec::new();
-    payload.extend_from_slice(b"syntrakey-credential-state-snapshot-v1\\0");
+    payload.extend_from_slice(b"syntrakey-credential-state-snapshot-v1\0");
     append_field(&mut payload, credential_id_digest);
     append_field(&mut payload, &state_version.to_be_bytes());
     append_field(&mut payload, credential_state);
@@ -2266,7 +2266,7 @@ mod tests {
             original_bytes
         );
         let reopened = DurableStore::open_existing(directory.path()).expect("open existing store");
-        assert_eq!(reopened.schema_version().expect("schema version"), 3);
+        assert_eq!(reopened.schema_version().expect("schema version"), 4);
     }
 
     #[test]
@@ -2317,6 +2317,25 @@ mod tests {
                     [],
                 )
                 .expect("tamper migration checksum");
+        }
+        assert!(matches!(
+            DurableStore::open_existing(directory.path()),
+            Err(StoreError::MigrationChecksumMismatch)
+        ));
+    }
+
+    #[test]
+    fn migration_v4_checksum_is_verified_on_reopen() {
+        let directory = TestDirectory::new();
+        {
+            let store = DurableStore::initialize_new(directory.path()).expect("open");
+            let connection = store.connection.lock().expect("connection lock");
+            connection
+                .execute(
+                    "UPDATE schema_migrations SET checksum = zeroblob(32) WHERE version = 4",
+                    [],
+                )
+                .expect("tamper v4 migration checksum");
         }
         assert!(matches!(
             DurableStore::open_existing(directory.path()),
@@ -2617,7 +2636,7 @@ mod tests {
         let head = store
             .verify_evidence_chain()
             .expect("verify evidence chronology chain");
-        assert_eq!(head.sequence, 3);
+        assert_eq!(head.sequence, 4);
     }
 
     #[test]
@@ -2660,7 +2679,7 @@ mod tests {
         let head = store
             .verify_evidence_chain()
             .expect("verify unchanged evidence chain");
-        assert_eq!(head.sequence, 2);
+        assert_eq!(head.sequence, 3);
     }
 
     #[test]
@@ -2759,6 +2778,74 @@ mod tests {
                     params![[0x11_u8; 32].as_slice()],
                 )
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn migration_v4_backfills_snapshots_for_existing_v3_credentials() {
+        let directory = TestDirectory::new();
+        {
+            let store = DurableStore::initialize_new(directory.path()).expect("open");
+            store
+                .create_principal(PrincipalRegistration {
+                    principal_id: "legacy-v3-principal".to_owned(),
+                    created_at: 1,
+                })
+                .expect("create principal");
+            store
+                .register_credential(CredentialRegistration {
+                    credential_id: "legacy-v3-credential".to_owned(),
+                    principal_id: "legacy-v3-principal".to_owned(),
+                    credential_id_digest: [0x31; 32],
+                    public_key: vec![0x32; 32],
+                    credential_state: b"legacy-v3-state".to_vec(),
+                    sign_count: 0,
+                    backup_eligible: false,
+                    backup_state: false,
+                    created_at: 2,
+                })
+                .expect("register credential");
+        }
+
+        // Reconstruct the v3 checkpoint: v3 had no state-snapshot event or
+        // credential-delete trigger. This uses only test-owned temporary data.
+        {
+            let connection =
+                Connection::open(directory.path().join(DATABASE_FILE)).expect("open fixture db");
+            connection
+                .execute_batch(
+                    "DROP TRIGGER credentials_no_delete;
+                     DROP TRIGGER evidence_events_no_delete;
+                     DELETE FROM evidence_events
+                       WHERE event_type = 'credential_state_snapshot';
+                     UPDATE sqlite_sequence SET seq = 2 WHERE name = 'evidence_events';
+                     DELETE FROM schema_migrations WHERE version = 4;",
+                )
+                .expect("reconstruct v3 schema checkpoint");
+        }
+
+        let upgraded =
+            DurableStore::open_existing(directory.path()).expect("upgrade v3 credential state");
+        assert_eq!(upgraded.schema_version().expect("schema version"), 4);
+        let connection = upgraded.connection.lock().expect("connection lock");
+        let (event_type, entity_id, payload_digest): (String, String, Vec<u8>) = connection
+            .query_row(
+                "SELECT event_type, entity_id, payload_digest
+                 FROM evidence_events WHERE event_type = 'credential_state_snapshot'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("backfilled state snapshot");
+        assert_eq!(event_type, "credential_state_snapshot");
+        assert_eq!(entity_id, credential_state_entity_key(&[0x31; 32]).unwrap());
+        assert_eq!(payload_digest.len(), 32);
+        drop(connection);
+        assert_eq!(
+            upgraded
+                .verify_evidence_chain()
+                .expect("verify upgraded chain")
+                .sequence,
+            3
         );
     }
 
@@ -3018,9 +3105,9 @@ mod tests {
                 .expect("query evidence");
             mapped.map(|row| row.expect("evidence row")).collect()
         };
-        assert_eq!(rows.len(), 6);
+        assert_eq!(rows.len(), 9);
         assert_eq!(rows[0].0, 1);
-        assert_eq!(rows[5].0, 6);
+        assert_eq!(rows[8].0, 9);
         assert_eq!(rows[0].1, vec![0_u8; 32]);
         for pair in rows.windows(2) {
             assert_eq!(pair[1].1, pair[0].2);
@@ -3029,8 +3116,8 @@ mod tests {
         let head = store
             .verify_evidence_chain()
             .expect("verify evidence chain");
-        assert_eq!(head.sequence, 6);
-        assert_eq!(head.digest.as_slice(), rows[5].2.as_slice());
+        assert_eq!(head.sequence, 9);
+        assert_eq!(head.digest.as_slice(), rows[8].2.as_slice());
     }
 
     #[test]
@@ -3064,6 +3151,29 @@ mod tests {
             ).expect("tamper fixture");
         }
         drop(store);
+
+        assert!(matches!(
+            DurableStore::open_existing(directory.path()),
+            Err(StoreError::IntegrityCheckFailed(_))
+        ));
+    }
+
+    #[test]
+    fn reopening_refuses_credential_state_tampering_without_a_matching_snapshot() {
+        let (directory, store) = setup_authentication_store(0);
+        drop(store);
+
+        {
+            let connection =
+                Connection::open(directory.path().join(DATABASE_FILE)).expect("open raw db");
+            connection
+                .execute(
+                    "UPDATE credentials SET credential_state = ?1
+                     WHERE credential_id = 'credential-auth'",
+                    params![b"tampered-credential-state".as_slice()],
+                )
+                .expect("tamper credential state without touching evidence");
+        }
 
         assert!(matches!(
             DurableStore::open_existing(directory.path()),
