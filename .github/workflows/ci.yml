@@ -26,6 +26,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate read-only SyntraKey anchor inventory helper
+        run: |
+          bash -n scripts/ci/syntrakey-rollback-anchor-inventory.sh
+          bash -n tests/scripts/syntrakey-rollback-anchor-inventory.sh
+          bash tests/scripts/syntrakey-rollback-anchor-inventory.sh
+
       - name: Install stable Rust
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
