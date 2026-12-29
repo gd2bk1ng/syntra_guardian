@@ -1028,29 +1028,4 @@ mod tests {
             .cancel_ceremony(started.ceremony_id)
             .expect("cancel again");
     }
-}    #[test]
-    fn malformed_registration_response_remains_cancellable() {
-        let backend = backend();
-        let started = backend
-            .start_registration(RegistrationRequest {
-                user_handle: UserHandle([7; 16]),
-                user_name: "syntra-test",
-                user_display_name: "Syntra Test",
-                exclude_credential_ids: &[],
-            })
-            .expect("registration starts");
-        assert_eq!(started.challenge.as_bytes().len(), 16);
-        assert!(matches!(
-            backend.finish_registration(started.ceremony_id, b"{"),
-            Err(BackendError::InvalidInput)
-        ));
-        // Malformed JSON is rejected before the paired library state is
-        // removed; cancellation stays safe and idempotent.
-        backend
-            .cancel_ceremony(started.ceremony_id)
-            .expect("cancel");
-        backend
-            .cancel_ceremony(started.ceremony_id)
-            .expect("cancel again");
-    }
 }
