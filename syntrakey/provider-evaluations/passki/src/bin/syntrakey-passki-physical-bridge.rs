@@ -168,8 +168,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         stdout.flush()?;
     }
 
-    // All candidate credential bytes disappear with this process.
-    credential_state = None;
-    let _ = credential_state;
+    // The candidate state is process-local and is dropped on process exit.
     Ok(())
 }
