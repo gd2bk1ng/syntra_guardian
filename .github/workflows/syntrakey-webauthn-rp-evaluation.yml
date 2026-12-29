@@ -60,6 +60,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: cargo install cargo-audit --version 0.22.2 --locked
 
+      # Audit the standalone candidate lockfile generated above, not the RP-service or Guardian root lockfile.
       - name: Audit exact candidate dependency graph
         env:
           CANDIDATE_LOCKFILE: ${{ github.workspace }}/syntrakey/provider-evaluations/webauthn-rp/Cargo.lock
