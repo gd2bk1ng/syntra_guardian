@@ -1,0 +1,27 @@
+[package]
+name = "syntrakey-provider-eval-passki"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+license = "MIT"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+base64 = "=0.21.7"
+passki = { version = "=0.5.1", default-features = false, features = ["rust-crypto"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dependencies.syntrakey-webauthn-backend-api]
+path = "../../backend-api"
+
+[dev-dependencies]
+ciborium = "0.2"
+p256 = { version = "0.14", features = ["ecdsa"] }
+sha2 = "0.11"
+syntrakey-webauthn-provider-conformance = { path = "../../provider-conformance" }
