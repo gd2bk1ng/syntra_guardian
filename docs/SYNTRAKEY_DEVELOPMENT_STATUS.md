@@ -52,6 +52,21 @@ On PR #162 exact head `6cc7a8b1df835bb02219c23cbce6f8ba604cca14`, the failed job
 
 The separate repository-wide Third-party License Policy workflow passing does not override this RP-service-specific dependency-graph gate. **Do not add MPL-2.0 to the allowlist or create a broad exception merely to turn CI green.** Resolve the provider/license decision first, then re-evaluate the dependency stack and exact-head checks.
 
+### Provider candidate comparison — all evaluation-only
+
+The provider options have different independent blockers. A successful isolated evaluation is not a production provider selection.
+
+| Candidate | Evaluation evidence | Current blocker / adoption gate |
+|---|---|---|
+| `webauthn_rp 0.3.0` | Isolated API probe workflow #150 passed Rust 1.88 and stable formatting, check, tests, and Clippy. The probe remains separate from the RP service. | The candidate evaluation README records three RustSec advisories in this dependency line: `crypto-bigint 0.5.5` (RUSTSEC-2026-0387), `curve25519-dalek 4.1.4` (RUSTSEC-2026-0620), and `rsa 0.9.10` (RUSTSEC-2023-0071). The #150 evaluation workflow does not run `cargo audit` against the isolated candidate lockfile, so reproduce the audit on an exact frozen candidate lock and resolve each advisory before selection. Its 16-byte challenge representation also required the provider-neutral raw-challenge contract to become bounded variable-length bytes (minimum 16 bytes) while the durable digest stays fixed at 32 bytes; the shared API/conformance contract must remain exact and tested. |
+| `webauthn-rs 0.6.3` | The provider branch compiles and the Rust 1.89 RP-service job passes its source checks. The stable RP-service job reaches dependency license enforcement. | The RP-service stable license gate rejects MPL-2.0 crates in this dependency family (including `webauthn-rs`, `webauthn-rs-core`, `webauthn-attestation-ca`, and `crypto-glue`; PR #162 also reports `webauthn-rs-proto`). Do not allowlist MPL-2.0 simply to merge this provider. |
+| `structured-webauthn 0.1.1` | Isolated evaluation #154 passed Rust 1.99/stable audit, SPDX license enforcement, formatting, check, tests, and Clippy. Adapter/conformance evaluation #157 passed its recorded Rust 1.99/stable test and security workflows. | Apache-2.0 plus upstream NOTICE must be preserved. Declared MSRV is Rust 1.99, above the RP-service Rust 1.89 target. It is pre-1.0 and advertises additional ML-DSA algorithms; any selection requires a deliberate MSRV decision, explicit SyntraKey algorithm allowlist, compatibility/physical-browser coverage, and complete provider-neutral conformance. This does not raise Guardian core MSRV or select it for production. |
+
+The #150 RP-service stable failure is **not evidence that the isolated `webauthn_rp` crate itself is MPL-licensed**: the job audits the RP-service dependency graph inherited from the parent stack and shows the `webauthn-rs` MPL-2.0 chain. Keep the isolated candidate's security audit and the service's inherited license failure as separate findings.
+
+No provider is currently selected for production. The durable store, RP-service protocol, authorization policy, and credential-state persistence must remain independent of any concrete WebAuthn library.
+
+
 The `structured-webauthn` 0.1.1 candidate is Apache-2.0 and reports Rust 1.99 MSRV in its evaluation branch. It remains evaluation-only: no production provider has been selected, and its dependency, API, security, and compatibility review must remain separate from the stable provider-neutral adapter contract.
 
 ## Durable-store and security boundaries
