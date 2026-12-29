@@ -496,6 +496,7 @@ fn validate_credential_id(credential_id: &[u8]) -> Result<(), BackendError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use p256::elliptic_curve::sec1::ToEncodedPoint;
     use syntrakey_webauthn_backend_api::UserHandle;
     use syntrakey_webauthn_provider_conformance::{
         check_cancel_is_idempotent, check_malformed_registration_rejected,
@@ -601,7 +602,7 @@ mod tests {
     fn captured_yubikey_5_registration_fixture_is_accepted() {
         let backend =
             PasskiBackend::new("localhost", "http://localhost:5000").expect("fixture RP");
-        let start = start_registration_checked(
+        let mut start = start_registration_checked(
             &backend,
             RegistrationRequest {
                 user_handle: UserHandle([0x42; 16]),
@@ -611,6 +612,29 @@ mod tests {
             },
         )
         .expect("registration ceremony starts");
+
+        // The captured YubiKey 5 fixture was created without user verification.
+        // Keep this fixture test focused on signed packed-attestation parsing;
+        // a separate options test proves the candidate requires UV for new work.
+        let mut options: Value =
+            serde_json::from_slice(&start.options_json).expect("registration options");
+        options["publicKey"]["authenticatorSelection"]["userVerification"] =
+            serde_json::json!("preferred");
+        start.options_json = serde_json::to_vec(&options).expect("options serialize");
+        {
+            let mut ceremonies = backend.ceremonies.lock().expect("ceremony map lock");
+            match ceremonies
+                .get_mut(&start.ceremony_id)
+                .expect("pending registration")
+            {
+                PendingCeremony::Registration { state, .. } => {
+                    state.user_verification = UserVerificationRequirement::Preferred;
+                }
+                PendingCeremony::Authentication { .. } => {
+                    panic!("expected registration ceremony");
+                }
+            }
+        }
 
         let mut fixture: Value = serde_json::from_str(include_str!(
             "../testdata/captured/registration_yubikey_5_packed.json"
