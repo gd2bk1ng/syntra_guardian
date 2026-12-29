@@ -365,7 +365,7 @@ A local hash chain alone is not sufficient: an actor able to rewrite the whole d
 
 ## 12. Backup, restore, and anti-rollback
 
-Crash durability and backup anti-rollback are different properties.
+Crash durability and backup anti-rollback are different properties. The operational refinement in [`PHASE_B_BACKUP_RESTORE_ANTIROLLBACK_PROTOCOL.md`](PHASE_B_BACKUP_RESTORE_ANTIROLLBACK_PROTOCOL.md) adds a proposed SQLite Online Backup API workflow, manifest/anchor requirements, restore state machine, and crash-reconciliation matrix. That document is design-only; the implementation and anchor decisions remain open.
 
 - SQLite transactions protect against ordinary process crashes and supported power-loss scenarios when the storage stack honors flush semantics.
 - A valid but stale backup can roll back consumed-event records and revocation state. Restoring it without detection can re-enable replay.

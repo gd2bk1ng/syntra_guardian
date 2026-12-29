@@ -2064,3 +2064,12 @@ These hosted jobs verify the Guardian repository baseline at this exact commit. 
 - These are controlled SQLite engine simulations only. No filesystem was filled or remounted; no device/media, host permissions, service identity, system SQLite, credentials, live database, or external effect was changed. They do not prove physical disk-full/read-only-mount/media-I/O/power-loss behavior.
 - Local Rust 1.89.0 package test result: **25 passed, 0 failed**. Strict Clippy and final format/whitespace gates pending at this recorded point; fresh hosted store toolchain, CodeQL, MSRV, RustSec, and license checks remain required on the final head.
 - Slice C remains **PARTIAL / NOT INTEGRATED**. Backup/restore, anti-rollback, power-loss, real storage I/O fault injection, dedicated service identity/confinement, production coordinator APIs, adapter integration, and independent review remain open. No merge or side effect is authorized by this checkpoint.
+
+
+## Guardian Phase B backup/restore/anti-rollback protocol refinement — 2026-12-23
+
+- Created a separate documentation worktree/branch from exact PR #110 head `58a81d7551d821c5687e475809526aae9ea26005`; PR #106–#110 source branches and worktrees remain untouched.
+- Reviewed the existing §12 requirements and refined them into `docs/PHASE_B_BACKUP_RESTORE_ANTIROLLBACK_PROTOCOL.md`: consistent SQLite online backup, staged manifest/digest/signature, independent monotonic anchor, database/anchor pending-state reconciliation, fail-closed restore, stale snapshot rejection, offline rebootstrap, and crash/restore test matrix. The parent plan now links this protocol supplement.
+- Confirmed from the pinned `rusqlite 0.41.0` package metadata/source that its online backup module is feature-gated by `backup`; the current isolated store enables `bundled` only. The optional feature has not been enabled and no dependency/lockfile change was made.
+- Crucial unresolved design issue is cross-store atomicity: SQLite and an independent anchor cannot be assumed to commit atomically. The protocol explicitly blocks ambiguous pending transitions and requires an authenticated monotonic anchor/reconciliation design; no automatic abort/rollback is permitted based only on a database snapshot.
+- Design only: no backup, restore, encryption, signature, anchor service, key, service identity, permission, database, or runtime path implemented. Stale snapshot detection and rollback-resistant recovery remain **NOT IMPLEMENTED / UNVERIFIED**; no production readiness or compliance claim.
