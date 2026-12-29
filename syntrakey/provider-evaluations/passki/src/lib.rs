@@ -234,6 +234,7 @@ impl PasskiBackend {
         let envelope: CredentialEnvelope =
             serde_json::from_slice(bytes).map_err(|_| BackendError::CredentialStateInvalid)?;
         if envelope.version != ENVELOPE_VERSION
+            || envelope.passkey.algorithm != CANDIDATE_COSE_ES256
             || !(16..=MAX_CREDENTIAL_ID_BYTES).contains(&envelope.passkey.credential_id.len())
         {
             return Err(BackendError::CredentialStateInvalid);
@@ -304,8 +305,7 @@ impl WebauthnBackend for PasskiBackend {
         if response_json.is_empty() || response_json.len() > MAX_RESPONSE_JSON_BYTES {
             return Err(BackendError::InvalidInput);
         }
-        let response: RegistrationCredential =
-            serde_json::from_slice(response_json).map_err(|_| BackendError::InvalidInput)?;
+        // A finish call consumes its server-side handle before parsing untrusted input.
         let pending = self.take_ceremony(ceremony_id)?;
         let (state, user_handle) = match pending {
             PendingCeremony::Registration {
@@ -316,10 +316,15 @@ impl WebauthnBackend for PasskiBackend {
             }
         };
 
+        let response: RegistrationCredential =
+            serde_json::from_slice(response_json).map_err(|_| BackendError::InvalidInput)?;
         let passkey = self
             .relying_party
             .finish_passkey_registration(&response, &state)
             .map_err(|_| BackendError::VerificationFailed)?;
+        if passkey.algorithm != CANDIDATE_COSE_ES256 {
+            return Err(BackendError::VerificationFailed);
+        }
         validate_credential_id(&passkey.credential_id)
             .map_err(|_| BackendError::VerificationFailed)?;
         let envelope = CredentialEnvelope {
@@ -897,6 +902,22 @@ mod tests {
         ));
         assert!(matches!(
             PasskiBackend::decode_envelope(&vec![0; MAX_CREDENTIAL_STATE_BYTES + 1]),
+            Err(BackendError::CredentialStateInvalid)
+        ));
+
+        let unsupported = CredentialEnvelope {
+            version: ENVELOPE_VERSION,
+            user_handle: [0x42; 16],
+            passkey: StoredPasskey {
+                credential_id: vec![0x23; 32],
+                algorithm: -8,
+                ..StoredPasskey::default()
+            },
+        };
+        let unsupported =
+            PasskiBackend::encode_envelope(&unsupported).expect("test envelope encodes");
+        assert!(matches!(
+            PasskiBackend::decode_envelope(&unsupported),
             Err(BackendError::CredentialStateInvalid)
         ));
     }
