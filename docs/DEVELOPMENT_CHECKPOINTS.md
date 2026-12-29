@@ -575,3 +575,13 @@ The manual checkpoint file remains an operator-maintained record, not a Guardian
 5. After remote inspection allowance is available again, inventory local Git checkouts correctly on both machines; preserve dirty work and align local branches only after exact commit comparison.
 
 This checkpoint records evidence and blockers; it does not mark SyntraKey production-ready, rollback-resistant, FIDO-certified, SOC 2 compliant, or merged into `main`.
+
+
+## Development checkpoint — 2026-12-29: Guardian SyntraKey PR ancestry reconciliation
+
+- Guardian `main` remained at `b418b3db1413ec98304f930e9ea97b2f5a5d1756`. Post-merge PR #163 workflows completed successfully, including Guardian CI (stable + Rust 1.88 MSRV), Third-party License Policy, and CodeQL Rust + Actions.
+- GitHub PR readback expanded the SyntraKey ancestry from the most recent #154–#162 tail to the older foundation/store/service/host-provisioning work. The principal chain begins at #119 on `architecture/syntrakey-foundation-b0-amendment`, proceeds through #123–#129, #127, and #132–#150, then reaches the provider/conformance tail #153–#162. Several sibling branches exist; see `docs/SYNTRAKEY_DEVELOPMENT_STATUS.md` for the full parent graph.
+- Child PR base snapshots #149, #150, #151, and #153 were found not to match their named parent PRs' currently reported heads. PR #151 is also reported non-mergeable. These branches require patch comparison and dependency-ordered rebasing; no automatic merge or close is safe.
+- The latest provider/acceptance tail is internally aligned from #154 through #162, but its ancestors are not reconciled to current `main` after #160 and #163. PR #117 dashboard remains a separate draft based on the prior main snapshot.
+- SyntraLang PR #60's graph diagnostic-memory finding is fixed at head `a2ae8d56601568d8d80f256e082f06b7d15d9f06`. The exact-head push workflow `52446873826` passed stable and Rust 1.95.0 format/check/test/Clippy. PR #60 remains draft and unmerged pending PR-level review/supply-chain gates and the PR #59 profile-boundary decision.
+- No Remote Desktop Commander calls were used for this reconciliation. Local checkout presence/dirty state/branch heads remain **UNVERIFIED** until the corrected read-only inventory can be run after the quota reset. No local Git fetch/rebase/checkout or bulk PR close was performed.
