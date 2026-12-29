@@ -1862,16 +1862,13 @@ fn verify_credential_state_snapshots(connection: &Connection) -> Result<(), Stor
         let (credential_id_digest, credential_state, state_version, expected_digest) = row?;
         match (credential_state, expected_digest) {
             (Some(state), Some(expected)) => {
-                let computed = credential_state_snapshot_digest(
-                    &credential_id_digest,
-                    &state,
-                    state_version,
-                )
-                .map_err(|_| {
-                    StoreError::IntegrityCheckFailed(
-                        "credential state snapshot inputs are invalid".to_owned(),
-                    )
-                })?;
+                let computed =
+                    credential_state_snapshot_digest(&credential_id_digest, &state, state_version)
+                        .map_err(|_| {
+                            StoreError::IntegrityCheckFailed(
+                                "credential state snapshot inputs are invalid".to_owned(),
+                            )
+                        })?;
                 if expected.as_slice() != computed.as_ref() {
                     return Err(StoreError::IntegrityCheckFailed(
                         "credential state does not match its latest evidence snapshot".to_owned(),
