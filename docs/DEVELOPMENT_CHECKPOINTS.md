@@ -639,3 +639,12 @@ This checkpoint records evidence and blockers; it does not mark SyntraKey produc
 ## Follow-up clarification — structured adapter ceremony fixtures now verified
 
 The preceding structured-provider source-review checkpoint listed full signed registration/authentication parity, negative algorithm fixtures, and UV/counter/BE/BS semantics as outstanding at that time. That gate was subsequently advanced by PR #157 head `171188ccbbe225e9ced2cfece075c3bf47777f16`: the W3C ES256 `fmt=none` registration and signed assertion fixtures now pass, along with unsupported algorithm, wrong origin, corrupt signature, missing UV, wrong challenge, and counter-reuse rejection. Physical Firefox/Chrome authenticator acceptance using this candidate and production RP-service integration remain open.
+
+## Development checkpoint — 2026-12-29: packed ES256 self-attestation fixture verified
+
+- PR #157 exact head `10edae61ac760afb8433c2184c137c8b3728b9ae` adds a deterministic packed self-attestation registration fixture alongside W3C `fmt=none` and signed ES256 authentication tests. The fixed P-256 key material is test-only under `#[cfg(test)]`.
+- The packed fixture constructs authenticator data with UP+UV+AT, the W3C test AAGUID/credential ID and matching P-256 COSE key, then signs `authenticatorData || SHA256(clientDataJSON)` into CBOR `fmt=packed`, `alg=-7`.
+- The packed-registration fixture passes along with the signed assertion suite and negative cases for unsupported EdDSA registration algorithm, wrong origin, corrupt signature, missing UV, wrong challenge, and signature-counter reuse.
+- Provider run `52463773349` passed stable and Rust 1.99 format/check/tests/Clippy, plus exact-lock cargo-audit 0.22.2, SPDX, and license evidence. Candidate lock: 122 dependencies, SHA-256 `dbb5d20a84494c0914ed75d0c94b41a827c53f044308dca23625834239f2cbea`; artifact #18121365494 (ZIP digest `cb0afdbd31a1d6e020ee2927febe0ea1515bf2d1b3047e7e36097d97ef11d94d`). `pin-project-lite` resolves to 0.2.19.
+- Guardian CI run `52463773321` passed stable and Rust 1.88; license policy `52463773269` and CodeQL Rust/Actions `52463773347` passed.
+- **Status: VERIFIED AS AN ISOLATED PROVIDER EVALUATION, NOT PRODUCTION ACCEPTANCE.** PR #157 remains draft/unmerged and based on a stale parent. Physical Firefox/Chrome acceptance using this provider, production RP-service integration, complete provider-neutral conformance, a service-only Rust 1.99 MSRV decision, upstream NOTICE preservation, and independent review remain outstanding.
