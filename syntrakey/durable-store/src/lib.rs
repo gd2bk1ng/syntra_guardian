@@ -1993,11 +1993,15 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), StoreError> {
         {
             apply_migration_v4(&transaction)?;
         }
-        [(1, checksum_v1), (2, checksum_v2), (3, checksum_v3), (4, checksum_v4)]
-            if checksum_v1.as_slice() == expected_v1.as_ref()
-                && checksum_v2.as_slice() == expected_v2.as_ref()
-                && checksum_v3.as_slice() == expected_v3.as_ref()
-                && checksum_v4.as_slice() == expected_v4.as_ref() => {}
+        [
+            (1, checksum_v1),
+            (2, checksum_v2),
+            (3, checksum_v3),
+            (4, checksum_v4),
+        ] if checksum_v1.as_slice() == expected_v1.as_ref()
+            && checksum_v2.as_slice() == expected_v2.as_ref()
+            && checksum_v3.as_slice() == expected_v3.as_ref()
+            && checksum_v4.as_slice() == expected_v4.as_ref() => {}
         _ => return Err(StoreError::MigrationChecksumMismatch),
     }
     transaction.commit()?;
