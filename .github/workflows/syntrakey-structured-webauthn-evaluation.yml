@@ -72,7 +72,7 @@ jobs:
       - name: Stage candidate bridge for native Firefox acceptance
         run: |
           install -m 0755 "$RUNNER_TEMP/structured-webauthn-browser-target/debug/syntrakey-webauthn-browser-harness" "$RUNNER_TEMP/syntrakey-webauthn-browser-harness"
-          sha256sum "$RUNNER_TEMP/syntrakey-webauthn-browser-harness" > "$RUNNER_TEMP/syntrakey-webauthn-browser-harness.sha256"
+          (cd "$RUNNER_TEMP" && sha256sum syntrakey-webauthn-browser-harness > syntrakey-webauthn-browser-harness.sha256)
 
       - name: Upload native Firefox acceptance bridge
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
