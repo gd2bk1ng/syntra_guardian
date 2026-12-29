@@ -67,7 +67,7 @@ impl PendingCeremony {
         match self {
             Self::Registration { expires_at, .. } | Self::Authentication { expires_at, .. } => {
                 *expires_at
-            },
+            }
         }
     }
 }
