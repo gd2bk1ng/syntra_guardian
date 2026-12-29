@@ -37,6 +37,10 @@ let bridgeExited = false;
 bridge.once("error", (error) => {
   process.stderr.write("Candidate bridge failed to start: " + error.message + "\n");
   bridgeExited = true;
+  if (pendingBridgeResponse) {
+    pendingBridgeResponse.reject(error);
+    pendingBridgeResponse = null;
+  }
 });
 bridge.once("exit", (code) => {
   bridgeExitCode = code;
@@ -75,10 +79,10 @@ function rpc(command) {
       reject(new Error("candidate bridge already has a pending response"));
       return;
     }
-    pendingBridgeResponse = { resolve, reject };
+    const pending = { resolve, reject };
+    pendingBridgeResponse = pending;
     bridge.stdin.write(JSON.stringify(command) + "\n", (error) => {
-      if (error && pendingBridgeResponse) {
-        const pending = pendingBridgeResponse;
+      if (error && pendingBridgeResponse === pending) {
         pendingBridgeResponse = null;
         pending.reject(error);
       }
@@ -347,10 +351,16 @@ const profile = await mkdtemp(join(tmpdir(), "syntrakey-firefox-physical-"));
 let firefox = null;
 let shuttingDown = false;
 
-await new Promise((resolve, reject) => {
-  server.once("error", reject);
-  server.listen(PORT, HOST, resolve);
-});
+try {
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(PORT, HOST, resolve);
+  });
+} catch (error) {
+  await stopChild(bridge);
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  throw error;
+}
 
 function stopChild(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) {
