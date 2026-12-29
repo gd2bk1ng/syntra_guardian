@@ -102,7 +102,7 @@ This is isolated provider test evidence, not physical authenticator/browser acce
 No provider is currently selected for production. The durable store, RP-service protocol, authorization policy, and credential-state persistence must remain independent of any concrete WebAuthn library.
 
 
-The `structured-webauthn` 0.1.1 evaluation candidate has positive exact-lock audit and license evidence, but remains evaluation-only. The adapter explicitly narrows the registration algorithm list to ES256 and rejects non-P-256 credential keys; full signed ceremony and physical authenticator acceptance are still missing.
+The `structured-webauthn` 0.1.1 evaluation candidate has positive exact-lock audit and license evidence, but remains evaluation-only. The adapter explicitly narrows the registration algorithm list to ES256 and rejects non-P-256 credential keys. The current PR #157 head now passes W3C ES256 `fmt=none` registration and signed-assertion fixtures plus negative algorithm/origin/signature/UV/challenge/counter tests; physical Firefox/Chrome acceptance using this provider remains outstanding.
 
 ## Durable-store and security boundaries
 
