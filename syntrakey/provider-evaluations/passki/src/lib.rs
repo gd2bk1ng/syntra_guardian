@@ -797,10 +797,8 @@ mod tests {
 
     #[test]
     fn forged_es256_signature_is_rejected_and_cannot_be_retried() {
-        let backend =
-            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
-        let (credential_state, signing_key, credential_id) =
-            es256_test_credential_state(0);
+        let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) = es256_test_credential_state(0);
         let start = backend
             .start_authentication(&credential_state)
             .expect("authentication challenge starts");
