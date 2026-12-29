@@ -363,12 +363,14 @@ try {
 }
 
 function stopChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) {
+  if (!child || child.closed) {
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    child.once("exit", resolve);
-    child.kill("SIGTERM");
+    child.once("close", resolve);
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM");
+    }
     const timer = setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null) {
         child.kill("SIGKILL");
