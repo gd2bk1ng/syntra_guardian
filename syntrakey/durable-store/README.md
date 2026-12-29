@@ -18,19 +18,19 @@ This package is the isolated, single-host SQLite persistence foundation for Synt
 - `initialize_new` requires a completely empty state directory and refuses to overwrite any existing database or unexpected contents. It is a bootstrap API, not a service-startup fallback; its caller must establish the independent trust/anti-rollback anchor first.
 - Rejects a database symlink, non-regular file, unexpected owner, or group/other file permissions.
 - Verifies WAL mode, synchronous=FULL, foreign keys, and trusted_schema=OFF.
-- Refuses to return a usable store until SQLite integrity and the complete local evidence chain have been verified on every open/initialization. This detects internal corruption/tampering, not database rollback or whole-store replacement without an independent anchor.
-- Applies checksummed, transactional schema migrations v1 through v3.
+- Refuses to return a usable store until SQLite integrity, the complete local evidence chain, and current credential-state snapshots have been verified on every open/initialization. Credential registration and each successful state update append a versioned, domain-separated snapshot digest to the evidence chain; open-time verification compares the current credential-state BLOB and state version with the latest snapshot. This detects a changed credential-state row when its snapshot is left unchanged, but does not resist a database writer who can rewrite the row, snapshot, and unkeyed chain together.
+- Applies checksummed, transactional schema migrations v1 through v4. Migration v4 adds a no-delete credential guard and backfills one snapshot for each legacy credential with non-null state.
 - Provides narrow typed principal/credential registration and server-bound authentication-challenge creation.
-- Commits a cryptographically verified authentication result in one IMMEDIATE transaction: conditional challenge consumption, credential state/counter/version update on allow, allow/deny event insertion, and append-only evidence-chain insertion.
+- Commits a cryptographically verified authentication result in one IMMEDIATE transaction: conditional challenge consumption, credential state/counter/version update on allow, allow/deny event insertion, credential-state snapshot insertion on allow, and append-only evidence-chain insertion.
 - Records verified-but-policy-denied assertions as one-shot denials without mutating credential state.
 - Enforces trust-epoch advancement on principal/credential revocation and prevents grants from referencing denial events.
 - Exposes integrity inspection, but no raw connection or arbitrary SQL.
 
 ## Explicit limitations
 
-This is not yet a production authorization store. The authentication commit does not issue grants or authorize operations. The crate is connected to the non-authorizing RP-service startup path for existing-store inspection only. It is not connected to browser ingress, an approval UI, Guardian's agent channel, or any side-effect adapter. No bootstrap utility currently calls `initialize_new`. Approval evidence, grant issuance/revocation, operation reservations, full evidence-chain verification, backup/restore, anti-rollback anchoring, and external trust anchoring remain separate gates.
+This is not yet a production authorization store. The authentication commit does not issue grants or authorize operations. The crate is connected to the non-authorizing RP-service startup path for existing-store inspection only. It is not connected to browser ingress, an approval UI, Guardian's agent channel, or any side-effect adapter. No bootstrap utility currently calls `initialize_new`. Approval evidence, grant issuance/revocation, operation reservations, full evidence-chain verification against an independent anchor, backup/restore, anti-rollback anchoring, and external trust anchoring remain separate gates.
 
-A successful SQLite integrity check does not prove freshness or anti-rollback. WAL/FULL settings do not by themselves prove power-loss durability on every filesystem or storage device. Supported filesystem validation and crash/power-loss testing remain separate gates.
+A successful SQLite integrity check and the unkeyed evidence/snapshot checks do not prove freshness or anti-rollback. Migration v4's first snapshot for a pre-v4 credential is a baseline of the state present at migration time; it does not retroactively prove that the legacy BLOB was authentic before upgrade. Existing credentials should be validated through an independently trusted process before being treated as trusted after migration when tampering is plausible. A database writer able to replace the full database and recompute its unkeyed chain remains outside this protection. WAL/FULL settings do not by themselves prove power-loss durability on every filesystem or storage device. Supported filesystem validation and crash/power-loss testing remain separate gates.
 
 ## Build
 
