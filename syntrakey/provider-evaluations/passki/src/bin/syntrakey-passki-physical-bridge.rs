@@ -23,7 +23,10 @@ fn ceremony_id_from_value(value: Option<&Value>) -> Result<CeremonyId, BackendEr
     }
 
     let mut bytes = [0_u8; 32];
-    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+    for (index, pair) in value.as_bytes().chunks(2).enumerate() {
+        if pair.len() != 2 {
+            return Err(BackendError::InvalidInput);
+        }
         let pair = std::str::from_utf8(pair).map_err(|_| BackendError::InvalidInput)?;
         bytes[index] = u8::from_str_radix(pair, 16).map_err(|_| BackendError::InvalidInput)?;
     }
