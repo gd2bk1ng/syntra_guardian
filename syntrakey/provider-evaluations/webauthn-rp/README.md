@@ -4,6 +4,10 @@ Status: IN PROGRESS / evaluation-only.
 
 This crate is an isolated candidate probe for the exact webauthn_rp 0.3.0 release. It is deliberately not referenced by the RP service, Guardian, or durable store. No existing credentials are read or modified.
 
+## Security audit status
+
+The evaluation workflow now runs the pinned RustSec auditor (cargo-audit 0.22.2) against the exact candidate Cargo.lock generated for this isolated package. Treat any advisory as a provider-selection blocker until it is either fixed by a compatible dependency update or explicitly assessed with a narrowly scoped, time-bounded security exception under project policy. Do not suppress advisories merely to make the probe green.
+
 ## What the first probe checks
 
 - Exact upstream package version and declared project MSRV compatibility (Rust 1.88+).
