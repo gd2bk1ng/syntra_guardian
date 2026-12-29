@@ -4,10 +4,12 @@ on:
   pull_request:
     paths:
       - "syntrakey/provider-evaluations/passki/**"
+      - ".github/workflows/syntrakey-passki-provider-evaluation.yml"
   push:
     branches: [main]
     paths:
       - "syntrakey/provider-evaluations/passki/**"
+      - ".github/workflows/syntrakey-passki-provider-evaluation.yml"
 
 permissions:
   contents: read
@@ -86,6 +88,37 @@ jobs:
 
       - name: Clippy
         run: cargo +${{ matrix.toolchain }} clippy --manifest-path syntrakey/provider-evaluations/passki/Cargo.toml --all-targets --locked -- -D warnings
+
+      - name: Validate Firefox physical harness JavaScript
+        if: matrix.toolchain == 'stable'
+        run: |
+          node --check syntrakey/provider-evaluations/passki/tests/physical-firefox/physical-firefox.js
+          node --check syntrakey/provider-evaluations/passki/tests/physical-firefox/physical-firefox.mjs
+
+      - name: Build memory-only Passki physical bridge
+        if: matrix.toolchain == 'stable'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/passki-physical-target
+        run: cargo +stable build --manifest-path syntrakey/provider-evaluations/passki/Cargo.toml --bin syntrakey-passki-physical-bridge --locked
+
+      - name: Package Passki physical bridge and checksum
+        if: matrix.toolchain == 'stable'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/passki-physical-target
+        run: |
+          mkdir -p "$RUNNER_TEMP/passki-physical-bridge"
+          install -m 0755 "$CARGO_TARGET_DIR/debug/syntrakey-passki-physical-bridge" "$RUNNER_TEMP/passki-physical-bridge/syntrakey-passki-physical-bridge"
+          cd "$RUNNER_TEMP/passki-physical-bridge"
+          sha256sum syntrakey-passki-physical-bridge > syntrakey-passki-physical-bridge.sha256
+
+      - name: Upload Passki physical acceptance bridge
+        if: matrix.toolchain == 'stable' && success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: syntrakey-passki-physical-bridge
+          path: ${{ runner.temp }}/passki-physical-bridge/*
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Preserve candidate lockfile
         if: always()
