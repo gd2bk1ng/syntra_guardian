@@ -1874,10 +1874,7 @@ fn credential_record_snapshot_digest(
         || record.state_version <= 0
         || record.revoked_at.is_some_and(|value| value < 0)
         || record.created_at < 0
-        || record
-            .credential_state
-            .as_ref()
-            .is_some_and(Vec::is_empty)
+        || record.credential_state.as_ref().is_some_and(Vec::is_empty)
     {
         return Err(StoreError::InvalidInput("credential record snapshot"));
     }
@@ -2144,9 +2141,8 @@ fn apply_migration_v4(transaction: &rusqlite::Transaction<'_>) -> Result<(), Sto
     transaction.execute_batch(MIGRATION_V4)?;
 
     let credentials = {
-        let mut statement = transaction.prepare(
-            "SELECT credential_id_digest FROM credentials ORDER BY credential_id",
-        )?;
+        let mut statement = transaction
+            .prepare("SELECT credential_id_digest FROM credentials ORDER BY credential_id")?;
         let rows = statement.query_map([], |row| row.get::<_, Vec<u8>>(0))?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
@@ -2227,13 +2223,7 @@ mod tests {
         backup_state: i64,
         sign_count: i64,
     ) -> rusqlite::Result<()> {
-        insert_credential_named(
-            connection,
-            "c1",
-            backup_eligible,
-            backup_state,
-            sign_count,
-        )
+        insert_credential_named(connection, "c1", backup_eligible, backup_state, sign_count)
     }
 
     fn insert_credential_named(
@@ -3747,9 +3737,7 @@ mod tests {
         let connection = store.connection.lock().expect("connection lock");
         insert_principal(&connection);
         insert_credential(&connection, 1, 1, i64::from(u32::MAX)).expect("maximum u32 counter");
-        assert!(
-            insert_credential_named(&connection, "c2", 1, 1, i64::from(u32::MAX) + 1).is_err()
-        );
+        assert!(insert_credential_named(&connection, "c2", 1, 1, i64::from(u32::MAX) + 1).is_err());
         assert!(insert_credential_named(&connection, "c3", 1, 1, -1).is_err());
     }
 
