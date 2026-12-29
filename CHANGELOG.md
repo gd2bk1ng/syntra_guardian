@@ -12,6 +12,7 @@ All notable changes to Syntra Guardian will be documented here.
 - Reproduce the exact-lock RustSec audit for `webauthn_rp 0.3.0` and block the currently resolved candidate on three advisories (RUSTSEC-2026-0387, RUSTSEC-2026-0620, RUSTSEC-2023-0071); no advisories are waived.
 - Record the separate positive exact-lock audit/SPDX results and ES256-only adapter control for `structured-webauthn 0.1.1`, while retaining its Rust 1.99, signed-ceremony, and physical-browser adoption gates.
 - Add passing isolated W3C ES256 registration and signed-authentication fixtures for the structured provider, including unsupported-algorithm/origin/signature/UV/challenge rejection and signature-counter rollback tests; exact 122-dependency candidate audit and all CI/CodeQL checks pass.
+- Add packed ES256 self-attestation registration coverage using the public W3C P-256 test vector; the complete exact-head provider, Guardian MSRV, license, RustSec, SPDX, and CodeQL checks pass.
 
 - Add source installation, upgrade, and removal guidance, including the trusted-base prerequisites and current platform/release limitations.
 - Align crate package metadata with the currently implemented read-only pull-request review capability.
