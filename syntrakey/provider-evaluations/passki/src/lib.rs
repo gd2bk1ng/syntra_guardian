@@ -745,55 +745,57 @@ mod tests {
         flags: u8,
         forge_signature: bool,
     ) -> Vec<u8> {
-        signed_es256_assertion_with_binding(
+        signed_es256_assertion_with_binding(SignedAssertionInput {
             challenge,
             signing_key,
             credential_id,
             counter,
             flags,
             forge_signature,
-            "localhost",
-            "http://localhost:5000",
-        )
+            rp_id: "localhost",
+            origin: "http://localhost:5000",
+        })
     }
 
-    fn signed_es256_assertion_with_binding(
-        challenge: &[u8],
-        signing_key: &p256::ecdsa::SigningKey,
-        credential_id: &[u8],
+    struct SignedAssertionInput<'a> {
+        challenge: &'a [u8],
+        signing_key: &'a p256::ecdsa::SigningKey,
+        credential_id: &'a [u8],
         counter: u32,
         flags: u8,
         forge_signature: bool,
-        rp_id: &str,
-        origin: &str,
-    ) -> Vec<u8> {
+        rp_id: &'a str,
+        origin: &'a str,
+    }
+
+    fn signed_es256_assertion_with_binding(input: SignedAssertionInput<'_>) -> Vec<u8> {
         use p256::ecdsa::signature::Signer;
         use sha2::{Digest, Sha256};
 
-        let mut authenticator_data = Sha256::digest(rp_id.as_bytes()).to_vec();
-        authenticator_data.push(flags);
-        authenticator_data.extend_from_slice(&counter.to_be_bytes());
+        let mut authenticator_data = Sha256::digest(input.rp_id.as_bytes()).to_vec();
+        authenticator_data.push(input.flags);
+        authenticator_data.extend_from_slice(&input.counter.to_be_bytes());
 
         let client_data = serde_json::to_vec(&serde_json::json!({
             "type": "webauthn.get",
-            "challenge": URL_SAFE_NO_PAD.encode(challenge),
-            "origin": origin,
+            "challenge": URL_SAFE_NO_PAD.encode(input.challenge),
+            "origin": input.origin,
             "crossOrigin": false
         }))
         .expect("client data serializes");
 
         let mut signed_data = authenticator_data.clone();
         signed_data.extend_from_slice(&Sha256::digest(&client_data));
-        let signature: p256::ecdsa::Signature = signing_key.sign(&signed_data);
+        let signature: p256::ecdsa::Signature = input.signing_key.sign(&signed_data);
         let mut signature_bytes = signature.to_der().as_bytes().to_vec();
-        if forge_signature {
+        if input.forge_signature {
             let last = signature_bytes.len() - 1;
             signature_bytes[last] ^= 0x01;
         }
 
         serde_json::to_vec(&serde_json::json!({
-            "id": URL_SAFE_NO_PAD.encode(credential_id),
-            "rawId": URL_SAFE_NO_PAD.encode(credential_id),
+            "id": URL_SAFE_NO_PAD.encode(input.credential_id),
+            "rawId": URL_SAFE_NO_PAD.encode(input.credential_id),
             "type": "public-key",
             "response": {
                 "clientDataJSON": URL_SAFE_NO_PAD.encode(client_data),
@@ -866,16 +868,16 @@ mod tests {
         let start = backend
             .start_authentication(&credential_state)
             .expect("authentication challenge starts");
-        let response = signed_es256_assertion_with_binding(
-            start.challenge.as_bytes(),
-            &signing_key,
-            &credential_id,
-            1,
-            0x01 | 0x04,
-            false,
-            "localhost",
-            "https://attacker.example",
-        );
+        let response = signed_es256_assertion_with_binding(SignedAssertionInput {
+            challenge: start.challenge.as_bytes(),
+            signing_key: &signing_key,
+            credential_id: &credential_id,
+            counter: 1,
+            flags: 0x01 | 0x04,
+            forge_signature: false,
+            rp_id: "localhost",
+            origin: "https://attacker.example",
+        });
         assert!(matches!(
             backend.finish_authentication(start.ceremony_id, &credential_state, &response),
             Err(BackendError::VerificationFailed)
@@ -891,16 +893,16 @@ mod tests {
         let start = backend
             .start_authentication(&credential_state)
             .expect("authentication challenge starts");
-        let response = signed_es256_assertion_with_binding(
-            start.challenge.as_bytes(),
-            &signing_key,
-            &credential_id,
-            1,
-            0x01 | 0x04,
-            false,
-            "attacker.example",
-            "http://localhost:5000",
-        );
+        let response = signed_es256_assertion_with_binding(SignedAssertionInput {
+            challenge: start.challenge.as_bytes(),
+            signing_key: &signing_key,
+            credential_id: &credential_id,
+            counter: 1,
+            flags: 0x01 | 0x04,
+            forge_signature: false,
+            rp_id: "attacker.example",
+            origin: "http://localhost:5000",
+        });
         assert!(matches!(
             backend.finish_authentication(start.ceremony_id, &credential_state, &response),
             Err(BackendError::VerificationFailed)
