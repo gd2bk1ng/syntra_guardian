@@ -20,6 +20,7 @@ use passki::{
     StoredPasskey, UserVerificationRequirement,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::Value;
 use syntrakey_webauthn_backend_api::{
     AuthenticationVerification, BackendError, CeremonyId, CeremonyStart, ChallengeBytes,
@@ -501,7 +502,7 @@ fn validate_credential_id(credential_id: &[u8]) -> Result<(), BackendError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use p256::elliptic_curve::sec1::ToEncodedPoint;
+    use p256::elliptic_curve::sec1::ToSec1Point;
     use syntrakey_webauthn_backend_api::UserHandle;
     use syntrakey_webauthn_provider_conformance::{
         check_cancel_is_idempotent, check_malformed_registration_rejected,
@@ -683,7 +684,7 @@ mod tests {
     ) -> (Vec<u8>, p256::ecdsa::SigningKey, Vec<u8>) {
         let signing_key = p256::ecdsa::SigningKey::from_slice(&[7_u8; 32])
             .expect("deterministic P-256 test key");
-        let encoded_point = signing_key.verifying_key().to_encoded_point(false);
+        let encoded_point = signing_key.verifying_key().to_sec1_point(false);
         let mut cose_key = Vec::new();
         let key = ciborium::Value::Map(vec![
             (
@@ -710,13 +711,11 @@ mod tests {
         ciborium::into_writer(&key, &mut cose_key).expect("COSE key encodes");
 
         let credential_id = vec![0x23; 32];
-        let passkey = StoredPasskey {
-            credential_id: credential_id.clone(),
-            public_key: cose_key,
-            counter,
-            algorithm: CANDIDATE_COSE_ES256,
-            ..StoredPasskey::default()
-        };
+        let mut passkey = StoredPasskey::default();
+        passkey.credential_id = credential_id.clone();
+        passkey.public_key = cose_key;
+        passkey.counter = counter;
+        passkey.algorithm = CANDIDATE_COSE_ES256;
         let envelope = CredentialEnvelope {
             version: ENVELOPE_VERSION,
             user_handle: [0x42; 16],
@@ -905,14 +904,13 @@ mod tests {
             Err(BackendError::CredentialStateInvalid)
         ));
 
+        let mut unsupported_passkey = StoredPasskey::default();
+        unsupported_passkey.credential_id = vec![0x23; 32];
+        unsupported_passkey.algorithm = -8;
         let unsupported = CredentialEnvelope {
             version: ENVELOPE_VERSION,
             user_handle: [0x42; 16],
-            passkey: StoredPasskey {
-                credential_id: vec![0x23; 32],
-                algorithm: -8,
-                ..StoredPasskey::default()
-            },
+            passkey: unsupported_passkey,
         };
         let unsupported =
             PasskiBackend::encode_envelope(&unsupported).expect("test envelope encodes");
