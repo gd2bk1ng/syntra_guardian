@@ -10,6 +10,7 @@ const authenticateButton = document.getElementById("authenticate");
 let pendingRegistration = null;
 let pendingAuthentication = null;
 let registrationComplete = false;
+let hardwareCredentialReturned = false;
 let busy = false;
 
 function report(message) {
@@ -24,7 +25,7 @@ function addResult(label, value) {
 
 function setBusy(value) {
   busy = value;
-  prepareRegistrationButton.disabled = value;
+  prepareRegistrationButton.disabled = value || registrationComplete || hardwareCredentialReturned || !!pendingRegistration;
   createRegistrationButton.disabled = value || !pendingRegistration;
   prepareAuthenticationButton.disabled = value || !registrationComplete;
   authenticateButton.disabled = value || !pendingAuthentication;
@@ -141,6 +142,7 @@ createRegistrationButton.addEventListener("click", async () => {
     if (!credential) {
       throw new Error("Firefox returned no credential");
     }
+    hardwareCredentialReturned = true;
 
     const finished = await api("/api/finish-registration", {
       ceremony_id: prepared.ceremony_id,
@@ -164,7 +166,11 @@ createRegistrationButton.addEventListener("click", async () => {
       }
     }
     pendingRegistration = null;
-    report("Physical registration did not complete: " + error.message + ". Prepare a fresh attempt to retry.");
+    if (hardwareCredentialReturned) {
+      report("Firefox returned a physical credential, but candidate-provider acceptance failed: " + error.message + ". The YubiKey may now contain that resident credential. Do not retry registration until the key's credential list has been inspected.");
+    } else {
+      report("Physical registration did not complete: " + error.message + ". No credential was returned to Firefox; you may prepare a fresh attempt.");
+    }
   } finally {
     setBusy(false);
   }
