@@ -1,7 +1,7 @@
 # SyntraKey durable-state security audit
 
 **Date:** 2026-12-28 / 2026-12-29 UTC  
-**Status:** Source review updated for draft PR #162. Full credential-record snapshot binding and schema-v4 migration are implemented in the proposed branch but remain IN PROGRESS pending exact-head CI and regression verification. Independent anti-rollback remains BLOCKED / NOT IMPLEMENTED.
+**Status:** Draft PR #162's full credential-record snapshot implementation and schema-v4 migration are VERIFIED by the durable-store Rust 1.89/stable format, check, test, Clippy, and audit workflow. Guardian CI, CodeQL, Debian 13 systemd acceptance, and third-party License Policy also passed at the reviewed checkpoint. The Rust 1.89 RP-service format/check/test/Clippy lane passed. The stable RP-service license gate remains BLOCKED by the existing MPL-2.0 `webauthn-rs` dependency chain; no allowlist exception was added. Independent anti-rollback remains BLOCKED / NOT IMPLEMENTED.
 
 ## Scope and reviewed checkpoints
 
@@ -53,14 +53,14 @@ Draft PR #162, `hardening/syntrakey-verified-store-open-20261228`, is stacked on
 - After migrations, the store constructs a private handle, runs SQLite `integrity_check`, verifies the complete local evidence chain, then verifies that each complete credential row matches its latest versioned record snapshot before returning it.
 - Any failure returns an error and no usable handle.
 - RP-service startup no longer repeats the same O(n) scans.
-- Regression tests: corrupt an evidence row and verify `open_existing` rejects it; tamper with a credential-state BLOB without changing the snapshot; test v3-to-v4 snapshot backfill; and reject a modified v4 migration checksum.
+- Regression tests: corrupt an evidence row and verify `open_existing` rejects it; tamper with complete credential-record fields without changing the snapshot (provider-state bytes, sign counter, backup flags, public key, and revocation field); test v3-to-v4 full-record snapshot backfill for both populated and null provider-state rows; enforce the 256-character credential identifier limit; and reject a modified v4 migration checksum.
 - README explicitly distinguishes current-state snapshot verification from full-database rewrite, freshness, and anti-rollback. Legacy v3 credentials are given an initial full-record snapshot during migration; this is not a retroactive authenticity proof.
 
 Latest reviewed source checkpoint: `f58e5b2eb139d0cc2f5ff11484f1c687139537f3` (PR #162 head at this audit update). The schema-v4 full-record snapshot implementation, v3-to-v4 backfill, checksum regression, and Rust 1.89/stable durable-store format/check/test/clippy/audit workflow are VERIFIED. Guardian CI, CodeQL, Debian 13 systemd acceptance, and third-party License Policy passed at this head. The Rust 1.89 RP-service format/check/test/clippy matrix also passed. The stable RP-service dependency-license gate remains BLOCKED by existing MPL-2.0 dependencies in the `webauthn-rs` chain; no allowlist exception was added. Independent anti-rollback/freshness anchoring remains BLOCKED / NOT IMPLEMENTED.
 
 ## Next gated work
 
-1. Verify PR #162 exact-head Rust 1.89 formatting, checks, tests, Clippy, Guardian CI, license policy, and CodeQL.
+1. Preserve PR #162 as a draft while the stable RP-service MPL-2.0 dependency decision remains unresolved; the durable-store, Guardian CI, CodeQL, Debian 13, and license-policy checks have passed at the reviewed checkpoint, while the RP-service Rust 1.89 lane is green and the stable license gate is not.
 2. Preserve the PR as draft until all exact-head checks pass and the diff is reviewed.
 3. Design the independent anchor interface and failure/recovery state machine against the existing anti-rollback document. First establish supported hardware and trust boundaries on the actual Debian 13 target; do not assume TPM2 or another anchor is available.
 4. Prove complete evidence coverage for every security-relevant state mutation before anchoring a digest.
