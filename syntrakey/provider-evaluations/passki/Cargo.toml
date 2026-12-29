@@ -21,4 +21,7 @@ uuid = { version = "1", features = ["v4"] }
 path = "../../backend-api"
 
 [dev-dependencies]
+ciborium = "0.2"
+p256 = { version = "0.14", features = ["ecdsa"] }
+sha2 = "0.11"
 syntrakey-webauthn-provider-conformance = { path = "../../provider-conformance" }
