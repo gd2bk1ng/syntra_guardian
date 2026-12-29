@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>SyntraKey Physical Firefox Acceptance</title>
+  <style>
+    :root { font: 16px/1.5 system-ui, sans-serif; color-scheme: light dark; }
+    body { max-width: 760px; margin: 2rem auto; padding: 0 1rem 3rem; }
+    h1 { line-height: 1.15; }
+    .notice { border: 1px solid currentColor; border-radius: 10px; padding: 1rem; }
+    .actions { display: grid; gap: .75rem; margin: 1.5rem 0; }
+    button { min-height: 48px; padding: .75rem 1rem; font: inherit; text-align: left; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    #status { white-space: pre-wrap; border-radius: 10px; padding: 1rem; background: Canvas; border: 1px solid GrayText; min-height: 5rem; }
+    #results { padding-left: 1.25rem; }
+    small { overflow-wrap: anywhere; }
+  </style>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <h1>SyntraKey Physical Firefox Acceptance</h1>
+  <p>This isolated test sends real Firefox WebAuthn responses to the structured-webauthn evaluation provider.</p>
+
+  <section class="notice">
+    <strong>Hardware safety</strong>
+    <p>Use your YubiKey's existing PIN only in Firefox's local authenticator prompt. Never enter it in this page or send it to ChatGPT. Touch the key when it flashes.</p>
+    <p>This test creates a separate candidate-provider test credential. The candidate credential state stays in this process's memory and is not installed in SyntraKey or the RP service.</p>
+  </section>
+
+  <h2>Test sequence</h2>
+  <ol>
+    <li>Prepare registration, then create the candidate test credential using the YubiKey.</li>
+    <li>Prepare two independent authentication challenges, then sign the first challenge using the YubiKey.</li>
+    <li>Submit that same signed assertion to the wrong challenge, then the correct one, then replay it. The provider must reject the wrong challenge and replay.</li>
+  </ol>
+
+  <div class="actions">
+    <button id="prepare-registration" type="button">1. Prepare registration</button>
+    <button id="create-registration" type="button" disabled>2. Create credential with YubiKey</button>
+    <button id="prepare-authentication" type="button" disabled>3. Prepare authentication challenges</button>
+    <button id="authenticate" type="button" disabled>4. Sign and verify with YubiKey</button>
+  </div>
+
+  <h2>Live status</h2>
+  <pre id="status" role="status" aria-live="polite">Connecting to the local test bridge…</pre>
+
+  <h2>Verified results</h2>
+  <ul id="results"></ul>
+
+  <p><small>Close Firefox and stop the terminal process to discard the in-memory candidate credential state. The separate test credential remains stored on the YubiKey unless you remove it locally. Do not delete the earlier low-level device-test credential as part of this test.</small></p>
+</body>
+</html>
