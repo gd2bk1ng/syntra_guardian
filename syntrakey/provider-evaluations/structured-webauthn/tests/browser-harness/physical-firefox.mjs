@@ -5,7 +5,7 @@
  */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -23,9 +23,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 if (!HARNESS_BIN) {
   throw new Error("HARNESS_BIN must point to the test-only Rust bridge binary");
 }
-await import("node:fs/promises").then(({ access }) =>
-  access(HARNESS_BIN, constants.X_OK),
-);
+await access(HARNESS_BIN, constants.X_OK);
 
 const pageHtml = await readFile(join(HERE, "physical-firefox.html"), "utf8");
 const pageJs = await readFile(join(HERE, "physical-firefox.js"), "utf8");
@@ -110,11 +108,16 @@ async function readJson(request) {
     }
     chunks.push(chunk);
   }
+  let value;
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
     throw new Error("request body is not valid JSON");
   }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("request body must be a JSON object");
+  }
+  return value;
 }
 
 function validCeremonyId(value) {
