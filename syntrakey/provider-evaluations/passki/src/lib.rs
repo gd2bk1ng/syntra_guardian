@@ -605,8 +605,7 @@ mod tests {
 
     #[test]
     fn captured_yubikey_5_registration_fixture_is_accepted() {
-        let backend =
-            PasskiBackend::new("localhost", "http://localhost:5000").expect("fixture RP");
+        let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("fixture RP");
         // The captured YubiKey 5 fixture carries UP and UV flags, so it
         // exercises the same required-user-verification policy as the adapter.
         let fixture: Value = serde_json::from_str(include_str!(
@@ -656,9 +655,7 @@ mod tests {
             }
         }
 
-        let credential = fixture
-            .get("credential")
-            .expect("credential object");
+        let credential = fixture.get("credential").expect("credential object");
         let expected_id = URL_SAFE_NO_PAD
             .decode(
                 credential["rawId"]
@@ -678,11 +675,9 @@ mod tests {
         assert_eq!(envelope.user_handle, [0x42; 16]);
     }
 
-    fn es256_test_credential_state(
-        counter: u32,
-    ) -> (Vec<u8>, p256::ecdsa::SigningKey, Vec<u8>) {
-        let signing_key = p256::ecdsa::SigningKey::from_slice(&[7_u8; 32])
-            .expect("deterministic P-256 test key");
+    fn es256_test_credential_state(counter: u32) -> (Vec<u8>, p256::ecdsa::SigningKey, Vec<u8>) {
+        let signing_key =
+            p256::ecdsa::SigningKey::from_slice(&[7_u8; 32]).expect("deterministic P-256 test key");
         let encoded_point = signing_key.verifying_key().to_sec1_point(false);
         let mut cose_key = Vec::new();
         let key = ciborium::Value::Map(vec![
@@ -776,10 +771,8 @@ mod tests {
 
     #[test]
     fn verifies_signed_es256_assertion_with_required_user_verification() {
-        let backend =
-            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
-        let (credential_state, signing_key, credential_id) =
-            es256_test_credential_state(0);
+        let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) = es256_test_credential_state(0);
         let start = backend
             .start_authentication(&credential_state)
             .expect("authentication challenge starts");
@@ -797,9 +790,8 @@ mod tests {
             .expect("valid ES256 signature and UV flag verify");
         assert!(verified.user_verified());
         assert_eq!(verified.sign_count(), 1);
-        let updated =
-            PasskiBackend::decode_envelope(verified.updated_credential_state())
-                .expect("updated envelope");
+        let updated = PasskiBackend::decode_envelope(verified.updated_credential_state())
+            .expect("updated envelope");
         assert_eq!(updated.passkey.counter, 1);
     }
 
@@ -844,9 +836,8 @@ mod tests {
         use std::sync::{Arc, Barrier};
         use std::thread;
 
-        let backend = Arc::new(
-            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP"),
-        );
+        let backend =
+            Arc::new(PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP"));
         let (credential_state, signing_key, credential_id) = es256_test_credential_state(0);
         let start = backend
             .start_authentication(&credential_state)
@@ -883,10 +874,7 @@ mod tests {
         assert_eq!(
             results
                 .iter()
-                .filter(|result| matches!(
-                    result,
-                    Err(BackendError::CeremonyNotFoundOrExpired)
-                ))
+                .filter(|result| matches!(result, Err(BackendError::CeremonyNotFoundOrExpired)))
                 .count(),
             1
         );
