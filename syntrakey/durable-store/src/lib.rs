@@ -747,10 +747,11 @@ impl DurableStore {
             sqlite_version,
         };
         // Never hand a caller a writable store until SQLite structure,
-        // the evidence chain, and credential-state snapshots have been checked.
+        // the evidence chain, and complete credential-record snapshots have been checked.
         // This does not establish freshness or protect against rollback without an anchor.
         store.integrity_check()?;
         store.verify_evidence_chain()?;
+        store.verify_credential_record_snapshots()?;
         Ok(store)
     }
 
@@ -899,11 +900,10 @@ impl DurableStore {
             payload_digest.as_ref(),
             registration.created_at,
         )?;
-        append_credential_state_snapshot(
+        append_credential_record_snapshot(
             &transaction,
             registration.credential_id_digest.as_slice(),
-            &registration.credential_state,
-            1,
+            &event_id,
             registration.created_at,
         )?;
         transaction.commit()?;
@@ -984,6 +984,12 @@ impl DurableStore {
             "credential_revoked",
             &credential_id,
             payload_digest.as_ref(),
+            revoked_at,
+        )?;
+        append_credential_record_snapshot(
+            &transaction,
+            credential_id_digest.as_slice(),
+            &event_id,
             revoked_at,
         )?;
         transaction.commit()?;
@@ -1514,15 +1520,10 @@ impl DurableStore {
             commit.created_at,
         )?;
         if outcome.0 == "allow" {
-            let next_state_version = commit
-                .expected_credential_state_version
-                .checked_add(1)
-                .ok_or(StoreError::InvalidInput("credential state version"))?;
-            append_credential_state_snapshot(
+            append_credential_record_snapshot(
                 &transaction,
                 credential_digest,
-                &commit.verified.credential_state,
-                next_state_version,
+                &commit.event_id,
                 commit.created_at,
             )?;
         }
@@ -1619,8 +1620,15 @@ impl DurableStore {
                 StoreError::IntegrityCheckFailed("evidence sequence overflow".to_owned())
             })?;
         }
-        verify_credential_state_snapshots(&connection)?;
         Ok(head)
+    }
+
+    fn verify_credential_record_snapshots(&self) -> Result<(), StoreError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| StoreError::Unavailable)?;
+        verify_credential_record_snapshots(&connection)
     }
 
     /// Run SQLite's structural integrity check. This does not prove freshness
@@ -1792,10 +1800,25 @@ fn append_evidence_event(
     Ok(())
 }
 
-fn credential_state_entity_key(credential_id_digest: &[u8]) -> Result<String, StoreError> {
+#[derive(Debug)]
+struct CredentialRecordSnapshot {
+    credential_id: String,
+    principal_id: String,
+    credential_id_digest: Vec<u8>,
+    public_key: Vec<u8>,
+    sign_count: i64,
+    backup_eligible: i64,
+    backup_state: i64,
+    state_version: i64,
+    revoked_at: Option<i64>,
+    created_at: i64,
+    credential_state: Option<Vec<u8>>,
+}
+
+fn credential_record_entity_key(credential_id_digest: &[u8]) -> Result<String, StoreError> {
     if credential_id_digest.len() != 32 {
         return Err(StoreError::IntegrityCheckFailed(
-            "credential state snapshot identifier is invalid".to_owned(),
+            "credential record snapshot identifier is invalid".to_owned(),
         ));
     }
     Ok(credential_id_digest
@@ -1804,83 +1827,162 @@ fn credential_state_entity_key(credential_id_digest: &[u8]) -> Result<String, St
         .collect())
 }
 
-fn credential_state_snapshot_digest(
+fn load_credential_record_snapshot(
+    connection: &Connection,
     credential_id_digest: &[u8],
-    credential_state: &[u8],
-    state_version: i64,
+) -> Result<CredentialRecordSnapshot, StoreError> {
+    connection
+        .query_row(
+            r#"SELECT credential_id, principal_id, credential_id_digest, public_key,
+                      sign_count, backup_eligible, backup_state, state_version,
+                      revoked_at, created_at, credential_state
+               FROM credentials WHERE credential_id_digest = ?1"#,
+            params![credential_id_digest],
+            |row| {
+                Ok(CredentialRecordSnapshot {
+                    credential_id: row.get(0)?,
+                    principal_id: row.get(1)?,
+                    credential_id_digest: row.get(2)?,
+                    public_key: row.get(3)?,
+                    sign_count: row.get(4)?,
+                    backup_eligible: row.get(5)?,
+                    backup_state: row.get(6)?,
+                    state_version: row.get(7)?,
+                    revoked_at: row.get(8)?,
+                    created_at: row.get(9)?,
+                    credential_state: row.get(10)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or(StoreError::IntegrityCheckFailed(
+            "credential record snapshot refers to a missing credential".to_owned(),
+        ))
+}
+
+fn credential_record_snapshot_digest(
+    record: &CredentialRecordSnapshot,
 ) -> Result<ring::digest::Digest, StoreError> {
-    if credential_id_digest.len() != 32 || credential_state.is_empty() || state_version <= 0 {
-        return Err(StoreError::InvalidInput("credential state snapshot"));
+    if !valid_identifier(&record.credential_id, 128)
+        || !valid_identifier(&record.principal_id, 128)
+        || record.credential_id_digest.len() != 32
+        || record.public_key.is_empty()
+        || !(0..=i64::from(u32::MAX)).contains(&record.sign_count)
+        || !matches!(record.backup_eligible, 0 | 1)
+        || !matches!(record.backup_state, 0 | 1)
+        || (record.backup_state == 1 && record.backup_eligible == 0)
+        || record.state_version <= 0
+        || record.revoked_at.is_some_and(|value| value < 0)
+        || record.created_at < 0
+        || record
+            .credential_state
+            .as_ref()
+            .is_some_and(Vec::is_empty)
+    {
+        return Err(StoreError::InvalidInput("credential record snapshot"));
     }
+
     let mut payload = Vec::new();
-    payload.extend_from_slice(b"syntrakey-credential-state-snapshot-v1\0");
-    append_field(&mut payload, credential_id_digest);
-    append_field(&mut payload, &state_version.to_be_bytes());
-    append_field(&mut payload, credential_state);
+    payload.extend_from_slice(b"syntrakey-credential-record-snapshot-v1\0");
+    append_field(&mut payload, record.credential_id.as_bytes());
+    append_field(&mut payload, record.principal_id.as_bytes());
+    append_field(&mut payload, &record.credential_id_digest);
+    append_field(&mut payload, &record.public_key);
+    append_field(&mut payload, &record.sign_count.to_be_bytes());
+    append_field(&mut payload, &record.backup_eligible.to_be_bytes());
+    append_field(&mut payload, &record.backup_state.to_be_bytes());
+    append_field(&mut payload, &record.state_version.to_be_bytes());
+
+    match record.revoked_at {
+        Some(value) => {
+            append_field(&mut payload, &[1]);
+            append_field(&mut payload, &value.to_be_bytes());
+        }
+        None => append_field(&mut payload, &[0]),
+    }
+    append_field(&mut payload, &record.created_at.to_be_bytes());
+    match record.credential_state.as_deref() {
+        Some(state) => {
+            append_field(&mut payload, &[1]);
+            append_field(&mut payload, state);
+        }
+        None => append_field(&mut payload, &[0]),
+    }
     Ok(digest(&SHA256, &payload))
 }
 
-fn append_credential_state_snapshot(
+fn append_credential_record_snapshot(
     transaction: &rusqlite::Transaction<'_>,
     credential_id_digest: &[u8],
-    credential_state: &[u8],
-    state_version: i64,
+    source_event_id: &str,
     created_at: i64,
 ) -> Result<(), StoreError> {
-    let entity_key = credential_state_entity_key(credential_id_digest)?;
-    let payload_digest =
-        credential_state_snapshot_digest(credential_id_digest, credential_state, state_version)?;
-    let event_id = format!("credential-state-snapshot:{entity_key}:{state_version}");
+    let record = load_credential_record_snapshot(transaction, credential_id_digest)?;
+    let entity_key = credential_record_entity_key(credential_id_digest)?;
+    let payload_digest = credential_record_snapshot_digest(&record)?;
+    let source_digest = digest(&SHA256, source_event_id.as_bytes());
+    let source_key: String = source_digest
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let event_id = format!("credential-record-snapshot:{entity_key}:{source_key}");
     append_evidence_event(
         transaction,
         &event_id,
-        "credential_state_snapshot",
+        "credential_record_snapshot",
         &entity_key,
         payload_digest.as_ref(),
         created_at,
     )
 }
 
-fn verify_credential_state_snapshots(connection: &Connection) -> Result<(), StoreError> {
+fn verify_credential_record_snapshots(connection: &Connection) -> Result<(), StoreError> {
     let mut statement = connection.prepare(
-        r#"SELECT credential_id_digest, credential_state, state_version,
+        r#"SELECT credential_id, principal_id, credential_id_digest, public_key,
+                  sign_count, backup_eligible, backup_state, state_version,
+                  revoked_at, created_at, credential_state,
                   (SELECT payload_digest FROM evidence_events AS event
-                   WHERE event.event_type = 'credential_state_snapshot'
+                   WHERE event.event_type = 'credential_record_snapshot'
                      AND event.entity_id = upper(hex(credentials.credential_id_digest))
                    ORDER BY event.sequence DESC LIMIT 1)
            FROM credentials ORDER BY credential_id"#,
     )?;
     let rows = statement.query_map([], |row| {
         Ok((
-            row.get::<_, Vec<u8>>(0)?,
-            row.get::<_, Option<Vec<u8>>>(1)?,
-            row.get::<_, i64>(2)?,
-            row.get::<_, Option<Vec<u8>>>(3)?,
+            CredentialRecordSnapshot {
+                credential_id: row.get(0)?,
+                principal_id: row.get(1)?,
+                credential_id_digest: row.get(2)?,
+                public_key: row.get(3)?,
+                sign_count: row.get(4)?,
+                backup_eligible: row.get(5)?,
+                backup_state: row.get(6)?,
+                state_version: row.get(7)?,
+                revoked_at: row.get(8)?,
+                created_at: row.get(9)?,
+                credential_state: row.get(10)?,
+            },
+            row.get::<_, Option<Vec<u8>>>(11)?,
         ))
     })?;
+
     for row in rows {
-        let (credential_id_digest, credential_state, state_version, expected_digest) = row?;
-        match (credential_state, expected_digest) {
-            (Some(state), Some(expected)) => {
-                let computed =
-                    credential_state_snapshot_digest(&credential_id_digest, &state, state_version)
-                        .map_err(|_| {
-                            StoreError::IntegrityCheckFailed(
-                                "credential state snapshot inputs are invalid".to_owned(),
-                            )
-                        })?;
-                if expected.as_slice() != computed.as_ref() {
-                    return Err(StoreError::IntegrityCheckFailed(
-                        "credential state does not match its latest evidence snapshot".to_owned(),
-                    ));
-                }
-            }
-            (None, None) => {}
-            _ => {
-                return Err(StoreError::IntegrityCheckFailed(
-                    "credential state evidence snapshot is missing or orphaned".to_owned(),
-                ));
-            }
+        let (record, expected_digest) = row?;
+        let expected = expected_digest.ok_or_else(|| {
+            StoreError::IntegrityCheckFailed(
+                "credential record evidence snapshot is missing".to_owned(),
+            )
+        })?;
+        let computed = credential_record_snapshot_digest(&record).map_err(|_| {
+            StoreError::IntegrityCheckFailed(
+                "credential record snapshot inputs are invalid".to_owned(),
+            )
+        })?;
+        if expected.as_slice() != computed.as_ref() {
+            return Err(StoreError::IntegrityCheckFailed(
+                "credential record does not match its latest evidence snapshot".to_owned(),
+            ));
         }
     }
     drop(statement);
@@ -1890,7 +1992,7 @@ fn verify_credential_state_snapshots(connection: &Connection) -> Result<(), Stor
                SELECT 1 FROM evidence_events AS event
                LEFT JOIN credentials AS credential
                  ON event.entity_id = upper(hex(credential.credential_id_digest))
-               WHERE event.event_type = 'credential_state_snapshot'
+               WHERE event.event_type = 'credential_record_snapshot'
                  AND credential.credential_id IS NULL
            )"#,
         [],
@@ -1898,7 +2000,7 @@ fn verify_credential_state_snapshots(connection: &Connection) -> Result<(), Stor
     )?;
     if has_orphan_snapshot {
         return Err(StoreError::IntegrityCheckFailed(
-            "credential state evidence refers to a missing credential".to_owned(),
+            "credential record evidence refers to a missing credential".to_owned(),
         ));
     }
     Ok(())
@@ -2043,18 +2145,9 @@ fn apply_migration_v4(transaction: &rusqlite::Transaction<'_>) -> Result<(), Sto
 
     let credentials = {
         let mut statement = transaction.prepare(
-            "SELECT credential_id_digest, credential_state, state_version, created_at
-             FROM credentials WHERE credential_state IS NOT NULL
-             ORDER BY credential_id",
+            "SELECT credential_id_digest FROM credentials ORDER BY credential_id",
         )?;
-        let rows = statement.query_map([], |row| {
-            Ok((
-                row.get::<_, Vec<u8>>(0)?,
-                row.get::<_, Vec<u8>>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)?,
-            ))
-        })?;
+        let rows = statement.query_map([], |row| row.get::<_, Vec<u8>>(0))?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
     let latest_evidence_time: i64 = transaction.query_row(
@@ -2063,13 +2156,13 @@ fn apply_migration_v4(transaction: &rusqlite::Transaction<'_>) -> Result<(), Sto
         |row| row.get(0),
     )?;
     let snapshot_time = current_unix_seconds()?.max(latest_evidence_time);
-    for (credential_id_digest, credential_state, state_version, created_at) in credentials {
-        append_credential_state_snapshot(
+    for credential_id_digest in credentials {
+        let record = load_credential_record_snapshot(transaction, &credential_id_digest)?;
+        append_credential_record_snapshot(
             transaction,
             &credential_id_digest,
-            &credential_state,
-            state_version,
-            snapshot_time.max(created_at),
+            "schema-v4-baseline",
+            snapshot_time.max(record.created_at),
         )?;
     }
 
