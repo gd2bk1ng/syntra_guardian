@@ -254,6 +254,12 @@ authenticateButton.addEventListener("click", async () => {
   }
 });
 
-api("/api/health", {})
-  .then(() => report("Local test bridge ready. Start by preparing registration."))
+fetch("/api/health", { cache: "no-store" })
+  .then(async (response) => {
+    const value = await response.json();
+    if (!response.ok || value.ok !== true) {
+      throw new Error(value.error || "Candidate bridge is not healthy");
+    }
+    report("Local test bridge ready. Start by preparing registration.");
+  })
   .catch((error) => report("Local test bridge unavailable: " + error.message));
