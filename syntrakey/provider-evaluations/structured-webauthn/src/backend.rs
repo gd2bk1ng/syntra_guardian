@@ -805,6 +805,8 @@ mod tests {
     fn finish_test_registration(backend: &StructuredBackend) -> ApiCredential {
         let started = start_test_registration(backend);
         let response = registration_response(started.challenge.as_bytes(), false);
+        Registration::from_json_custom(&response)
+            .expect("W3C registration response parses through candidate library");
         backend
             .finish_registration(started.ceremony_id, &response)
             .expect("valid signed-compatible none-attestation registration")
