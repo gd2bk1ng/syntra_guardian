@@ -348,3 +348,6 @@ Historical G3.4 status snapshot as of 2026-12-16; superseded by the 2026-12-18 c
 - [ ] Complete production-provider, credential-lifecycle, independent security-review, and operational gates before any authorization or privileged side effects are enabled.
 
 PR #162's durable-store open verification remains an unmerged candidate. Its local SHA-256 evidence chain does not provide independent freshness or anti-rollback. No grants, credential migration, authorization, production provider selection, or side-effect dispatch are enabled by this workstream.
+
+
+SyntraKey integration control: the current provider/physical-acceptance PR tail (#154–#162) depends on a larger unmerged foundation, SQLite/RP-service, IPC, host-preflight, and provisioning ancestry (#119–#153). GitHub reports stale child-parent base snapshots on several parallel branches and one non-mergeable branch. The dependency tree must be mapped, patch-equivalence reviewed, and replayed onto current `main` before any broad merge. See [SyntraKey Development Status](SYNTRAKEY_DEVELOPMENT_STATUS.md). No bulk branch closure or force merge is authorized by this roadmap item.
