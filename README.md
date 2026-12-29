@@ -52,7 +52,7 @@ Current checks are conservative heuristics, not a full Rust semantic analyzer, Y
 
 ## SyntraKey development status (not shipped)
 
-SyntraKey's WebAuthn maintainer-authentication work is being developed in a separate open draft PR stack. Its candidate RP service, provider adapter, durable store, and acceptance harness are **not part of `main` and are not shipped**. Physical Firefox/YubiKey acceptance on the isolated candidate bridge is test evidence, not a production deployment or FIDO certification. See [SyntraKey Development Status](docs/SYNTRAKEY_DEVELOPMENT_STATUS.md) for the exact PR/checkpoint state, licensing blocker, machine profiles, and unresolved security gates.
+SyntraKey's WebAuthn maintainer-authentication work is being developed in a separate open draft PR stack. Its candidate RP service, provider adapter, durable store, and acceptance harness are **not part of `main` and are not shipped**. Physical Firefox/YubiKey acceptance on the isolated candidate bridge is test evidence, not a production deployment or FIDO certification. See [SyntraKey Development Status](docs/SYNTRAKEY_DEVELOPMENT_STATUS.md) for the exact PR/checkpoint state, licensing blocker, machine profiles, and unresolved security gates. The [External Rollback-Anchor Protocol](docs/SYNTRAKEY_ROLLBACK_ANCHOR_PROTOCOL.md) is a design-only specification; no anti-rollback backend is implemented or selected.
 
 ## Installation
 
