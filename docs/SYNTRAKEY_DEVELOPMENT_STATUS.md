@@ -2,7 +2,7 @@
 
 **Status: IN PROGRESS — CANDIDATE WORK ONLY; NOT MERGED TO `main` AND NOT SHIPPED.**  
 **Snapshot:** 2026-12-28 (America/Toronto); GitHub workflow timestamps are UTC.  
-**Guardian `main` baseline at latest checkpoint:** `2922ff480bd05eaf6609685e2da5da16223b4154`.
+**Guardian `main` baseline at latest checkpoint:** `8de3a3463a154375ebe2d8ad80081fbd29212e24`.
 
 This document separates verified test evidence from code that remains in open pull requests. It is an engineering checkpoint, not a production-security assessment, certification, or claim of complete WebAuthn support.
 
@@ -10,7 +10,7 @@ This document separates verified test evidence from code that remains in open pu
 
 Syntra Guardian's shipped `main` implementation remains the bounded, deterministic, read-only GitHub pull-request reviewer described in the root README. The current SyntraKey WebAuthn provider, RP-service, durable-store, and hardware-acceptance work described below remains in open draft pull requests. It is not part of the merged product baseline.
 
-Three changes are on the current Guardian documentation/dependency baseline: PR #160 independently updated the locked `libc` version from 0.2.191 to 0.2.192; PR #163 recorded the SyntraKey hardware/security/environment checkpoint; and PR #164 mapped the larger open SyntraKey ancestry and provider candidate constraints. PR #163 merged as `b418b3db1413ec98304f930e9ea97b2f5a5d1756`; PR #164 merged as `2922ff480bd05eaf6609685e2da5da16223b4154`. Their exact-head and post-merge CI, MSRV, license, and CodeQL checks passed. These merges were dependency/documentation work only and did not merge SyntraKey implementation.
+The current Guardian documentation/dependency baseline includes PR #160 (the independent locked `libc` 0.2.191 to 0.2.192 update), PR #163 (hardware/security/environment checkpoint), PR #164 (full open-PR ancestry and provider comparison), and PR #165 (external rollback-anchor protocol design). PR #163 merged as `b418b3db1413ec98304f930e9ea97b2f5a5d1756`; PR #164 as `2922ff480bd05eaf6609685e2da5da16223b4154`; PR #165 as `8de3a3463a154375ebe2d8ad80081fbd29212e24`. Exact-head and post-merge CI, MSRV, license, and CodeQL checks passed. These were dependency/documentation changes only; they did not merge SyntraKey implementation.
 
 ## Verified hardware and browser evidence
 
@@ -58,11 +58,21 @@ The provider options have different independent blockers. A successful isolated 
 
 | Candidate | Evaluation evidence | Current blocker / adoption gate |
 |---|---|---|
-| `webauthn_rp 0.3.0` | Isolated API probe workflow #150 passed Rust 1.88 and stable formatting, check, tests, and Clippy. The probe remains separate from the RP service. | The candidate evaluation README records three RustSec advisories in this dependency line: `crypto-bigint 0.5.5` (RUSTSEC-2026-0387), `curve25519-dalek 4.1.4` (RUSTSEC-2026-0620), and `rsa 0.9.10` (RUSTSEC-2023-0071). The #150 evaluation workflow does not run `cargo audit` against the isolated candidate lockfile, so reproduce the audit on an exact frozen candidate lock and resolve each advisory before selection. Its 16-byte challenge representation also required the provider-neutral raw-challenge contract to become bounded variable-length bytes (minimum 16 bytes) while the durable digest stays fixed at 32 bytes; the shared API/conformance contract must remain exact and tested. |
+| `webauthn_rp 0.3.0` | Isolated API probe passed Rust 1.88 and stable formatting, check, tests, and Clippy. Candidate-specific `cargo-audit` 0.22.2 scanned the exact generated 115-dependency lockfile in run `52453826353` (PR #150 head `f3bb7b8b6ff17ece839f34ba90631594d89e6bba`; lock SHA-256 `adea1db2f84f0891cac1c90a7fe4d65e00727a2c8d5fb5689b3920d5709748ce`) and failed with three advisories. | **NOT APPROVED as currently resolved.** `crypto-bigint 0.5.5` / RUSTSEC-2026-0387 enters via `elliptic-curve 0.13.8` and `p256 0.13.2` / `p384 0.13.1`; `curve25519-dalek 4.1.4` / RUSTSEC-2026-0620 enters via `ed25519-dalek 2.2.0`; `rsa 0.9.10` / RUSTSEC-2023-0071 is a direct `webauthn_rp 0.3.0` dependency. Cargo-audit reports fixed-version floors of `crypto-bigint >=0.7.6`, `curve25519-dalek >=5.1.0`, and `rsa >=0.10.0`. Do not suppress or allowlist these findings to make the candidate green. The 16-byte challenge still requires a bounded variable-length provider-neutral raw-challenge contract (minimum 16 bytes) while retaining the fixed 32-byte durable digest. |
 | `webauthn-rs 0.6.3` | The provider branch compiles and the Rust 1.89 RP-service job passes its source checks. The stable RP-service job reaches dependency license enforcement. | The RP-service stable license gate rejects MPL-2.0 crates in this dependency family (including `webauthn-rs`, `webauthn-rs-core`, `webauthn-attestation-ca`, and `crypto-glue`; PR #162 also reports `webauthn-rs-proto`). Do not allowlist MPL-2.0 simply to merge this provider. |
 | `structured-webauthn 0.1.1` | Isolated evaluation #154 passed Rust 1.99/stable audit, SPDX license enforcement, formatting, check, tests, and Clippy. Adapter/conformance evaluation #157 passed its recorded Rust 1.99/stable test and security workflows. | Apache-2.0 plus upstream NOTICE must be preserved. Declared MSRV is Rust 1.99, above the RP-service Rust 1.89 target. It is pre-1.0 and advertises additional ML-DSA algorithms; any selection requires a deliberate MSRV decision, explicit SyntraKey algorithm allowlist, compatibility/physical-browser coverage, and complete provider-neutral conformance. This does not raise Guardian core MSRV or select it for production. |
 
 The #150 RP-service stable failure is **not evidence that the isolated `webauthn_rp` crate itself is MPL-licensed**: the job audits the RP-service dependency graph inherited from the parent stack and shows the `webauthn-rs` MPL-2.0 chain. Keep the isolated candidate's security audit and the service's inherited license failure as separate findings.
+
+### Exact-lock RustSec audit evidence — `webauthn_rp 0.3.0`
+
+The isolated candidate evaluation workflow #150 was extended to install pinned `cargo-audit 0.22.2` and scan the candidate package's generated lockfile rather than the RP-service/root lockfile. Workflow run `52453826353` on PR head `f3bb7b8b6ff17ece839f34ba90631594d89e6bba` generated a 115-dependency lockfile with SHA-256 `adea1db2f84f0891cac1c90a7fe4d65e00727a2c8d5fb5689b3920d5709748ce`. The lockfile was preserved as artifact `18115019765` (ZIP SHA-256 `2fb1df01513076aee96616aba2113d04dcb5aad1faf3eefebb9e22cbb95e5d31`). The audit failed with:
+
+- `crypto-bigint 0.5.5` — RUSTSEC-2026-0387, multiple timing-variability findings in operations intended to be constant-time; audit fixed-version floor: >=0.7.6. Reverse path: `syntrakey-webauthn-rp-evaluation` -> `webauthn_rp 0.3.0` -> `p256 0.13.2` / `p384 0.13.1` -> `elliptic-curve 0.13.8` -> `crypto-bigint 0.5.5`.
+- `curve25519-dalek 4.1.4` — RUSTSEC-2026-0620, AVX-512 scalar-multiplication arithmetic issue; audit fixed-version floor: >=5.1.0. Reverse path: `syntrakey-webauthn-rp-evaluation` -> `webauthn_rp 0.3.0` -> `ed25519-dalek 2.2.0` -> `curve25519-dalek 4.1.4`.
+- `rsa 0.9.10` — RUSTSEC-2023-0071, Marvin timing side-channel / potential key recovery (medium severity); audit fixed-version floor: >=0.10.0. Reverse path: `syntrakey-webauthn-rp-evaluation` -> `webauthn_rp 0.3.0` -> `rsa 0.9.10`.
+
+The provider API probe's Rust 1.88/stable formatting, check, tests, and strict Clippy passed before the audit. The audit failure is an independent security blocker. A later PR #150 branch edit adds inverse dependency-tree commands to the workflow, but no fresh run has validated that later step; the reverse paths above were derived from the preserved exact candidate Cargo.lock artifact. PR #150 also remains stale against its prerequisite branch and is not mergeable. Do not select this provider without a clean exact-lock audit under project policy; no advisory was waived.
 
 No provider is currently selected for production. The durable store, RP-service protocol, authorization policy, and credential-state persistence must remain independent of any concrete WebAuthn library.
 
