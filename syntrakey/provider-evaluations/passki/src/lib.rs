@@ -678,9 +678,7 @@ mod tests {
         assert_eq!(envelope.user_handle, [0x42; 16]);
     }
 
-    fn es256_test_credential_state(
-        counter: u32,
-    ) -> (Vec<u8>, p256::ecdsa::SigningKey, Vec<u8>) {
+    fn es256_test_credential_state(counter: u32) -> (Vec<u8>, p256::ecdsa::SigningKey, Vec<u8>) {
         es256_test_credential_state_with_backup(counter, false, false)
     }
 
@@ -837,10 +835,8 @@ mod tests {
     #[test]
     fn rejects_assertions_missing_user_presence_or_verification() {
         for flags in [0x04, 0x01] {
-            let backend =
-                PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
-            let (credential_state, signing_key, credential_id) =
-                es256_test_credential_state(0);
+            let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+            let (credential_state, signing_key, credential_id) = es256_test_credential_state(0);
             let start = backend
                 .start_authentication(&credential_state)
                 .expect("authentication challenge starts");
@@ -861,10 +857,8 @@ mod tests {
 
     #[test]
     fn rejects_assertion_with_wrong_origin() {
-        let backend =
-            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
-        let (credential_state, signing_key, credential_id) =
-            es256_test_credential_state(0);
+        let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) = es256_test_credential_state(0);
         let start = backend
             .start_authentication(&credential_state)
             .expect("authentication challenge starts");
@@ -934,10 +928,8 @@ mod tests {
 
     #[test]
     fn rejects_assertion_counter_rollback() {
-        let backend =
-            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
-        let (credential_state, signing_key, credential_id) =
-            es256_test_credential_state(5);
+        let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) = es256_test_credential_state(5);
         let start = backend
             .start_authentication(&credential_state)
             .expect("authentication challenge starts");

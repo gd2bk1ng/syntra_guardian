@@ -130,8 +130,7 @@ fn handle(
             match backend.finish_authentication(ceremony_id, state, &response) {
                 Ok(verified) => {
                     if operation == "finish_authentication" {
-                        *credential_state =
-                            Some(verified.updated_credential_state().to_vec());
+                        *credential_state = Some(verified.updated_credential_state().to_vec());
                     }
                     json!({
                         "ok": true,
