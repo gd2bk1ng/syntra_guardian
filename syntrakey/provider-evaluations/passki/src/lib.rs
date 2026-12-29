@@ -835,7 +835,8 @@ mod tests {
     #[test]
     fn rejects_assertions_missing_user_presence_or_verification() {
         for flags in [0x04, 0x01] {
-            let backend = PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+            let backend =
+                PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
             let (credential_state, signing_key, credential_id) = es256_test_credential_state(0);
             let start = backend
                 .start_authentication(&credential_state)
