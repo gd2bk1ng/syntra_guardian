@@ -56,7 +56,7 @@ Draft PR #162, `hardening/syntrakey-verified-store-open-20261228`, is stacked on
 - Regression tests: corrupt an evidence row and verify `open_existing` rejects it; tamper with a credential-state BLOB without changing the snapshot; test v3-to-v4 snapshot backfill; and reject a modified v4 migration checksum.
 - README explicitly distinguishes current-state snapshot verification from full-database rewrite, freshness, and anti-rollback. Legacy v3 credentials are given an initial full-record snapshot during migration; this is not a retroactive authenticity proof.
 
-Latest source checkpoint after snapshot implementation: `d8eb154726e90e4842eafd0997e5aa1b88f4a73b` (verify current PR head before relying on this SHA). The v4 schema, tests, and docs remain IN PROGRESS until exact-head CI passes; the RP-service stable license check separately remains BLOCKED by existing MPL-2.0 dependencies in the `webauthn-rs` chain.
+Latest reviewed source checkpoint: `f58e5b2eb139d0cc2f5ff11484f1c687139537f3` (PR #162 head at this audit update). The schema-v4 full-record snapshot implementation, v3-to-v4 backfill, checksum regression, and Rust 1.89/stable durable-store format/check/test/clippy/audit workflow are VERIFIED. Guardian CI, CodeQL, Debian 13 systemd acceptance, and third-party License Policy passed at this head. The Rust 1.89 RP-service format/check/test/clippy matrix also passed. The stable RP-service dependency-license gate remains BLOCKED by existing MPL-2.0 dependencies in the `webauthn-rs` chain; no allowlist exception was added. Independent anti-rollback/freshness anchoring remains BLOCKED / NOT IMPLEMENTED.
 
 ## Next gated work
 
