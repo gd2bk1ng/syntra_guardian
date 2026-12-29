@@ -659,7 +659,8 @@ fn read_u16(input: &mut &[u8]) -> Result<usize, BackendError> {
 mod tests {
     use super::*;
     use data_encoding::HEXLOWER;
-    use p256::ecdsa::{SigningKey, signature::Signer as _};
+    use p256::ecdsa::{Signature as P256Signature, SigningKey, signature::Signer as _};
+    use p256::elliptic_curve::sec1::ToEncodedPoint;
     use sha2::{Digest as _, Sha256};
     use syntrakey_webauthn_backend_api::UserHandle;
 
@@ -740,6 +741,87 @@ mod tests {
             "type": "public-key"
         }))
         .expect("registration response JSON")
+    }
+
+    fn push_cbor_bytes(output: &mut Vec<u8>, value: &[u8]) {
+        match value.len() {
+            0..=23 => output.push(0x40 | value.len() as u8),
+            24..=255 => {
+                output.push(0x58);
+                output.push(value.len() as u8);
+            }
+            _ => panic!("test CBOR byte string exceeds one-byte length encoding"),
+        }
+        output.extend_from_slice(value);
+    }
+
+    fn packed_registration_response(challenge: &[u8]) -> Vec<u8> {
+        let client_data_json = serde_json::to_vec(&serde_json::json!({
+            "type": "webauthn.create",
+            "challenge": BASE64URL_NOPAD.encode(challenge),
+            "origin": "https://example.org",
+            "crossOrigin": false
+        }))
+        .expect("packed registration client data JSON");
+
+        let rp_id_hash = Sha256::digest(b"example.org");
+        let credential_id = test_credential_id();
+        let signing_key = test_signing_key();
+        let public_key = signing_key.verifying_key().to_encoded_point(false);
+        let x = public_key.x().expect("P-256 x coordinate");
+        let y = public_key.y().expect("P-256 y coordinate");
+
+        // WebAuthn authenticator data: RP ID hash, UP+UV+AT flags, zero
+        // initial counter, a test AAGUID, credential ID, and ES256 COSE key.
+        let mut authenticator_data = Vec::with_capacity(160);
+        authenticator_data.extend_from_slice(&rp_id_hash);
+        authenticator_data.push(0x45); // UP | UV | AT
+        authenticator_data.extend_from_slice(&0u32.to_be_bytes());
+        authenticator_data.extend_from_slice(&[
+            0x84, 0x46, 0xcc, 0xb9, 0xab, 0x1d, 0xb3, 0x74, 0x75, 0x0b, 0x23, 0x67, 0xff, 0x6f,
+            0x3a, 0x1f,
+        ]);
+        authenticator_data.extend_from_slice(&(credential_id.len() as u16).to_be_bytes());
+        authenticator_data.extend_from_slice(&credential_id);
+
+        // COSE_Key map: {1:2 (EC2), 3:-7 (ES256), -1:1 (P-256),
+        // -2:x, -3:y}.
+        authenticator_data.extend_from_slice(&[
+            0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20,
+        ]);
+        authenticator_data.extend_from_slice(x);
+        authenticator_data.extend_from_slice(&[0x22, 0x58, 0x20]);
+        authenticator_data.extend_from_slice(y);
+
+        // Packed self-attestation signs authenticatorData || SHA256(clientDataJSON)
+        // with the credential key and embeds the DER ES256 signature in attStmt.
+        let mut signed_data = authenticator_data.clone();
+        signed_data.extend_from_slice(&Sha256::digest(&client_data_json));
+        let signature: P256Signature = signing_key.sign(&signed_data);
+        let signature_der = signature.to_der();
+
+        let mut attestation_object = Vec::with_capacity(280);
+        attestation_object.extend_from_slice(&[
+            0xa3, // map(3)
+            0x63, b'f', b'm', b't', 0x66, b'p', b'a', b'c', b'k', b'e', b'd',
+            0x67, b'a', b't', b't', b'S', b't', b'm', b't',
+            0xa2, // attStmt map(2)
+            0x63, b'a', b'l', b'g', 0x26, // alg: -7 (ES256)
+            0x63, b's', b'i', b'g',
+        ]);
+        push_cbor_bytes(&mut attestation_object, signature_der.as_bytes());
+        attestation_object.extend_from_slice(&[0x68, b'a', b'u', b't', b'h', b'D', b'a', b't', b'a']);
+        push_cbor_bytes(&mut attestation_object, &authenticator_data);
+
+        serde_json::to_vec(&serde_json::json!({
+            "attestationObject": BASE64URL_NOPAD.encode(&attestation_object),
+            "authenticatorAttachment": "platform",
+            "clientDataJSON": BASE64URL_NOPAD.encode(&client_data_json),
+            "clientExtensionResults": {},
+            "transports": ["internal"],
+            "type": "public-key"
+        }))
+        .expect("packed registration response JSON")
     }
 
     fn authentication_response(
@@ -844,6 +926,17 @@ mod tests {
             decode_credential_envelope(&malformed),
             Err(BackendError::CredentialStateInvalid)
         ));
+    }
+
+    #[test]
+    fn verifies_packed_es256_self_attestation_registration() {
+        let backend = test_backend();
+        let started = start_test_registration(&backend);
+        let response = packed_registration_response(started.challenge.as_bytes());
+        let credential = backend
+            .finish_registration(started.ceremony_id, &response)
+            .expect("valid packed ES256 self-attestation registration");
+        assert_eq!(credential.credential_id, test_credential_id());
     }
 
     #[test]
