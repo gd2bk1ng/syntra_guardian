@@ -1,31 +1,40 @@
 # SyntraKey Development Status
 
-**Status: IN PROGRESS — CANDIDATE WORK ONLY; NOT MERGED TO `main` AND NOT SHIPPED.**  
-**Snapshot:** 2026-12-28 (America/Toronto); GitHub workflow timestamps are UTC.  
-**Guardian `main` baseline at latest checkpoint:** `6d495a26a2cab0b99d0c639b2651987d34a0947f`.
+**Status: IN PROGRESS — SyntraKey provider/RP-service integration and production security hardening remain draft; no production WebAuthn provider is selected and no SyntraKey RP service is shipped.** Read-only rollback-anchor inventory tooling and the rollback protocol's hardware-context correction are now merged documentation/tooling.  
+**Snapshot:** 2026-12-29 (America/Toronto); GitHub workflow timestamps are UTC.  
+**Guardian `main` baseline:** `3bc8ff9e3bdce005ac3bbe69da2dba7aea88628e`.
 
 This document separates verified test evidence from code that remains in open pull requests. It is an engineering checkpoint, not a production-security assessment, certification, or claim of complete WebAuthn support.
 
+## Current resume checkpoint — 2026-12-29 (supersedes stale status statements below)
+
+- **Guardian main:** `3bc8ff9e3bdce005ac3bbe69da2dba7aea88628e`. PR #170 merged the corrected rollback-anchor hardware-context note; PR #171 merged the read-only TPM/host inventory helper, deterministic mocked test, and Guardian CI hook. Post-merge Guardian CI, Rust 1.88 MSRV, Third-party License Policy, and CodeQL Rust/Actions passed.
+- **PR #162 — draft, unmerged:** head `4c57d9c7d9ba57f4b8804c8ac5a5eb33dd68006a`, based on PR #161 head `528daff3bb7efb6f946e7ee343284f6ce9b4fc58`. Durable Store workflow #84 passed Rust 1.89/stable formatting/check/tests/Clippy/audit; Guardian CI, Debian 13 acceptance, CodeQL, and repository license policy passed. Rust 1.89 RP-service format/check/test/Clippy passed. Stable RP-service failed only at its MPL-2.0 dependency license gate. Schema v4 binds the full credential record to evidence snapshots; this improves local tamper detection but is **not** independent anti-rollback.
+- **PR #169 — draft, unmerged Passki 0.5.1 evaluation:** head `0ac8953967b289819c468a6f406435247b2f1614`, based on PR #156 head `ba3b2f51cb97f80f50f8d9e939d70ef0b317020e`. Provider workflow #14 passed Rust 1.89 and stable format/check/17 tests/Clippy, RustSec audit, strict SPDX/license evidence, Firefox harness JS syntax, and memory-only bridge build/package. Guardian CI and CodeQL Rust/Actions passed. Manual Firefox ESR + physical YubiKey acceptance on the actual Debian 13 target has **NOT RUN**. [Bridge artifact](https://github.com/gd2bk1ng/syntra_guardian/actions/runs/52631579610/artifacts/18191616347); ZIP SHA-256 `eea4f97163ae139bcd5716b3c39fefb6192c59f6b8f76bd5b3b417447f6d5a74`.
+- **Provider/license decision:** PR #156's current RustCrypto adapter depends on `webauthn-rs 0.6.3` and its MPL-2.0 dependency chain. Do not weaken `deny.toml`. Passki is an Apache-2.0 evaluation alternative, not a production selection.
+- **Rollback anchor:** protocol and failure semantics remain design-only. PR #171 supplies a read-only host inventory tool, but actual TPM capability inventory has not yet been run on either the active Debian 13 fanless development host or the separate external-drive Syntra OS test environment.
+- **SyntraLang:** PR #64 (host type-registry design contract + non-promotion conformance test) merged to SyntraLang main at `641b9720e15cb5f565d5d5d3a0b9d703624b60a7`; exact-head CI, Supply Chain, CodeQL, and post-merge main checks passed. Type registry and host receipt implementation remain design-only.
+
+
+
 ## What is on `main`
 
-Syntra Guardian's shipped `main` implementation remains the bounded, deterministic, read-only GitHub pull-request reviewer described in the root README. The current SyntraKey WebAuthn provider, RP-service, durable-store, and hardware-acceptance work described below remains in open draft pull requests. It is not part of the merged product baseline.
+Syntra Guardian's shipped `main` implementation remains the bounded, deterministic, read-only GitHub pull-request reviewer described in the root README. No SyntraKey WebAuthn production provider or RP service has been merged. PR #170 merged a rollback-anchor hardware-inventory documentation correction as `97a0c3f858dc7b33756cb70b4e5d7d7afd7f47e3`; PR #171 merged a read-only TPM/host inventory helper, mocked test, and CI integration as `3bc8ff9e3bdce005ac3bbe69da2dba7aea88628e`. Both were documentation/tooling-only and do not implement or enable an anchor.
 
 The current Guardian documentation/dependency baseline includes PR #160 (the independent locked `libc` 0.2.191 to 0.2.192 update), PR #163 (hardware/security/environment checkpoint), PR #164 (full open-PR ancestry and provider comparison), PR #165 (external rollback-anchor protocol design), and PR #166 (reproduced exact-lock `webauthn_rp` RustSec blocker). PR #163 merged as `b418b3db1413ec98304f930e9ea97b2f5a5d1756`; PR #164 as `2922ff480bd05eaf6609685e2da5da16223b4154`; PR #165 as `8de3a3463a154375ebe2d8ad80081fbd29212e24`; PR #166 as `b6ec7313e3effcb08d43129a527b2e7120854525`. Exact-head and post-merge CI, MSRV, license, and CodeQL checks passed. These were dependency/documentation changes only; they did not merge SyntraKey implementation.
 
 ## Verified hardware and browser evidence
 
-The maintainer completed the isolated physical Firefox ESR + YubiKey acceptance procedure on the Debian 13 Syntra OS test machine. The recorded outcome was:
+A prior isolated physical Firefox ESR + YubiKey acceptance was recorded as `PHYSICAL FIREFOX + YUBIKEY PROVIDER ACCEPTANCE: PASS`. The reported hardware was a Yubico Security Key 5C NFC; the observed flow included native browser registration/authentication, UP+UV, provider-side signature verification, RP ID/origin/challenge binding, wrong-challenge rejection, replay rejection, and a counter value of 3. A separate low-level libfido2 registration/authentication test also passed with UP+UV and replay rejection.
 
-`PHYSICAL FIREFOX + YUBIKEY PROVIDER ACCEPTANCE: PASS`
-
-The observed test covered native browser registration and authentication ceremonies through the isolated candidate bridge, authenticator User Presence and User Verification (UP+UV), provider-side signature verification, the expected relying-party/origin/challenge bindings, wrong-challenge rejection, replay rejection, and a signature counter value of 3.
+**Provider identity limitation:** the available checkpoint does not pin that earlier physical result to the current Passki 0.5.1 candidate or to a specific current PR head. Do not use it as candidate-specific acceptance for PR #169. The structured-webauthn physical harness in PR #161 and the Passki physical harness in PR #169 have separate manual gates. Neither manual candidate-specific run is recorded as complete in this checkpoint.
 
 Important scope limits:
 
-- The physical test used a Yubico Security Key 5C NFC and Firefox ESR against the isolated candidate bridge. It does not establish that a production SyntraKey RP service has been selected or deployed.
-- Chromium coverage uses a virtual CTAP2 authenticator. It is software conformance evidence, **not** physical Chrome/YubiKey acceptance.
-- This is not FIDO certification, an independent cryptographic review, or proof of production readiness.
-- The dedicated test credential remains on the authenticator. The key only needs to be connected when performing a ceremony; it does not need to remain plugged in between uses.
+- Earlier physical browser evidence does not select or deploy a production RP service.
+- Chromium virtual CTAP2 coverage is software conformance evidence, **not** physical Chrome/YubiKey acceptance.
+- These tests are not FIDO certification, independent cryptographic review, or proof of production readiness.
+- The dedicated test credential remains on the authenticator. The key only needs to be connected during a ceremony; it does not need to remain plugged in between uses.
 
 ## Open SyntraKey pull-request stack
 
@@ -40,7 +49,10 @@ The following PRs are open draft work, not merged capabilities. The PRs in this 
 | #158 | Chromium virtual-authenticator conformance | Four recorded workflows successful | Open / draft; based on #157 |
 | #159 | Concurrent ceremony isolation, capacity, and expiry tests | Five recorded workflows successful | Open / draft; based on #158 |
 | #161 | Firefox physical YubiKey acceptance harness | Four recorded workflows successful; physical acceptance is a separate manual test | Open / draft; based on #159 |
-| #162 | Verify durable-store integrity and evidence chain before returning a handle | Five of six workflows successful; RP-service stable job fails at its license gate | Open / draft; based on #161 |
+| #162 | Verified-open durable-store full-record snapshot binding, schema v4, legacy backfill | Durable Store, Guardian CI, Debian 13 acceptance, Third-party License Policy, and CodeQL passed; Rust 1.89 RP service passed; stable RP service fails at MPL-2.0 license gate | Open / draft; based on #161 |
+| #169 | Passki 0.5.1 Apache-2.0 provider evaluation and manual Firefox/YubiKey harness | Rust 1.89/stable candidate workflow, 17 tests per toolchain, audit, SPDX/license evidence, bridge build, Guardian CI, and CodeQL passed | Open / draft; parallel evaluation based on #156 |
+
+PR #170 (rollback-anchor hardware-context correction) and PR #171 (read-only host/TPM inventory helper) are **merged** documentation/tooling changes. They do not ship a WebAuthn provider, TPM backend, or rollback protection.
 
 PR #160 is intentionally excluded from this stack: it was an independent dependency-only change merged directly to `main`.
 
@@ -48,7 +60,7 @@ PR #160 is intentionally excluded from this stack: it was an independent depende
 
 PR #156 introduces the `webauthn-rs` 0.6.3 dependency path, which includes `webauthn-rs-proto` 0.6.3 declaring `MPL-2.0`. The dedicated RP-service license check rejects that expression because it is not in the project's approved license allowlist. The same inherited dependency causes the stable RP-service license step to fail on PR #162.
 
-On PR #162 exact head `6cc7a8b1df835bb02219c23cbce6f8ba604cca14`, the failed job was `Rust stable RP service`, step `Enforce RP-service dependency license policy`. The Rust 1.89 RP-service job and the other five PR #162 workflows succeeded. Formatting, check, tests, and Clippy in the stable job were skipped after the license gate failed.
+On PR #162 exact head `4c57d9c7d9ba57f4b8804c8ac5a5eb33dd68006a`, the stable RP-service matrix failed at `Enforce RP-service dependency license policy`. The Rust 1.89 RP-service matrix passed; the durable-store Rust 1.89/stable matrix passed; Guardian CI, Debian 13 systemd acceptance, CodeQL, and Third-party License Policy passed. The license failure is in the RP-service dependency graph, not the separate repository-wide license workflow.
 
 The separate repository-wide Third-party License Policy workflow passing does not override this RP-service-specific dependency-graph gate. **Do not add MPL-2.0 to the allowlist or create a broad exception merely to turn CI green.** Resolve the provider/license decision first, then re-evaluate the dependency stack and exact-head checks.
 
@@ -106,42 +118,48 @@ The `structured-webauthn` 0.1.1 evaluation candidate has positive exact-lock aud
 
 ## Durable-store and security boundaries
 
-PR #162 moves SQLite structural-integrity and complete local evidence-chain verification into the durable-store open/initialize boundary. Its branch includes a tamper/reopen regression test and documents that local chain validation does not establish freshness. This change is not merged to `main`.
+PR #162 moves SQLite structural-integrity and full local evidence-chain verification into the durable-store open/initialize boundary. Its draft branch also adds schema-v4 full-credential-record snapshots, snapshot events on registration/successful authentication/revocation, no-delete protection, migration backfill for legacy rows, and fail-closed open-time comparison. Regression tests cover changed record fields, populated/NULL state backfill, migration checksum tampering, and the 256-character credential ID boundary. Exact-head durable-store workflow run `52631885884` passed Rust 1.89/stable format/check/test/Clippy/audit. The branch remains unmerged and anti-rollback remains unimplemented.
 
 The source audit identified the following residual limits:
 
 - **Independent anti-rollback is absent (high-severity production blocker).** The local evidence chain uses unkeyed SHA-256. It can detect internal edits and chain discontinuities, but it cannot prove freshness against a valid older database replacement or valid suffix truncation without an independent trusted checkpoint.
 - **External anchor protocol is design work only.** The next design needs a backend-neutral atomic durable compare-and-advance contract, explicit pending/committed state, readback, idempotent crash reconciliation, fail-closed startup, and an offline recovery/rebootstrap procedure. The SQLite transaction and an external anchor cannot be assumed to commit atomically.
-- **TPM suitability is unverified.** A TPM device node is present on the Debian 13 test host, but TPM capabilities were not queried. No TPM backend has been selected. Do not assume the available TPM exposes a suitable durable monotonic or compare-and-advance primitive.
+- **TPM suitability is unverified.** No current target-specific TPM capability report has been collected. PR #171 merged a read-only inventory helper; its mocked CI test passed, but it has not yet been run on the actual Debian 13 fanless development target or the separate external-drive Syntra OS test machine. No TPM backend has been selected. Do not assume device-node presence or `tpm2_getcap` output alone establishes a suitable durable compare-and-advance primitive.
 - **Filesystem durability and power-loss behavior are unverified.** WAL and `synchronous=FULL` are configuration choices, not proof of crash consistency on every filesystem, controller, or storage device. Crash/power-loss, backup/restore, anchor-loss, and stale-restore acceptance tests remain outstanding.
-- The candidate `SWA1` envelope is an evaluation structure, not an authenticated durable persistence or IPC format. It is not integrated into the store or RP-service.
+- The `SWA1` structured-provider envelope and the Passki candidate's versioned JSON envelope are evaluation structures, not authenticated durable persistence or IPC formats. Neither is integrated into the store or production RP service.
 - The RP service remains non-authorizing. No grant issuance, credential migration, production provider selection, privileged action, or side-effect dispatch is enabled by these PRs.
 
 No production-readiness, rollback-resistance, FIDO-certification, SOC 2, or independent-security-assurance claim is supported by this checkpoint.
 
 ## Machine and toolchain inventory
 
-A consolidated read-only inventory was run on both connected machines on 2026-12-28. These are point-in-time host observations, not claims that the repositories are synchronized or that a given build has been run locally.
+**Current environment distinction (supersedes the historical 2026-12-28 table below):**
 
-| Role | Host | OS / kernel | Resources and toolchain | Security hardware observations |
-|---|---|---|---|---|
-| Development host | `gd2bk1ng-Alice-Key` | Linux Mint 22.3 (Zena), kernel `7.0.0-56-generic`, amd64 | 7.6 GiB RAM; Rust 1.99.1 active; Rust 1.89.0 also installed | No `/dev/tpm*` node appeared in the read-only inventory; `tpm2_getcap` is not installed |
-| Syntra OS test host | `syntra` | Debian GNU/Linux 13 (Trixie), kernel `6.12.117+deb13-amd64`, amd64 | 3.7 GiB RAM; Rust/Cargo not installed | `/dev/tpm0` is present; `tpm2_getcap` is not installed, so TPM capabilities remain unknown |
+- **Active development host:** Debian GNU/Linux 13 (Trixie) on the fanless target hardware, hostname `gd2bk1ng-Alice-Key`. Current kernel, memory, TPM device-node, permission, and TPM-capability values have not been re-probed in this checkpoint.
+- **Syntra OS test installation:** Debian 13 Syntra OS on an external drive, intended to be exercised separately on another machine. Do not assume it is the active development environment or that Guardian is installed/tested there unless a new result is recorded.
+- An offline or stale Remote Desktop Commander device report is not a substitute for a read-only inventory of the actual active development host.
 
-The inventory confirms that the development host is currently Linux Mint 22.3 and the separate Syntra OS test host is Debian 13. Keep those environments distinct. The Debian test host is memory-constrained, so future native verification there should avoid heavyweight builds and should use bounded tests or prebuilt, checksum-verified test artifacts where appropriate.
+PR #171 merged the read-only helper at `scripts/ci/syntrakey-rollback-anchor-inventory.sh`. Its mocked sysfs/device/TPM-properties test runs in Guardian CI and passed on the exact PR head; stable and Rust 1.88 format/check/test/Clippy plus CodeQL and license policy also passed. Once the actual target is available, run independently on the active development host and the separate Syntra OS test machine:
 
-**Local repository alignment remains UNVERIFIED.** The Git-discovery fragment in the consolidated inventory command had a shell-quoting error. Its checkout paths, HEADs, branch/upstream refs, and dirty-state output are invalid and must not be used to infer that any local repository is clean, present, or synchronized with GitHub. Re-run that inventory with corrected quoting when remote inspection capacity is available; preserve any dirty work before fetching, rebasing, or changing branches.
+    bash scripts/ci/syntrakey-rollback-anchor-inventory.sh
+
+The helper never installs tools or provisions/clears/defines TPM state. It reports OS/kernel, TPM node presence/permissions, sysfs version, and selected fixed/variable properties if `tpm2_getcap` already exists. It does not read PCR contents, keys, NV contents, serial numbers, or unique identifiers. A successful inventory still does not prove atomic NV semantics, reset resistance, or power-fail durability.
+
+**Historical inventory correction:** an earlier 2026-12-28 entry reported Linux Mint 22.3 as the development host and a separate Debian 13 host with `/dev/tpm0`. Those observations are superseded by the later correction that the active development environment is Debian 13 on the fanless target. The 2026-12-28 values must not be used to select an anchor backend. Current target-specific TPM capabilities remain **UNVERIFIED**.
+
+**Local repository alignment remains UNVERIFIED.** No local repository status/HEAD/dirty-tree inspection has been performed as part of this GitHub-only checkpoint. Preserve any dirty local work before fetching, rebasing, or changing branches.
 
 ## Required next steps
 
-1. Resolve the provider and license decision without weakening the approved license policy. Keep the provider-neutral adapter boundary stable.
-2. Reconcile and validate the stacked PR bases in dependency order. Require fresh exact-head workflows for every rebased commit; do not merge a green leaf over an unresolved base.
-3. Complete a design review for an independent rollback anchor only after the actual Debian test-host TPM capabilities are established. Keep anchor implementation separate until its failure and recovery contract is testable.
-4. Add filesystem-specific crash/restart, backup/restore, stale-restore, and anchor-loss tests before treating the durable store as production-safe.
-5. Keep physical Chrome/YubiKey acceptance separate from Chromium virtual-authenticator conformance.
-6. Re-establish the local Git working-tree and branch checkpoints on both machines before syncing or modifying local repositories.
+1. Run the merged read-only inventory helper separately on the active Debian 13 fanless development host and the external-drive Syntra OS test machine; record each environment explicitly. Do not infer a TPM capability from device-node presence alone.
+2. Run the manual Firefox ESR + physical YubiKey acceptance for the Passki 0.5.1 artifact from PR #169 using the documented test display name. Preserve existing credentials and enter any PIN only in Firefox's native prompt. Record the exact artifact checksum, host/browser/key, UP/UV, wrong-challenge, replay, and counter results.
+3. Complete independent source/security review of Passki 0.5.1 and its credential-envelope/migration design before any production-provider decision. Do not wire it into the RP service solely because CI is green.
+4. Resolve the production provider/license decision without weakening the approved license policy. PR #162's stable RP-service gate still rejects the MPL-2.0 `webauthn-rs` dependency chain; the Passki alternative remains evaluation-only pending physical acceptance and independent review.
+5. Design and implement the independent rollback anchor only after actual target capability evidence and the pending/commit/readback/recovery semantics are testable. Add hardware fault, power-loss, backup/restore, stale-restore, and anchor-loss tests.
+6. Reconcile the older stacked provider PR ancestry in dependency order; do not merge a green leaf over an unresolved parent.
+7. Re-establish local Git working-tree and branch checkpoints before syncing or modifying local repositories.
 
-The safe current state is: physical Firefox/YubiKey candidate acceptance is verified; several isolated test suites pass on their recorded PR heads; the provider/license dependency chain is blocked; independent anti-rollback and storage crash durability remain open; and the SyntraKey work is not shipped on `main`.
+The safe current state is: the previous physical YubiKey/browser baseline test is recorded but does not certify the new Passki candidate; Passki's exact candidate CI/audit/license/bridge-build checks are green while its physical hardware test remains unrun; the durable-store schema-v4 snapshot slice is verified on its draft PR but not merged; the stable RP-service MPL-2.0 gate remains blocked; independent anti-rollback and storage power-loss durability remain unimplemented; no SyntraKey production provider is selected or shipped.
 
 
 ## Broader open-PR ancestry and branch synchronization
@@ -193,4 +211,4 @@ The correct next sequence is to establish a clean, preserved local Git inventory
 - This avoids a gap where SQLite has committed a security mutation but the independent anchor is still old; restoring the previous SQLite image in that gap would otherwise erase evidence that the mutation had occurred.
 - Startup reconciliation fails closed for stale/ahead/mismatched local state, unavailable/replaced anchors, and unmatched pending intents. It does not auto-abort an unmatched pending operation.
 - The spec requires a non-mutating pre-migration inspection path, migration-as-anchored-transition, exact event-batch prediction, full security-mutation evidence coverage, readback/idempotency, and crash/fault-injection tests.
-- A TPM counter alone is explicitly insufficient. The actual Debian 13 TPM capabilities remain unverified; no anchor adapter has been built.
+- A TPM counter alone is explicitly insufficient. The actual target TPM capabilities remain unverified; no anchor adapter has been built. PR #171 merged the read-only host inventory helper and its mocked CI test; no actual hardware inventory has yet been collected.
