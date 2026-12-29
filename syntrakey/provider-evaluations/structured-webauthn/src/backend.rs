@@ -697,7 +697,11 @@ mod tests {
             .expect("valid W3C test vector credential ID")
     }
 
-    fn registration_response(challenge: &[u8], unsupported_algorithm: bool) -> Vec<u8> {
+    fn registration_response_with_origin(
+        challenge: &[u8],
+        unsupported_algorithm: bool,
+        origin: &str,
+    ) -> Vec<u8> {
         let mut attestation = HEXLOWER
             .decode(TEST_ATTESTATION_OBJECT_HEX.as_bytes())
             .expect("valid W3C none-attestation vector");
@@ -726,7 +730,7 @@ mod tests {
         let client_data_json = serde_json::to_vec(&serde_json::json!({
             "type": "webauthn.create",
             "challenge": BASE64URL_NOPAD.encode(challenge),
-            "origin": "https://example.org",
+            "origin": origin,
             "crossOrigin": false
         }))
         .expect("registration client data JSON");
@@ -740,6 +744,10 @@ mod tests {
             "type": "public-key"
         }))
         .expect("registration response JSON")
+    }
+
+    fn registration_response(challenge: &[u8], unsupported_algorithm: bool) -> Vec<u8> {
+        registration_response_with_origin(challenge, unsupported_algorithm, "https://example.org")
     }
 
     fn push_cbor_bytes(output: &mut Vec<u8>, value: &[u8]) {
@@ -951,6 +959,22 @@ mod tests {
     }
 
     #[test]
+    fn rejects_wrong_origin_during_registration() {
+        let backend = test_backend();
+        let started = start_test_registration(&backend);
+        let response = registration_response_with_origin(
+            started.challenge.as_bytes(),
+            false,
+            "https://attacker.example",
+        );
+
+        assert!(matches!(
+            backend.finish_registration(started.ceremony_id, &response),
+            Err(BackendError::VerificationFailed)
+        ));
+    }
+
+    #[test]
     fn verifies_packed_es256_self_attestation_registration() {
         let backend = test_backend();
         let started = start_test_registration(&backend);
@@ -1147,6 +1171,77 @@ mod tests {
             ),
             Err(BackendError::VerificationFailed)
         ));
+    }
+
+    #[test]
+    fn rejected_assertion_consumes_ceremony_and_cannot_be_retried() {
+        let backend = test_backend();
+        let credential = finish_test_registration(&backend);
+        let started = backend
+            .start_authentication(&credential.credential_state)
+            .expect("authentication starts");
+
+        let rejected = authentication_response(
+            started.challenge.as_bytes(),
+            "https://example.org",
+            1,
+            0x1d,
+            true,
+        );
+        assert!(matches!(
+            backend.finish_authentication(
+                started.ceremony_id,
+                &credential.credential_state,
+                &rejected,
+            ),
+            Err(BackendError::VerificationFailed)
+        ));
+
+        let retry = authentication_response(
+            started.challenge.as_bytes(),
+            "https://example.org",
+            1,
+            0x1d,
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(
+                started.ceremony_id,
+                &credential.credential_state,
+                &retry,
+            ),
+            Err(BackendError::CeremonyNotFoundOrExpired)
+        ));
+    }
+
+    #[test]
+    fn expired_pending_ceremony_is_rejected_and_removed() {
+        let backend = backend();
+        let started = start_test_registration(&backend);
+        {
+            let mut ceremonies = backend.ceremonies.lock().expect("ceremony lock");
+            match ceremonies
+                .get_mut(&started.ceremony_id)
+                .expect("pending registration")
+            {
+                PendingCeremony::Registration { expires_at, .. } => {
+                    *expires_at = Instant::now() - Duration::from_secs(1);
+                }
+                PendingCeremony::Authentication { .. } => {
+                    panic!("expected registration ceremony");
+                }
+            }
+        }
+
+        assert!(matches!(
+            backend.take_ceremony(started.ceremony_id),
+            Err(BackendError::CeremonyNotFoundOrExpired)
+        ));
+        assert!(!backend
+            .ceremonies
+            .lock()
+            .expect("ceremony lock")
+            .contains_key(&started.ceremony_id));
     }
 
     #[test]
