@@ -8,6 +8,7 @@ All notable changes to Syntra Guardian will be documented here.
 
 - Record the SyntraKey candidate's verified physical Firefox/YubiKey acceptance, exact-head CI state, provider-license blocker, durable-store limits, and current development/test host profiles without describing the work as shipped.
 - Map the wider open SyntraKey PR ancestry, parallel branches, and stale parent snapshots so no green downstream branch is mistaken for an independently mergeable stack.
+- Record the separate provider candidate findings for `webauthn_rp`, `webauthn-rs`, and `structured-webauthn`, including their distinct security, license, MSRV, NOTICE, and algorithm-policy gates.
 
 - Add source installation, upgrade, and removal guidance, including the trusted-base prerequisites and current platform/release limitations.
 - Align crate package metadata with the currently implemented read-only pull-request review capability.
