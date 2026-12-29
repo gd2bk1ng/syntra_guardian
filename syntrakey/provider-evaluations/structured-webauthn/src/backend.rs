@@ -786,9 +786,8 @@ mod tests {
 
         // COSE_Key map: {1:2 (EC2), 3:-7 (ES256), -1:1 (P-256),
         // -2:x, -3:y}.
-        authenticator_data.extend_from_slice(&[
-            0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20,
-        ]);
+        authenticator_data
+            .extend_from_slice(&[0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]);
         authenticator_data.extend_from_slice(x);
         authenticator_data.extend_from_slice(&[0x22, 0x58, 0x20]);
         authenticator_data.extend_from_slice(y);
@@ -803,14 +802,14 @@ mod tests {
         let mut attestation_object = Vec::with_capacity(280);
         attestation_object.extend_from_slice(&[
             0xa3, // map(3)
-            0x63, b'f', b'm', b't', 0x66, b'p', b'a', b'c', b'k', b'e', b'd',
-            0x67, b'a', b't', b't', b'S', b't', b'm', b't',
-            0xa2, // attStmt map(2)
+            0x63, b'f', b'm', b't', 0x66, b'p', b'a', b'c', b'k', b'e', b'd', 0x67, b'a', b't',
+            b't', b'S', b't', b'm', b't', 0xa2, // attStmt map(2)
             0x63, b'a', b'l', b'g', 0x26, // alg: -7 (ES256)
             0x63, b's', b'i', b'g',
         ]);
         push_cbor_bytes(&mut attestation_object, signature_der.as_bytes());
-        attestation_object.extend_from_slice(&[0x68, b'a', b'u', b't', b'h', b'D', b'a', b't', b'a']);
+        attestation_object
+            .extend_from_slice(&[0x68, b'a', b'u', b't', b'h', b'D', b'a', b't', b'a']);
         push_cbor_bytes(&mut attestation_object, &authenticator_data);
 
         serde_json::to_vec(&serde_json::json!({
