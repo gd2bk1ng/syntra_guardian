@@ -407,6 +407,9 @@ impl WebauthnBackend for PasskiBackend {
                 .user_handle
                 .as_deref()
                 .is_some_and(|handle| handle != expected_user_handle)
+            || !result.user_verified
+            || result.be != envelope.passkey.be
+            || (result.bs && !result.be)
         {
             return Err(BackendError::VerificationFailed);
         }
@@ -675,7 +678,17 @@ mod tests {
         assert_eq!(envelope.user_handle, [0x42; 16]);
     }
 
-    fn es256_test_credential_state(counter: u32) -> (Vec<u8>, p256::ecdsa::SigningKey, Vec<u8>) {
+    fn es256_test_credential_state(
+        counter: u32,
+    ) -> (Vec<u8>, p256::ecdsa::SigningKey, Vec<u8>) {
+        es256_test_credential_state_with_backup(counter, false, false)
+    }
+
+    fn es256_test_credential_state_with_backup(
+        counter: u32,
+        backup_eligible: bool,
+        backup_state: bool,
+    ) -> (Vec<u8>, p256::ecdsa::SigningKey, Vec<u8>) {
         let signing_key =
             p256::ecdsa::SigningKey::from_slice(&[7_u8; 32]).expect("deterministic P-256 test key");
         let encoded_point = signing_key.verifying_key().to_sec1_point(false);
@@ -710,6 +723,8 @@ mod tests {
         passkey.public_key = cose_key;
         passkey.counter = counter;
         passkey.algorithm = CANDIDATE_COSE_ES256;
+        passkey.be = backup_eligible;
+        passkey.bs = backup_state;
         let envelope = CredentialEnvelope {
             version: ENVELOPE_VERSION,
             user_handle: [0x42; 16],
@@ -730,17 +745,39 @@ mod tests {
         flags: u8,
         forge_signature: bool,
     ) -> Vec<u8> {
+        signed_es256_assertion_with_binding(
+            challenge,
+            signing_key,
+            credential_id,
+            counter,
+            flags,
+            forge_signature,
+            "localhost",
+            "http://localhost:5000",
+        )
+    }
+
+    fn signed_es256_assertion_with_binding(
+        challenge: &[u8],
+        signing_key: &p256::ecdsa::SigningKey,
+        credential_id: &[u8],
+        counter: u32,
+        flags: u8,
+        forge_signature: bool,
+        rp_id: &str,
+        origin: &str,
+    ) -> Vec<u8> {
         use p256::ecdsa::signature::Signer;
         use sha2::{Digest, Sha256};
 
-        let mut authenticator_data = Sha256::digest(b"localhost").to_vec();
+        let mut authenticator_data = Sha256::digest(rp_id.as_bytes()).to_vec();
         authenticator_data.push(flags);
         authenticator_data.extend_from_slice(&counter.to_be_bytes());
 
         let client_data = serde_json::to_vec(&serde_json::json!({
             "type": "webauthn.get",
             "challenge": URL_SAFE_NO_PAD.encode(challenge),
-            "origin": "http://localhost:5000",
+            "origin": origin,
             "crossOrigin": false
         }))
         .expect("client data serializes");
@@ -793,6 +830,174 @@ mod tests {
         let updated = PasskiBackend::decode_envelope(verified.updated_credential_state())
             .expect("updated envelope");
         assert_eq!(updated.passkey.counter, 1);
+    }
+
+    #[test]
+    fn rejects_assertions_missing_user_presence_or_verification() {
+        for flags in [0x04, 0x01] {
+            let backend =
+                PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+            let (credential_state, signing_key, credential_id) =
+                es256_test_credential_state(0);
+            let start = backend
+                .start_authentication(&credential_state)
+                .expect("authentication challenge starts");
+            let response = signed_es256_assertion(
+                start.challenge.as_bytes(),
+                &signing_key,
+                &credential_id,
+                1,
+                flags,
+                false,
+            );
+            assert!(matches!(
+                backend.finish_authentication(start.ceremony_id, &credential_state, &response),
+                Err(BackendError::VerificationFailed)
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_assertion_with_wrong_origin() {
+        let backend =
+            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) =
+            es256_test_credential_state(0);
+        let start = backend
+            .start_authentication(&credential_state)
+            .expect("authentication challenge starts");
+        let response = signed_es256_assertion_with_binding(
+            start.challenge.as_bytes(),
+            &signing_key,
+            &credential_id,
+            1,
+            0x01 | 0x04,
+            false,
+            "localhost",
+            "https://attacker.example",
+        );
+        assert!(matches!(
+            backend.finish_authentication(start.ceremony_id, &credential_state, &response),
+            Err(BackendError::VerificationFailed)
+        ));
+    }
+
+    #[test]
+    fn rejects_assertion_with_wrong_rp_id_hash() {
+        let backend =
+            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) =
+            es256_test_credential_state(0);
+        let start = backend
+            .start_authentication(&credential_state)
+            .expect("authentication challenge starts");
+        let response = signed_es256_assertion_with_binding(
+            start.challenge.as_bytes(),
+            &signing_key,
+            &credential_id,
+            1,
+            0x01 | 0x04,
+            false,
+            "attacker.example",
+            "http://localhost:5000",
+        );
+        assert!(matches!(
+            backend.finish_authentication(start.ceremony_id, &credential_state, &response),
+            Err(BackendError::VerificationFailed)
+        ));
+    }
+
+    #[test]
+    fn rejects_assertion_with_wrong_challenge() {
+        let backend =
+            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) =
+            es256_test_credential_state(0);
+        let start = backend
+            .start_authentication(&credential_state)
+            .expect("authentication challenge starts");
+        let response = signed_es256_assertion(
+            &[0x77; 32],
+            &signing_key,
+            &credential_id,
+            1,
+            0x01 | 0x04,
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(start.ceremony_id, &credential_state, &response),
+            Err(BackendError::VerificationFailed)
+        ));
+    }
+
+    #[test]
+    fn rejects_assertion_counter_rollback() {
+        let backend =
+            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) =
+            es256_test_credential_state(5);
+        let start = backend
+            .start_authentication(&credential_state)
+            .expect("authentication challenge starts");
+        let response = signed_es256_assertion(
+            start.challenge.as_bytes(),
+            &signing_key,
+            &credential_id,
+            4,
+            0x01 | 0x04,
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(start.ceremony_id, &credential_state, &response),
+            Err(BackendError::VerificationFailed)
+        ));
+    }
+
+    #[test]
+    fn preserves_backup_eligibility_and_updates_backup_state() {
+        let backend =
+            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) =
+            es256_test_credential_state_with_backup(0, true, false);
+        let start = backend
+            .start_authentication(&credential_state)
+            .expect("authentication challenge starts");
+        let response = signed_es256_assertion(
+            start.challenge.as_bytes(),
+            &signing_key,
+            &credential_id,
+            1,
+            0x01 | 0x04 | 0x08 | 0x10,
+            false,
+        );
+        let verified = backend
+            .finish_authentication(start.ceremony_id, &credential_state, &response)
+            .expect("valid backed-up passkey assertion verifies");
+        assert!(verified.backup_eligible());
+        assert!(verified.backup_state());
+    }
+
+    #[test]
+    fn rejects_backup_eligibility_change() {
+        let backend =
+            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) =
+            es256_test_credential_state_with_backup(0, false, false);
+        let start = backend
+            .start_authentication(&credential_state)
+            .expect("authentication challenge starts");
+        let response = signed_es256_assertion(
+            start.challenge.as_bytes(),
+            &signing_key,
+            &credential_id,
+            1,
+            0x01 | 0x04 | 0x08 | 0x10,
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(start.ceremony_id, &credential_state, &response),
+            Err(BackendError::VerificationFailed)
+        ));
     }
 
     #[test]
