@@ -50,6 +50,10 @@ Current checks are conservative heuristics, not a full Rust semantic analyzer, Y
 - The legacy CLI invocation (without `--trust-config` and `--report-format v2`) remains schema v1 and compiled-in-rule only. Supplying both flags enables explicit trusted-base mode: Guardian uses the host-controlled repository allowlist, requires the scoped read-only GitHub App token, loads policy from the PR's exact base commit, verifies the Git object and content identity, and fails closed if required policy cannot be verified. Target policy is additive and cannot weaken Guardian's compiled-in security invariants. Guardian does not publish GitHub reviews; branch-protection/ruleset enforcement is not established by policy provenance.
 - Human maintainers retain approval and merge authority.
 
+## SyntraKey development status (not shipped)
+
+SyntraKey's WebAuthn maintainer-authentication work is being developed in a separate open draft PR stack. Its candidate RP service, provider adapter, durable store, and acceptance harness are **not part of `main` and are not shipped**. Physical Firefox/YubiKey acceptance on the isolated candidate bridge is test evidence, not a production deployment or FIDO certification. See [SyntraKey Development Status](docs/SYNTRAKEY_DEVELOPMENT_STATUS.md) for the exact PR/checkpoint state, licensing blocker, machine profiles, and unresolved security gates.
+
 ## Installation
 
 Syntra Guardian is currently distributed as source; prebuilt binary downloads and tagged releases are not yet available. See the [installation and upgrade guide](docs/INSTALL.md) for Rust requirements, source installation, updates, removal, and trusted-base configuration.
