@@ -359,19 +359,12 @@ impl WebauthnBackend for PasskiBackend {
         credential_state: &[u8],
         response_json: &[u8],
     ) -> Result<Self::AuthenticationResult, BackendError> {
-        let mut envelope = Self::decode_envelope(credential_state)?;
         if response_json.is_empty() || response_json.len() > MAX_RESPONSE_JSON_BYTES {
             return Err(BackendError::InvalidInput);
         }
-        let response: AuthenticationCredential =
-            serde_json::from_slice(response_json).map_err(|_| BackendError::InvalidInput)?;
-        let response_id = URL_SAFE_NO_PAD
-            .decode(response.raw_id.as_bytes())
-            .map_err(|_| BackendError::InvalidInput)?;
-        if response_id != envelope.passkey.credential_id {
-            return Err(BackendError::VerificationFailed);
-        }
 
+        // Consume the server-side ceremony before parsing or verifying untrusted response data.
+        // A malformed or invalid assertion must not leave a retryable challenge behind.
         let pending = self.take_ceremony(ceremony_id)?;
         let (state, expected_credential_id, expected_user_handle) = match pending {
             PendingCeremony::Authentication {
@@ -384,8 +377,19 @@ impl WebauthnBackend for PasskiBackend {
                 return Err(BackendError::VerificationFailed);
             }
         };
+
+        let mut envelope = Self::decode_envelope(credential_state)?;
         if expected_credential_id != envelope.passkey.credential_id {
             return Err(BackendError::CredentialStateInvalid);
+        }
+
+        let response: AuthenticationCredential =
+            serde_json::from_slice(response_json).map_err(|_| BackendError::InvalidInput)?;
+        let response_id = URL_SAFE_NO_PAD
+            .decode(response.raw_id.as_bytes())
+            .map_err(|_| BackendError::InvalidInput)?;
+        if response_id != expected_credential_id {
+            return Err(BackendError::VerificationFailed);
         }
 
         let result = self
@@ -590,6 +594,280 @@ mod tests {
                 .lock()
                 .expect("ceremony map lock")
                 .contains_key(&start.ceremony_id)
+        );
+    }
+
+    #[test]
+    fn captured_yubikey_5_registration_fixture_is_accepted() {
+        let backend =
+            PasskiBackend::new("localhost", "http://localhost:5000").expect("fixture RP");
+        let start = start_registration_checked(
+            &backend,
+            RegistrationRequest {
+                user_handle: UserHandle([0x42; 16]),
+                user_name: "fixture-user",
+                user_display_name: "Fixture User",
+                exclude_credential_ids: &[],
+            },
+        )
+        .expect("registration ceremony starts");
+
+        let mut fixture: Value = serde_json::from_str(include_str!(
+            "../testdata/captured/registration_yubikey_5_packed.json"
+        ))
+        .expect("captured fixture parses");
+        let credential = fixture
+            .get_mut("credential")
+            .expect("credential object");
+        let encoded_client_data = credential["response"]["clientDataJSON"]
+            .as_str()
+            .expect("clientDataJSON");
+        let client_data_bytes = URL_SAFE_NO_PAD
+            .decode(encoded_client_data)
+            .expect("client data is base64url");
+        let mut client_data: Value =
+            serde_json::from_slice(&client_data_bytes).expect("client data JSON");
+        client_data["challenge"] = serde_json::json!(
+            URL_SAFE_NO_PAD.encode(start.challenge.as_bytes())
+        );
+        credential["response"]["clientDataJSON"] = serde_json::json!(
+            URL_SAFE_NO_PAD.encode(
+                serde_json::to_vec(&client_data).expect("client data serializes")
+            )
+        );
+
+        let expected_id = URL_SAFE_NO_PAD
+            .decode(
+                credential["rawId"]
+                    .as_str()
+                    .expect("rawId exists in fixture"),
+            )
+            .expect("credential id is base64url");
+        let response = serde_json::to_vec(credential).expect("credential serializes");
+        let registered = backend
+            .finish_registration(start.ceremony_id, &response)
+            .expect("Passki verifies captured YubiKey attestation");
+        assert_eq!(registered.credential_id, expected_id);
+
+        let envelope = PasskiBackend::decode_envelope(&registered.credential_state)
+            .expect("registered credential envelope");
+        assert_eq!(envelope.passkey.algorithm, CANDIDATE_COSE_ES256);
+        assert_eq!(envelope.user_handle, [0x42; 16]);
+    }
+
+    fn es256_test_credential_state(
+        counter: u32,
+    ) -> (Vec<u8>, p256::ecdsa::SigningKey, Vec<u8>) {
+        let signing_key = p256::ecdsa::SigningKey::from_slice(&[7_u8; 32])
+            .expect("deterministic P-256 test key");
+        let encoded_point = signing_key.verifying_key().to_encoded_point(false);
+        let mut cose_key = Vec::new();
+        let key = ciborium::Value::Map(vec![
+            (
+                ciborium::Value::Integer(1.into()),
+                ciborium::Value::Integer(2.into()),
+            ),
+            (
+                ciborium::Value::Integer(3.into()),
+                ciborium::Value::Integer((-7).into()),
+            ),
+            (
+                ciborium::Value::Integer((-1).into()),
+                ciborium::Value::Integer(1.into()),
+            ),
+            (
+                ciborium::Value::Integer((-2).into()),
+                ciborium::Value::Bytes(encoded_point.x().expect("x coordinate").to_vec()),
+            ),
+            (
+                ciborium::Value::Integer((-3).into()),
+                ciborium::Value::Bytes(encoded_point.y().expect("y coordinate").to_vec()),
+            ),
+        ]);
+        ciborium::into_writer(&key, &mut cose_key).expect("COSE key encodes");
+
+        let credential_id = vec![0x23; 32];
+        let passkey = StoredPasskey {
+            credential_id: credential_id.clone(),
+            public_key: cose_key,
+            counter,
+            algorithm: CANDIDATE_COSE_ES256,
+            ..StoredPasskey::default()
+        };
+        let envelope = CredentialEnvelope {
+            version: ENVELOPE_VERSION,
+            user_handle: [0x42; 16],
+            passkey,
+        };
+        (
+            PasskiBackend::encode_envelope(&envelope).expect("test envelope encodes"),
+            signing_key,
+            credential_id,
+        )
+    }
+
+    fn signed_es256_assertion(
+        challenge: &[u8],
+        signing_key: &p256::ecdsa::SigningKey,
+        credential_id: &[u8],
+        counter: u32,
+        flags: u8,
+        forge_signature: bool,
+    ) -> Vec<u8> {
+        use p256::ecdsa::signature::Signer;
+        use sha2::{Digest, Sha256};
+
+        let mut authenticator_data = Sha256::digest(b"localhost").to_vec();
+        authenticator_data.push(flags);
+        authenticator_data.extend_from_slice(&counter.to_be_bytes());
+
+        let client_data = serde_json::to_vec(&serde_json::json!({
+            "type": "webauthn.get",
+            "challenge": URL_SAFE_NO_PAD.encode(challenge),
+            "origin": "http://localhost:5000",
+            "crossOrigin": false
+        }))
+        .expect("client data serializes");
+
+        let mut signed_data = authenticator_data.clone();
+        signed_data.extend_from_slice(&Sha256::digest(&client_data));
+        let signature: p256::ecdsa::Signature = signing_key.sign(&signed_data);
+        let mut signature_bytes = signature.to_der().as_bytes().to_vec();
+        if forge_signature {
+            let last = signature_bytes.len() - 1;
+            signature_bytes[last] ^= 0x01;
+        }
+
+        serde_json::to_vec(&serde_json::json!({
+            "id": URL_SAFE_NO_PAD.encode(credential_id),
+            "rawId": URL_SAFE_NO_PAD.encode(credential_id),
+            "type": "public-key",
+            "response": {
+                "clientDataJSON": URL_SAFE_NO_PAD.encode(client_data),
+                "authenticatorData": URL_SAFE_NO_PAD.encode(authenticator_data),
+                "signature": URL_SAFE_NO_PAD.encode(signature_bytes),
+                "userHandle": URL_SAFE_NO_PAD.encode([0x42; 16])
+            },
+            "clientExtensionResults": {}
+        }))
+        .expect("authentication response serializes")
+    }
+
+    #[test]
+    fn verifies_signed_es256_assertion_with_required_user_verification() {
+        let backend =
+            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) =
+            es256_test_credential_state(0);
+        let start = backend
+            .start_authentication(&credential_state)
+            .expect("authentication challenge starts");
+        let response = signed_es256_assertion(
+            start.challenge.as_bytes(),
+            &signing_key,
+            &credential_id,
+            1,
+            0x01 | 0x04,
+            false,
+        );
+
+        let verified = backend
+            .finish_authentication(start.ceremony_id, &credential_state, &response)
+            .expect("valid ES256 signature and UV flag verify");
+        assert!(verified.user_verified());
+        assert_eq!(verified.sign_count(), 1);
+        let updated =
+            PasskiBackend::decode_envelope(verified.updated_credential_state())
+                .expect("updated envelope");
+        assert_eq!(updated.passkey.counter, 1);
+    }
+
+    #[test]
+    fn forged_es256_signature_is_rejected_and_cannot_be_retried() {
+        let backend =
+            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP");
+        let (credential_state, signing_key, credential_id) =
+            es256_test_credential_state(0);
+        let start = backend
+            .start_authentication(&credential_state)
+            .expect("authentication challenge starts");
+        let forged = signed_es256_assertion(
+            start.challenge.as_bytes(),
+            &signing_key,
+            &credential_id,
+            1,
+            0x01 | 0x04,
+            true,
+        );
+
+        assert!(matches!(
+            backend.finish_authentication(start.ceremony_id, &credential_state, &forged),
+            Err(BackendError::VerificationFailed)
+        ));
+        let valid_retry = signed_es256_assertion(
+            start.challenge.as_bytes(),
+            &signing_key,
+            &credential_id,
+            1,
+            0x01 | 0x04,
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(start.ceremony_id, &credential_state, &valid_retry),
+            Err(BackendError::CeremonyNotFoundOrExpired)
+        ));
+    }
+
+    #[test]
+    fn concurrent_es256_assertion_attempts_consume_one_ceremony_once() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let backend = Arc::new(
+            PasskiBackend::new("localhost", "http://localhost:5000").expect("test RP"),
+        );
+        let (credential_state, signing_key, credential_id) = es256_test_credential_state(0);
+        let start = backend
+            .start_authentication(&credential_state)
+            .expect("authentication challenge starts");
+        let response = signed_es256_assertion(
+            start.challenge.as_bytes(),
+            &signing_key,
+            &credential_id,
+            1,
+            0x01 | 0x04,
+            false,
+        );
+        let barrier = Arc::new(Barrier::new(2));
+
+        let handles = (0..2)
+            .map(|_| {
+                let backend = Arc::clone(&backend);
+                let barrier = Arc::clone(&barrier);
+                let credential_state = credential_state.clone();
+                let response = response.clone();
+                let ceremony_id = start.ceremony_id;
+                thread::spawn(move || {
+                    barrier.wait();
+                    backend.finish_authentication(ceremony_id, &credential_state, &response)
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let results = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("authentication worker"))
+            .collect::<Vec<_>>();
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| matches!(
+                    result,
+                    Err(BackendError::CeremonyNotFoundOrExpired)
+                ))
+                .count(),
+            1
         );
     }
 
