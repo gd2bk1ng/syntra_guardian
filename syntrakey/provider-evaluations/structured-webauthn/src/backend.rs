@@ -1215,6 +1215,60 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_finish_calls_can_consume_one_authentication_once() {
+        use std::sync::{Arc, Barrier};
+
+        let backend = Arc::new(test_backend());
+        let credential = finish_test_registration(&backend);
+        let started = backend
+            .start_authentication(&credential.credential_state)
+            .expect("authentication starts");
+        let response = authentication_response(
+            started.challenge.as_bytes(),
+            "https://example.org",
+            1,
+            0x1d,
+            false,
+        );
+        let barrier = Arc::new(Barrier::new(2));
+
+        let handles = (0..2)
+            .map(|_| {
+                let backend = Arc::clone(&backend);
+                let barrier = Arc::clone(&barrier);
+                let credential_state = credential.credential_state.clone();
+                let response = response.clone();
+                let ceremony_id = started.ceremony_id;
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    backend.finish_authentication(
+                        ceremony_id,
+                        &credential_state,
+                        &response,
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+
+        let results = handles
+            .into_iter()
+            .map(|handle| handle.join().expect("authentication worker"))
+            .collect::<Vec<_>>();
+
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(
+            results
+                .iter()
+                .filter(|result| matches!(
+                    result,
+                    Err(BackendError::CeremonyNotFoundOrExpired)
+                ))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn expired_pending_ceremony_is_rejected_and_removed() {
         let backend = backend();
         let started = start_test_registration(&backend);
