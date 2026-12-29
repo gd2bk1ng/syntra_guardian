@@ -986,13 +986,8 @@ mod tests {
             .expect("authentication starts again");
         let mut altered_challenge = wrong_challenge.challenge.as_bytes().to_vec();
         altered_challenge[0] ^= 0x01;
-        let wrong_challenge_response = authentication_response(
-            &altered_challenge,
-            "https://example.org",
-            1,
-            0x1d,
-            false,
-        );
+        let wrong_challenge_response =
+            authentication_response(&altered_challenge, "https://example.org", 1, 0x1d, false);
         assert!(matches!(
             backend.finish_authentication(
                 wrong_challenge.ceremony_id,
