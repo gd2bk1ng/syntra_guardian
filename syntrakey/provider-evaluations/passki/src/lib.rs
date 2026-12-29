@@ -65,8 +65,9 @@ enum PendingCeremony {
 impl PendingCeremony {
     fn expires_at(&self) -> Instant {
         match self {
-            Self::Registration { expires_at, .. }
-            | Self::Authentication { expires_at, .. } => *expires_at,
+            Self::Registration { expires_at, .. } | Self::Authentication { expires_at, .. } => {
+                *expires_at
+            },
         }
     }
 }
@@ -241,8 +242,7 @@ impl PasskiBackend {
     }
 
     fn encode_envelope(envelope: &CredentialEnvelope) -> Result<Vec<u8>, BackendError> {
-        let bytes =
-            serde_json::to_vec(envelope).map_err(|_| BackendError::BackendUnavailable)?;
+        let bytes = serde_json::to_vec(envelope).map_err(|_| BackendError::BackendUnavailable)?;
         if bytes.len() > MAX_CREDENTIAL_STATE_BYTES {
             return Err(BackendError::BackendUnavailable);
         }
@@ -309,9 +309,7 @@ impl WebauthnBackend for PasskiBackend {
         let pending = self.take_ceremony(ceremony_id)?;
         let (state, user_handle) = match pending {
             PendingCeremony::Registration {
-                state,
-                user_handle,
-                ..
+                state, user_handle, ..
             } => (state, user_handle),
             PendingCeremony::Authentication { .. } => {
                 return Err(BackendError::VerificationFailed);
@@ -336,10 +334,7 @@ impl WebauthnBackend for PasskiBackend {
         })
     }
 
-    fn start_authentication(
-        &self,
-        credential_state: &[u8],
-    ) -> Result<CeremonyStart, BackendError> {
+    fn start_authentication(&self, credential_state: &[u8]) -> Result<CeremonyStart, BackendError> {
         let envelope = Self::decode_envelope(credential_state)?;
         let mut options = AuthenticationOptions::default();
         options.timeout = AUTHENTICATION_TIMEOUT_MS;
@@ -429,15 +424,15 @@ impl WebauthnBackend for PasskiBackend {
     }
 }
 
-fn validate_relying_party(
-    rp_id: &str,
-    rp_origin: &str,
-) -> Result<(String, String), BackendError> {
+fn validate_relying_party(rp_id: &str, rp_origin: &str) -> Result<(String, String), BackendError> {
     if rp_id.is_empty() || rp_id.len() > 253 {
         return Err(BackendError::InvalidInput);
     }
     let rp_url = Url::parse(&format!("https://{rp_id}")).map_err(|_| BackendError::InvalidInput)?;
-    let normalized_rp_id = rp_url.host_str().ok_or(BackendError::InvalidInput)?.to_string();
+    let normalized_rp_id = rp_url
+        .host_str()
+        .ok_or(BackendError::InvalidInput)?
+        .to_string();
     if normalized_rp_id != rp_id || rp_url.path() != "/" || rp_url.port().is_some() {
         return Err(BackendError::InvalidInput);
     }
@@ -463,7 +458,10 @@ fn validate_relying_party(
         return Err(BackendError::InvalidInput);
     }
 
-    Ok((normalized_rp_id, parsed_origin.origin().ascii_serialization()))
+    Ok((
+        normalized_rp_id,
+        parsed_origin.origin().ascii_serialization(),
+    ))
 }
 
 fn decode_challenge(encoded: &str) -> Result<Vec<u8>, BackendError> {
@@ -477,9 +475,7 @@ fn decode_challenge(encoded: &str) -> Result<Vec<u8>, BackendError> {
 }
 
 fn validate_text(value: &str) -> Result<(), BackendError> {
-    if value.is_empty()
-        || value.len() > MAX_USER_TEXT_BYTES
-        || value.chars().any(char::is_control)
+    if value.is_empty() || value.len() > MAX_USER_TEXT_BYTES || value.chars().any(char::is_control)
     {
         return Err(BackendError::InvalidInput);
     }
@@ -496,11 +492,11 @@ fn validate_credential_id(credential_id: &[u8]) -> Result<(), BackendError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use syntrakey_webauthn_backend_api::UserHandle;
     use syntrakey_webauthn_provider_conformance::{
         check_cancel_is_idempotent, check_malformed_registration_rejected,
         start_registration_checked,
     };
-    use syntrakey_webauthn_backend_api::UserHandle;
 
     fn backend() -> PasskiBackend {
         PasskiBackend::new("localhost", "http://localhost:8765").expect("valid local RP")
@@ -548,9 +544,15 @@ mod tests {
         );
         assert_eq!(public_key["attestation"], "none");
         assert_eq!(public_key["pubKeyCredParams"].as_array().unwrap().len(), 1);
-        assert_eq!(public_key["pubKeyCredParams"][0]["alg"], CANDIDATE_COSE_ES256);
+        assert_eq!(
+            public_key["pubKeyCredParams"][0]["alg"],
+            CANDIDATE_COSE_ES256
+        );
         let encoded = public_key["challenge"].as_str().expect("challenge string");
-        assert_eq!(decode_challenge(encoded).unwrap(), start.challenge.as_bytes());
+        assert_eq!(
+            decode_challenge(encoded).unwrap(),
+            start.challenge.as_bytes()
+        );
         check_cancel_is_idempotent(&backend, &start).expect("cancellation repeats safely");
     }
 
@@ -568,7 +570,10 @@ mod tests {
         let start = registration_start(&backend);
         {
             let mut ceremonies = backend.ceremonies.lock().expect("ceremony map lock");
-            match ceremonies.get_mut(&start.ceremony_id).expect("pending ceremony") {
+            match ceremonies
+                .get_mut(&start.ceremony_id)
+                .expect("pending ceremony")
+            {
                 PendingCeremony::Registration { expires_at, .. }
                 | PendingCeremony::Authentication { expires_at, .. } => {
                     *expires_at = Instant::now() - Duration::from_secs(1);
@@ -579,11 +584,13 @@ mod tests {
             backend.take_ceremony(start.ceremony_id),
             Err(BackendError::CeremonyNotFoundOrExpired)
         ));
-        assert!(!backend
-            .ceremonies
-            .lock()
-            .expect("ceremony map lock")
-            .contains_key(&start.ceremony_id));
+        assert!(
+            !backend
+                .ceremonies
+                .lock()
+                .expect("ceremony map lock")
+                .contains_key(&start.ceremony_id)
+        );
     }
 
     #[test]
