@@ -659,7 +659,7 @@ fn read_u16(input: &mut &[u8]) -> Result<usize, BackendError> {
 mod tests {
     use super::*;
     use data_encoding::HEXLOWER;
-    use p256::ecdsa::{signature::Signer as _, SigningKey};
+    use p256::ecdsa::{SigningKey, signature::Signer as _};
     use sha2::{Digest as _, Sha256};
     use syntrakey_webauthn_backend_api::UserHandle;
 
@@ -868,11 +868,7 @@ mod tests {
             false,
         );
         let result = backend
-            .finish_authentication(
-                started.ceremony_id,
-                &credential.credential_state,
-                &response,
-            )
+            .finish_authentication(started.ceremony_id, &credential.credential_state, &response)
             .expect("valid ES256 assertion verifies");
 
         assert!(result.user_verified);
