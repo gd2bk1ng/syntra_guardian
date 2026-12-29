@@ -835,6 +835,24 @@ mod tests {
         flags: u8,
         corrupt_signature: bool,
     ) -> Vec<u8> {
+        authentication_response_with_rp_id(
+            challenge,
+            origin,
+            "example.org",
+            sign_count,
+            flags,
+            corrupt_signature,
+        )
+    }
+
+    fn authentication_response_with_rp_id(
+        challenge: &[u8],
+        origin: &str,
+        rp_id: &str,
+        sign_count: u32,
+        flags: u8,
+        corrupt_signature: bool,
+    ) -> Vec<u8> {
         let client_data_json = serde_json::to_vec(&serde_json::json!({
             "type": "webauthn.get",
             "challenge": BASE64URL_NOPAD.encode(challenge),
@@ -844,7 +862,7 @@ mod tests {
         .expect("authentication client data JSON");
 
         let mut authenticator_data = Vec::with_capacity(37);
-        authenticator_data.extend_from_slice(&Sha256::digest(b"example.org"));
+        authenticator_data.extend_from_slice(&Sha256::digest(rp_id.as_bytes()));
         authenticator_data.push(flags);
         authenticator_data.extend_from_slice(&sign_count.to_be_bytes());
 
@@ -1040,6 +1058,51 @@ mod tests {
                 bad_signature.ceremony_id,
                 &credential.credential_state,
                 &bad_signature_response,
+            ),
+            Err(BackendError::VerificationFailed)
+        ));
+    }
+
+    #[test]
+    fn rejects_wrong_rp_id_hash_and_missing_user_presence() {
+        let backend = test_backend();
+        let credential = finish_test_registration(&backend);
+
+        let wrong_rp_id = backend
+            .start_authentication(&credential.credential_state)
+            .expect("authentication starts");
+        let wrong_rp_id_response = authentication_response_with_rp_id(
+            wrong_rp_id.challenge.as_bytes(),
+            "https://example.org",
+            "attacker.example",
+            1,
+            0x1d,
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(
+                wrong_rp_id.ceremony_id,
+                &credential.credential_state,
+                &wrong_rp_id_response,
+            ),
+            Err(BackendError::VerificationFailed)
+        ));
+
+        let missing_up = backend
+            .start_authentication(&credential.credential_state)
+            .expect("authentication starts again");
+        let missing_up_response = authentication_response(
+            missing_up.challenge.as_bytes(),
+            "https://example.org",
+            1,
+            0x1c, // UV + BE + BS, but no UP
+            false,
+        );
+        assert!(matches!(
+            backend.finish_authentication(
+                missing_up.ceremony_id,
+                &credential.credential_state,
+                &missing_up_response,
             ),
             Err(BackendError::VerificationFailed)
         ));
