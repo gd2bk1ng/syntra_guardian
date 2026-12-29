@@ -2,7 +2,7 @@
 
 **Status: IN PROGRESS — CANDIDATE WORK ONLY; NOT MERGED TO `main` AND NOT SHIPPED.**  
 **Snapshot:** 2026-12-28 (America/Toronto); GitHub workflow timestamps are UTC.  
-**Guardian `main` baseline:** `7b1da563e982882f03ad2336f3199bb7a287757d`.
+**Guardian `main` baseline at latest checkpoint:** `2922ff480bd05eaf6609685e2da5da16223b4154`.
 
 This document separates verified test evidence from code that remains in open pull requests. It is an engineering checkpoint, not a production-security assessment, certification, or claim of complete WebAuthn support.
 
@@ -10,7 +10,7 @@ This document separates verified test evidence from code that remains in open pu
 
 Syntra Guardian's shipped `main` implementation remains the bounded, deterministic, read-only GitHub pull-request reviewer described in the root README. The current SyntraKey WebAuthn provider, RP-service, durable-store, and hardware-acceptance work described below remains in open draft pull requests. It is not part of the merged product baseline.
 
-The only merge made during this checkpoint was the independent dependency update PR #160. It changed the locked `libc` version from 0.2.191 to 0.2.192 and landed at `7b1da563e982882f03ad2336f3199bb7a287757d`. Its exact-head Guardian CI, Debian 13 installation lifecycle, RustSec, third-party license-policy, and CodeQL workflows completed successfully. This merge did not include SyntraKey implementation code.
+Three changes are on the current Guardian documentation/dependency baseline: PR #160 independently updated the locked `libc` version from 0.2.191 to 0.2.192; PR #163 recorded the SyntraKey hardware/security/environment checkpoint; and PR #164 mapped the larger open SyntraKey ancestry and provider candidate constraints. PR #163 merged as `b418b3db1413ec98304f930e9ea97b2f5a5d1756`; PR #164 merged as `2922ff480bd05eaf6609685e2da5da16223b4154`. Their exact-head and post-merge CI, MSRV, license, and CodeQL checks passed. These merges were dependency/documentation work only and did not merge SyntraKey implementation.
 
 ## Verified hardware and browser evidence
 
@@ -147,3 +147,15 @@ Guardian `main` advanced from `7d52b5d6119e9beeeeed3bf32d665c5f89a4919b` through
 This makes the current stack **BLOCKED for broad merge/rebase** until its root, sibling branches, duplicate/parallel paths, and stale parent references have been reconciled. The inherited MPL-2.0 RP-service dependency failure in #156/#162 is an additional independent blocker. Do not close or discard these branches in bulk: first inventory unique commits and patch equivalence, then record an explicit disposition for each branch.
 
 The correct next sequence is to establish a clean, preserved local Git inventory on both hosts; identify the actual foundation/root branch and common ancestor; compare patch-equivalence for sibling branches; select the canonical provider and challenge-contract path; replay the selected commits onto current `main` in dependency order; rerun exact-head tests/security/license checks; and only then decide which redundant or superseded PRs may be closed. Remote host quota is currently reserved until its reset, so no local alignment or Git mutation is claimed in this checkpoint.
+
+
+## External rollback-anchor protocol — design checkpoint (2026-12-29)
+
+**Status: DESIGN ONLY. No implementation or hardware backend selected.**
+
+- Protocol document: [External Rollback-Anchor Protocol](SYNTRAKEY_ROLLBACK_ANCHOR_PROTOCOL.md), initial branch `docs/syntrakey-rollback-anchor-protocol-20261229`.
+- The central protocol decision is pending-before-local-commit: durably record the exact candidate in the independent anchor before committing the SQLite transaction. Then verify the complete local chain, advance/read back the anchor, finalize local checkpoint metadata, and only then return success.
+- This avoids a gap where SQLite has committed a security mutation but the independent anchor is still old; restoring the previous SQLite image in that gap would otherwise erase evidence that the mutation had occurred.
+- Startup reconciliation fails closed for stale/ahead/mismatched local state, unavailable/replaced anchors, and unmatched pending intents. It does not auto-abort an unmatched pending operation.
+- The spec requires a non-mutating pre-migration inspection path, migration-as-anchored-transition, exact event-batch prediction, full security-mutation evidence coverage, readback/idempotency, and crash/fault-injection tests.
+- A TPM counter alone is explicitly insufficient. The actual Debian 13 TPM capabilities remain unverified; no anchor adapter has been built.
