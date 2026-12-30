@@ -952,6 +952,20 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_protocol_versions_fail_closed() {
+        let anchor = provisioned();
+        let mut snapshot = anchor.read_state();
+        snapshot.active.protocol_version = PROTOCOL_VERSION + 1;
+        let mut local = local_at(snapshot.active);
+        local.metadata_checkpoint.protocol_version = PROTOCOL_VERSION + 1;
+
+        assert_eq!(
+            reconcile(BACKEND_ID, ANCHOR_ID, &snapshot, &local),
+            Err(ReconcileError::UnsupportedProtocolVersion)
+        );
+    }
+
+    #[test]
     fn untrusted_or_replaced_backend_fails_closed() {
         let mut anchor = provisioned();
         let local = local_at(genesis(&anchor));
