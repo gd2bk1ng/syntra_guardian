@@ -38,3 +38,19 @@ Do not provision or define NV indices during this inventory phase.
 - [`tpm_nvinfo(8)`](https://manpages.debian.org/trixie/tpm-tools/tpm_nvinfo.8.en.html) supports `--list-only` to list defined NV area identifiers without displaying detailed area information.
 
 These commands are diagnostic only. No command in this inventory creates a monotonic counter or reads/writes NV index contents.
+
+
+## TPM 1.2 monotonic-counter capability probe — development only
+
+The repository is developing a small C probe against the TrouSerS TSS 1.2 API. It requests only these \`TSS_TPMCAP_PROPERTY\` values through \`Tspi_TPM_GetCapability\`:
+
+- \`TSS_TPMCAP_PROP_COUNTERS\` (\`0x24\`): currently available monotonic counters.
+- \`TSS_TPMCAP_PROP_MAXCOUNTERS\` (\`0x25\`): maximum counter count supported by the TPM.
+- \`TSS_TPMCAP_PROP_ACTIVECOUNTER\` (\`0x26\`): active counter identifier, or \`0xffffffff\` when none is active.
+- \`TSS_TPMCAP_PROP_MIN_COUNTER\` (\`0x27\`): minimum interval between increments, in tenths of a second.
+
+The probe's allowed TSS API surface is restricted to context creation, local context connection, TPM-object retrieval, \`Tspi_TPM_GetCapability\`, response-memory release, and context close. It contains no counter creation/increment, NV read/write/define/release, clear, ownership, daemon-start, shell-spawn, or direct TPM-device calls. Its mock test checks the exact four capability identifiers and rejects any additional TSS API calls.
+
+**Execution boundary:** this executable is not part of the host inventory helper and must not be run against a physical TPM until a separate service-lifecycle review is complete. It requires an already-running local TrouSerS daemon, does not start or configure that daemon, and must be externally bounded (five seconds). No package installation or physical probe is authorized by adding this source file. CI compiles it against the actual \`libtspi-dev\` headers and links only the deterministic mock; no TPM or daemon is required.
+
+These capabilities are diagnostic only. Their presence does not establish a durable monotonic counter protocol, atomic digest binding, reset resistance, or suitability as SyntraKey's independent rollback anchor.
