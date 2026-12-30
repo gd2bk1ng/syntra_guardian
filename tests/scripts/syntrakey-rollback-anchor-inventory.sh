@@ -42,7 +42,7 @@ grep -q 'TPM2_PT_NV_BUFFER_MAX' <<< "$TPM2_OUTPUT"
 grep -q 'READ ONLY' <<< "$TPM2_OUTPUT"
 grep -q 'does not prove atomic NV semantics' <<< "$TPM2_OUTPUT"
 
-# TPM 1.2 path: report legacy tooling availability without invoking any command.
+# TPM 1.2 path: run only the two documented read-only probes; reject all other tool calls.
 TPM12="$TMP/tpm12"
 mkdir -p "$TPM12/sys/class/tpm/tpm0" "$TPM12/dev" "$TPM12/bin"
 printf '1\n' > "$TPM12/sys/class/tpm/tpm0/tpm_version_major"
@@ -79,6 +79,42 @@ printf '%s\n' "Defined NV index: 0x1000001"
 MOCK
 
 chmod +x "$TPM12/bin/"*
+
+cat > "$TPM12/bin/tpm_nvread" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "tpm_nvread" >> "$TPM12_MARKER"
+exit 99
+MOCK
+
+cat > "$TPM12/bin/tpm_nvwrite" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "tpm_nvwrite" >> "$TPM12_MARKER"
+exit 99
+MOCK
+
+cat > "$TPM12/bin/tpm_nvdefine" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "tpm_nvdefine" >> "$TPM12_MARKER"
+exit 99
+MOCK
+
+cat > "$TPM12/bin/tpm_nvrelease" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "tpm_nvrelease" >> "$TPM12_MARKER"
+exit 99
+MOCK
+
+cat > "$TPM12/bin/tpm_clear" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "tpm_clear" >> "$TPM12_MARKER"
+exit 99
+MOCK
+
+cat > "$TPM12/bin/tpm_takeownership" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "tpm_takeownership" >> "$TPM12_MARKER"
+exit 99
+MOCK
 
 cat > "$TPM12/bin/dpkg-query" <<'MOCK'
 #!/usr/bin/env bash
