@@ -40,7 +40,7 @@ Do not provision or define NV indices during this inventory phase.
 These commands are diagnostic only. No command in this inventory creates a monotonic counter or reads/writes NV index contents.
 
 
-## TPM 1.2 monotonic-counter capability probe — merged, not hardware-validated
+## TPM 1.2 monotonic-counter capability probe — merged; physical test passed
 
 **Status:** The read-only capability probe and its deterministic tests are merged in Guardian PR #176 at \`71b247aa6762588d8a6a12f42b2a3759ee50ad89\`. This is diagnostic code only; it does not select a backend or implement rollback protection.
 
@@ -72,6 +72,34 @@ The reviewed TrouSerS startup path does not create or increment monotonic counte
 - Set `system_ps_file` to a file under a temporary directory owned by `tss:tss` with mode `0700`; never use the default `/var/lib/tpm/system.data`. Keep `remote_ops` unset (default denies remote TCS operations), bring up only loopback inside a private network namespace, and run the probe in that same namespace.
 - Run the extracted daemon directly as unprivileged `tss` in foreground mode (`-f -c <temporary-config>`); do not enable or invoke the packaged systemd/SysV service. The packaged systemd unit has no explicit `User=` setting, while the SysV script specifies `tss`.
 - Bound daemon and probe execution, terminate the daemon, and remove the temporary runtime directory on exit. The daemon's startup capability discovery is additional TPM read activity beyond the four probe properties, but the reviewed path does not create/increment counters or define/read/write NV data.
+### Syntra OS test-host physical capability result — 2026-12-30
+
+**Status: HARDWARE CAPABILITY QUERY PASSED.** The user ran the merged probe against the physical TPM 1.2 in an isolated network namespace on the separate Debian 13 Trixie Syntra OS test host (`syntra`).
+
+Staging and execution conditions:
+
+- Debian packages `trousers`, `libtspi1`, `libtspi-dev`, and `libssl-dev` were downloaded and extracted only; none was installed and no maintainer script was run.
+- The extracted `tcsd` ELF dependencies resolved; the probe compiled against the extracted TSS headers and `libtspi`, and its help path passed.
+- A generated temporary config used Debian's `root:tss 0640` config ownership/mode, `system_ps_file` under a temporary `tss:tss 0700` store, and left `remote_ops` unset (default deny).
+- The daemon ran directly in foreground as unprivileged `tss` in a private network namespace with loopback only. It reported `TCSD ... up and running`; the probe exited `0`; the daemon shutdown handler reported `Isolated daemon stopped.`
+
+Observed output:
+
+| TSS capability property | Observed value | Interpretation |
+|---|---:|---|
+| `TSS_TPMCAP_PROP_COUNTERS` | `3` | Three monotonic counters reported available at query time; the count may vary. |
+| `TSS_TPMCAP_PROP_MAXCOUNTERS` | `4` | Maximum counter count supported by `TPM_CreateCounter`. |
+| `TSS_TPMCAP_PROP_ACTIVECOUNTER` | `54285744` (`0x033C55B0`) | Non-sentinel active `TPM_COUNT_ID`; this is an identifier, **not** the counter's monotonic value. Provenance/ownership is unknown. |
+| `TSS_TPMCAP_PROP_MIN_COUNTER` | `0` tenths of a second | Reported minimum interval between increment invocations is zero tenths of a second; this is not a throughput or durability guarantee. |
+
+The TCG TSS 1.2 specification defines these properties as the available-counter count, maximum counter count, current counter ID (with `0xffffffff` meaning no active counter), and minimum increment interval in tenths of a second. References: [TCG TSS 1.2, monotonic-counter capability properties](https://trustedcomputinggroup.org/wp-content/uploads/TSS_Version_1_2_Level_1_FINAL_181aaefec7.pdf) and [TCG TPM 1.2 Part 1, monotonic counter](https://medias.cdn.trustedcomputinggroup.org/production/mainP1DPrev103_83f88abe9a.pdf).
+
+The daemon log also emitted `TCSD TDDL ioctl: (25) Inappropriate ioctl for device`, immediately followed by `Falling back to Read/Write device support` and `TCSD ... up and running`. This is the TrouSerS TDDL fallback path, not a daemon-start failure; Debian bug #739485 records the same sequence followed by successful startup ([Debian bug report](https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=739485)).
+
+**Safety and interpretation:** the probe called only `Tspi_TPM_GetCapability` for the four properties. The reviewed daemon startup path performs additional read-only capability discovery. Neither creates/increments a counter, defines/reads/writes/releases NV data, clears the TPM, nor changes ownership. The test did not identify who owns the reported active counter. Do not attempt to use, increment, or release that counter. No package was installed and no TPM mutation was in scope.
+
+**What this verifies:** this TPM exposes the queried monotonic-counter capability properties through TrouSerS. It does **not** establish a usable SyntraKey rollback-anchor backend, atomic compare-and-advance, reset/power-loss durability, resistance to TPM clear/replacement, independent authorization, or correct crash recovery. No counter was created or incremented for this test.
+
 ### Syntra OS test-host preflight — 2026-12-30
 
 User-reported preflight on the separate Debian 13 Trixie test host (\`syntra\`):
@@ -82,6 +110,6 @@ User-reported preflight on the separate Debian 13 Trixie test host (\`syntra\`):
 - No \`tcsd\` process, packaged \`tcsd.service\`/\`trousers.service\`, or TCP port 30003 listener exists.
 - Unprivileged \`unshare --net\` is denied; \`sudo unshare --net -- true\` succeeds; \`sudo runuser -u tss -- id\` succeeds.
 
-No packages have been installed. Subsequent temporary staging has downloaded and extracted the Debian packages without running maintainer scripts; the extracted daemon's runtime dependencies resolve, and the capability probe compiles and its `--help` path passes against the extracted TSS headers/library. Package and maintainer-script inspection is complete, but no daemon has been started and no physical TPM capability query has been performed.
+No packages have been installed. Temporary staging downloaded and extracted Debian packages without running maintainer scripts; the extracted daemon dependencies resolved, and the probe compiled and passed its `--help` path. The bounded physical read-only capability query subsequently passed with exit status 0; see the result section above.
 
 The four capability values are diagnostic only. They do not establish a durable monotonic-counter protocol, atomic digest binding, reset resistance, power-fail durability, or suitability as SyntraKey's independent rollback anchor.
