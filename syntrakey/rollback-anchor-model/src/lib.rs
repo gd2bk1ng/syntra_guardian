@@ -435,12 +435,12 @@ pub enum ReconcileError {
 /// Only the OpenNormally action is an unlocked startup outcome. Every other
 /// successful decision keeps the service locked until the returned exact
 /// recovery step is completed and independently read back. Errors are fail-closed.
-pub fn reconcile(
+fn validate_observations(
     expected_backend_identity: BackendIdentity,
     expected_anchor_id: AnchorId,
     anchor: &AnchorSnapshot,
     local: &LocalStoreSnapshot,
-) -> Result<RecoveryAction, ReconcileError> {
+) -> Result<(), ReconcileError> {
     match anchor.health {
         BackendHealth::Healthy => {}
         BackendHealth::Unavailable => return Err(ReconcileError::BackendUnavailable),
@@ -478,6 +478,17 @@ pub fn reconcile(
     {
         return Err(ReconcileError::LocalCheckpointMalformed);
     }
+
+    Ok(())
+}
+
+pub fn reconcile(
+    expected_backend_identity: BackendIdentity,
+    expected_anchor_id: AnchorId,
+    anchor: &AnchorSnapshot,
+    local: &LocalStoreSnapshot,
+) -> Result<RecoveryAction, ReconcileError> {
+    validate_observations(expected_backend_identity, expected_anchor_id, anchor, local)?;
 
     if let Some(pending) = anchor.pending {
         validate_transition(anchor.active, pending)
@@ -575,6 +586,83 @@ pub fn prepare_after_reconciliation(
             .prepare(&local.metadata_checkpoint, pending)
             .map_err(CoordinatorPrepareError::BackendPrepareFailed),
         recovery => Err(CoordinatorPrepareError::RecoveryRequired(recovery)),
+    }
+}
+
+/// Result of resolving an ambiguous prepare response while the original operation is live.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LivePrepareResolution {
+    /// Readback shows prepare was not accepted; retry only the same exact intent and transaction ID.
+    RetrySameIntent,
+    /// Readback shows the exact intent is pending and the local store is still at its previous checkpoint.
+    ContinueLocalCommit,
+}
+
+/// Fail-closed reasons when resolving an ambiguous prepare response in a live operation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LivePrepareError {
+    /// Anchor/local observations failed the shared identity, health, or integrity checks.
+    InvalidObservation(ReconcileError),
+    /// The retained in-flight intent is not a valid next transition.
+    InvalidExpectedIntent(ModelError),
+    /// The anchor active checkpoint is no longer the expected previous checkpoint.
+    AnchorNotAtPreviousCheckpoint,
+    /// The local metadata or evidence head is no longer exactly at the previous checkpoint.
+    LocalNotAtPreviousCheckpoint,
+    /// A local pending marker exists; this is beyond the pre-SQLite-commit prepare phase.
+    LocalPendingMarkerPresent,
+    /// The anchor holds a different pending intent.
+    DifferentPendingIntent,
+    /// The transaction ID already appears in the committed receipt.
+    TransactionAlreadyCommitted,
+}
+
+/// Resolve a lost/ambiguous prepare response using the exact intent retained by the live coordinator.
+///
+/// This resolver is for the same still-running operation that submitted prepare. The caller must
+/// retain this exact intent in trusted in-flight operation state and hold the exclusive store-writer
+/// lease. It must not be reconstructed from untrusted caller input or used after process restart.
+/// Startup after restart must continue to use startup reconciliation, which keeps an unmatched
+/// anchor-pending intent with old local state locked for offline recovery.
+pub fn resolve_live_prepare_response(
+    expected_backend_identity: BackendIdentity,
+    expected_anchor_id: AnchorId,
+    anchor: &AnchorSnapshot,
+    local: &LocalStoreSnapshot,
+    expected_intent: &PendingTransition,
+) -> Result<LivePrepareResolution, LivePrepareError> {
+    validate_observations(expected_backend_identity, expected_anchor_id, anchor, local)
+        .map_err(LivePrepareError::InvalidObservation)?;
+    validate_transition(expected_intent.previous, *expected_intent)
+        .map_err(LivePrepareError::InvalidExpectedIntent)?;
+
+    if anchor.active != expected_intent.previous {
+        return Err(LivePrepareError::AnchorNotAtPreviousCheckpoint);
+    }
+    if local.metadata_checkpoint != expected_intent.previous
+        || !local.evidence_head.matches(expected_intent.previous)
+    {
+        return Err(LivePrepareError::LocalNotAtPreviousCheckpoint);
+    }
+    if local.pending_marker.is_some() {
+        return Err(LivePrepareError::LocalPendingMarkerPresent);
+    }
+
+    match anchor.pending {
+        Some(actual) if actual == *expected_intent => {
+            Ok(LivePrepareResolution::ContinueLocalCommit)
+        }
+        Some(_) => Err(LivePrepareError::DifferentPendingIntent),
+        None => {
+            if anchor
+                .last_committed
+                .map(|receipt| receipt.transition.transaction_id)
+                == Some(expected_intent.transaction_id)
+            {
+                return Err(LivePrepareError::TransactionAlreadyCommitted);
+            }
+            Ok(LivePrepareResolution::RetrySameIntent)
+        }
     }
 }
 
@@ -1088,6 +1176,201 @@ mod tests {
             Ok(PrepareOutcome::Prepared)
         );
         assert_eq!(anchor.read_state().pending, Some(second));
+    }
+
+    #[test]
+    fn live_prepare_response_continues_only_for_the_exact_pending_intent() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        anchor
+            .prepare(&previous, pending)
+            .expect("prepare accepted");
+        let anchor_snapshot = anchor.read_state();
+        let local = local_at(previous);
+
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor_snapshot,
+                &local,
+                &pending
+            ),
+            Ok(LivePrepareResolution::ContinueLocalCommit)
+        );
+
+        // A process restart has no trusted live intent; startup stays locked.
+        assert_eq!(
+            reconcile(BACKEND_ID, ANCHOR_ID, &anchor_snapshot, &local),
+            Ok(RecoveryAction::OfflineRecoveryRequired {
+                transaction_id: pending.transaction_id
+            })
+        );
+    }
+
+    #[test]
+    fn live_prepare_response_retries_only_the_same_intent_when_not_accepted() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        let anchor_snapshot = anchor.read_state();
+        let local = local_at(previous);
+
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor_snapshot,
+                &local,
+                &pending
+            ),
+            Ok(LivePrepareResolution::RetrySameIntent)
+        );
+
+        assert_eq!(
+            anchor.prepare(&previous, pending),
+            Ok(PrepareOutcome::Prepared)
+        );
+        assert_eq!(anchor.read_state().pending, Some(pending));
+    }
+
+    #[test]
+    fn live_prepare_response_rejects_a_different_pending_intent() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let actual = transition(previous, 4);
+        let expected = transition(previous, 5);
+        anchor
+            .prepare(&previous, actual)
+            .expect("prepare actual intent");
+
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local_at(previous),
+                &expected
+            ),
+            Err(LivePrepareError::DifferentPendingIntent)
+        );
+    }
+
+    #[test]
+    fn live_prepare_response_rejects_an_altered_batch_digest() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        anchor.prepare(&previous, pending).expect("prepare");
+        let mut altered = pending;
+        altered.batch_digest[0] ^= 1;
+
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local_at(previous),
+                &altered
+            ),
+            Err(LivePrepareError::DifferentPendingIntent)
+        );
+    }
+
+    #[test]
+    fn live_prepare_response_rejects_local_progress_or_marker() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        anchor.prepare(&previous, pending).expect("prepare");
+
+        let mut advanced = local_at(previous);
+        advanced.evidence_head = EvidenceHead::from_checkpoint(pending.candidate);
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &advanced,
+                &pending
+            ),
+            Err(LivePrepareError::LocalNotAtPreviousCheckpoint)
+        );
+
+        let mut marked = local_at(previous);
+        marked.pending_marker = Some(pending);
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &marked,
+                &pending
+            ),
+            Err(LivePrepareError::LocalPendingMarkerPresent)
+        );
+    }
+
+    #[test]
+    fn live_prepare_response_rejects_untrusted_observations_and_invalid_intent() {
+        let anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        let mut unhealthy = anchor.read_state();
+        unhealthy.health = BackendHealth::Untrusted;
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &unhealthy,
+                &local_at(previous),
+                &pending
+            ),
+            Err(LivePrepareError::InvalidObservation(
+                ReconcileError::BackendUntrusted
+            ))
+        );
+
+        let mut invalid = pending;
+        invalid.transaction_id = TransactionId([0; 16]);
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local_at(previous),
+                &invalid
+            ),
+            Err(LivePrepareError::InvalidExpectedIntent(
+                ModelError::ZeroTransactionId
+            ))
+        );
+    }
+
+    #[test]
+    fn live_prepare_response_rejects_a_previously_committed_transaction_id() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let first = transition(previous, 4);
+        anchor.prepare(&previous, first).expect("prepare first");
+        anchor
+            .commit_pending(first.transaction_id)
+            .expect("commit first");
+
+        let active = anchor.read_state().active;
+        let mut replay = transition(active, 5);
+        replay.transaction_id = first.transaction_id;
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local_at(active),
+                &replay
+            ),
+            Err(LivePrepareError::TransactionAlreadyCommitted)
+        );
     }
 
     #[test]
