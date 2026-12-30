@@ -73,14 +73,24 @@ static int query_uint32(TSS_HCONTEXT context, TSS_HTPM tpm,
                         UINT32 *value)
 {
     UINT32 response_length = 0;
+    BYTE subcapability[sizeof(query->subcapability)];
     BYTE *response = NULL;
     TSS_RESULT result;
+
+    /*
+     * rgbSubCap is an opaque byte string passed through to TPM_GetCapability.
+     * Encode the TPM UINT32 sub-capability identifier in big-endian wire order.
+     */
+    subcapability[0] = (BYTE)((query->subcapability >> 24U) & 0xffU);
+    subcapability[1] = (BYTE)((query->subcapability >> 16U) & 0xffU);
+    subcapability[2] = (BYTE)((query->subcapability >> 8U) & 0xffU);
+    subcapability[3] = (BYTE)(query->subcapability & 0xffU);
 
     result = Tspi_TPM_GetCapability(
         tpm,
         TSS_TPMCAP_PROPERTY,
-        (UINT32)sizeof(query->subcapability),
-        (BYTE *)&query->subcapability,
+        (UINT32)sizeof(subcapability),
+        subcapability,
         &response_length,
         &response);
 
@@ -99,9 +109,8 @@ static int query_uint32(TSS_HCONTEXT context, TSS_HTPM tpm,
     }
 
     /*
-     * Tspi_TPM_GetCapability returns the serialized TPM response. TPM UINT32
-     * values are big-endian; decode explicitly instead of assuming host byte
-     * order or alignment (see TSS 1.2 GetCapability property definitions).
+     * Decode the serialized TPM UINT32 response explicitly as big-endian.
+     * This avoids assumptions about host byte order or allocation alignment.
      */
     *value = ((UINT32)response[0] << 24U) |
              ((UINT32)response[1] << 16U) |
