@@ -6,7 +6,7 @@
 
 This document separates verified test evidence from code that remains in open pull requests. It is an engineering checkpoint, not a production-security assessment, certification, or claim of complete WebAuthn support.
 
-## Current resume checkpoint — 2026-12-29 (supersedes stale status statements below)
+## Current resume checkpoint — 2026-12-30 (supersedes stale status statements below)
 
 - **Guardian main:** `c3dbc811a948e958acc61e7198e7b523f8f7dafc`. PR #170 merged the corrected rollback-anchor hardware-context note; PR #171 merged the first read-only inventory helper; PR #173 merged generation-aware TPM 1.2/2.0 detection, TPM 1.2 package/tool discovery, deterministic tests, and separate test-host hardware evidence. PR #173 exact-head Guardian CI (stable + Rust 1.88), Third-party License Policy, and CodeQL Rust/Actions all passed. No local checkout synchronization is claimed.
 - **PR #162 — draft, unmerged:** head `4c57d9c7d9ba57f4b8804c8ac5a5eb33dd68006a`, based on PR #161 head `528daff3bb7efb6f946e7ee343284f6ce9b4fc58`. Durable Store workflow #84 passed Rust 1.89/stable formatting/check/tests/Clippy/audit; Guardian CI, Debian 13 acceptance, CodeQL, and repository license policy passed. Rust 1.89 RP-service format/check/test/Clippy passed. Stable RP-service failed only at its MPL-2.0 dependency license gate. Schema v4 binds the full credential record to evidence snapshots; this improves local tamper detection but is **not** independent anti-rollback.
