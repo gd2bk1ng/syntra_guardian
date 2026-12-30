@@ -11,7 +11,7 @@ adversarially testable before a durable backend is selected.
 
 - Complete checkpoint tuple: protocol version, anchor identity, store identity,
   generation, evidence sequence/digest, and schema version.
-- One exact pending transition and an idempotent commit receipt.
+- One exact pending transition and an idempotent commit receipt. The receipt models one concrete way to reconcile a lost commit response; a backend may use an equivalent exact transaction-bound proof.
 - Compare-before-prepare against the full active checkpoint.
 - Exactly one generation advance per prepared transition.
 - Local SQLite metadata/head/pending-marker observations for startup recovery.
