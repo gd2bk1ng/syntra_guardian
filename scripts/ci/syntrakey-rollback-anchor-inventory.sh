@@ -12,10 +12,12 @@ Usage: syntrakey-rollback-anchor-inventory.sh
 Collect a read-only snapshot of OS/kernel identity, TPM device-node presence and
 permissions, TPM sysfs version fields, and generation-specific tooling status.
 
-For TPM 1.2, only report whether the Debian TrouSerS/tpm-tools packages and
-selected executable tools are present; no TPM 1.2 command is invoked.
-For TPM 2.0, query selected fixed/variable properties only when tpm2-tools is
-already installed. The query is bounded by a five-second timeout.
+For TPM 1.2, report whether the Debian TrouSerS/tpm-tools packages and
+selected tools are present. When available, run only tpm_version and
+tpm_nvinfo --list-only; each query is bounded by five seconds. These commands
+do not provision, write, or read NV index contents. The helper never starts
+tcsd. For TPM 2.0, query selected fixed/variable properties only when
+tpm2-tools is already installed; each query is bounded by five seconds.
 
 No tools are installed. No TPM keys, PCR values, NV index contents, serial
 numbers, or unique device secrets are read. No TPM state or files are modified.
@@ -160,12 +162,46 @@ elif [[ "$tpm_sysfs_count" -ne 1 ]]; then
   printf '%s\n' "Skipped: TPM generation is unknown or multiple TPM sysfs entries exist; no generation-specific command will be sent."
 elif [[ "$detected_major" == "1" ]]; then
   printf '%s\n' "tpm_generation=1.2"
-  printf '%s\n' "TPM 1.2 tooling status only; no TPM 1.2 command will be invoked."
+  printf '%s\n' "TPM 1.2 read-only probe; no daemon start, provisioning, NV writes, or NV contents reads."
   report_package "trousers"
   report_package "tpm-tools"
   report_tool "tcsd"
   report_tool "tpm_version"
   report_tool "tpm_nvinfo"
+
+  timeout_path="$(find_tool timeout || true)"
+  if [[ -z "$timeout_path" ]]; then
+    printf '%s\n' "Skipped TPM 1.2 read-only queries: timeout utility is unavailable."
+  else
+    tpm_version_path="$(find_tool tpm_version || true)"
+    if [[ -z "$tpm_version_path" ]]; then
+      printf '%s\n' "Skipped tpm_version: tool is unavailable."
+    else
+      printf '%s\n' "query=tpm_version (read-only version/manufacturer report; timeout=5s)"
+      if output="$("$timeout_path" 5s "$tpm_version_path" 2>&1)"; then
+        printf '%s\n' "$output"
+      else
+        status=$?
+        printf 'tpm_version_status=%s\n' "$status"
+        printf '%s\n' "$output"
+      fi
+    fi
+
+    tpm_nvinfo_path="$(find_tool tpm_nvinfo || true)"
+    if [[ -z "$tpm_nvinfo_path" ]]; then
+      printf '%s\n' "Skipped tpm_nvinfo --list-only: tool is unavailable."
+    else
+      printf '%s\n' "query=tpm_nvinfo --list-only (NV index identifiers only; no NV contents read; timeout=5s)"
+      if output="$("$timeout_path" 5s "$tpm_nvinfo_path" --list-only 2>&1)"; then
+        printf '%s\n' "$output"
+      else
+        status=$?
+        printf 'tpm_nvinfo_status=%s\n' "$status"
+        printf '%s\n' "$output"
+      fi
+    fi
+  fi
+
   printf '%s\n' "TPM2_GetCapability skipped: this is a TPM 1.2 device."
 elif [[ "$detected_major" == "2" ]]; then
   printf '%s\n' "tpm_generation=2.0"
