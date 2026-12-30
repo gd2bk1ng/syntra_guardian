@@ -99,10 +99,14 @@ static int query_uint32(TSS_HCONTEXT context, TSS_HTPM tpm,
     }
 
     /*
-     * TrouSerS returns the TSS capability value in host byte order. memcpy
-     * avoids assuming the allocation has UINT32 alignment.
+     * Tspi_TPM_GetCapability returns the serialized TPM response. TPM UINT32
+     * values are big-endian; decode explicitly instead of assuming host byte
+     * order or alignment (see TSS 1.2 GetCapability property definitions).
      */
-    memcpy(value, response, sizeof(*value));
+    *value = ((UINT32)response[0] << 24U) |
+             ((UINT32)response[1] << 16U) |
+             ((UINT32)response[2] << 8U) |
+             (UINT32)response[3];
 
     if (free_response(context, response, query->name) != 0) {
         return -1;
