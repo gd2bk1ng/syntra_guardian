@@ -24,9 +24,17 @@ The report omits device serial numbers, EK/AK public areas, key handles, PCR con
 
 - A device node proves only that a driver exposed an interface; it does not prove a usable secure atomic checkpoint interface.
 - A sysfs major version of `1` selects the TPM 1.2 reporting path; a major version of `2` selects the TPM 2.0 reporting path. Unknown or multiple device generations are not probed automatically.
-- TPM 1.2 package/tool availability and TPM 2.0 `tpm2_getcap` output are read-only observations, not proof of durability under power loss, access isolation, reset resistance, or atomic multi-step updates.
+- TPM 1.2 `tpm_version` and `tpm_nvinfo --list-only` results, package/tool availability, and TPM 2.0 `tpm2_getcap` output are read-only observations, not proof of durability under power loss, access isolation, reset resistance, or atomic multi-step updates.
+- `tpm_nvinfo --list-only` reports index identifiers, not contents or authorization values. It does not reveal whether a proposed counter backend can atomically bind an evidence digest.
 - Debian 13's `tpm-tools` package contains state-changing utilities as well as inspection utilities. Do not invoke TPM clear, ownership, NV define/release, or NV write operations during inventory.
 - A TPM NV counter alone is not a valid rollback anchor. The complete pending/commit/readback/recovery contract in `SYNTRAKEY_ROLLBACK_ANCHOR_PROTOCOL.md` must be demonstrated by a backend.
 - Missing hardware, permissions, tools, or capabilities must not trigger an automatic fallback to local SQLite-only operation when rollback protection is required.
 
 Do not provision or define NV indices during this inventory phase.
+
+## TPM 1.2 read-only query references
+
+- [`tpm_version(1)`](https://manpages.debian.org/trixie/tpm-tools/tpm_version.1.en.html) reports TPM version and manufacturer information.
+- [`tpm_nvinfo(8)`](https://manpages.debian.org/trixie/tpm-tools/tpm_nvinfo.8.en.html) supports `--list-only` to list defined NV area identifiers without displaying detailed area information.
+
+These commands are diagnostic only. No command in this inventory creates a monotonic counter or reads/writes NV index contents.
