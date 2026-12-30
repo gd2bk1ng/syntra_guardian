@@ -68,6 +68,13 @@ pub enum BackendHealth {
     Untrusted,
 }
 
+/// Durable proof that one exact pending intent was committed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CommitReceipt {
+    /// Complete intent promoted to the active checkpoint.
+    pub transition: PendingTransition,
+}
+
 /// Coherent readback returned by the model.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AnchorSnapshot {
@@ -75,12 +82,13 @@ pub struct AnchorSnapshot {
     pub active: Checkpoint,
     /// At most one unresolved pending transition.
     pub pending: Option<PendingTransition>,
-    /// Receipt for the most recently committed transition.
+    /// Complete receipt for the most recently committed transition.
     ///
-    /// This lets a caller reconcile a lost commit response before another
-    /// transition is admitted. A hardware backend must provide an equivalent
-    /// readback guarantee or prove an alternative unambiguous reconciliation.
-    pub last_committed_transaction_id: Option<TransactionId>,
+    /// Retaining the full intent binds the transaction ID, previous and
+    /// candidate checkpoints, and batch digest for exact local-marker readback.
+    /// The coordinator must confirm local finalization before admitting a later
+    /// transition; the backend cannot inspect SQLite itself.
+    pub last_committed: Option<CommitReceipt>,
     /// Stable identity of the backend instance.
     pub backend_identity: BackendIdentity,
     /// Current health classification.
@@ -187,7 +195,7 @@ impl MemoryAnchor {
             snapshot: AnchorSnapshot {
                 active,
                 pending: None,
-                last_committed_transaction_id: None,
+                last_committed: None,
                 backend_identity,
                 health: BackendHealth::Healthy,
             },
@@ -249,11 +257,19 @@ impl MemoryAnchor {
             Some(pending) if pending.transaction_id == transaction_id => {
                 self.snapshot.active = pending.candidate;
                 self.snapshot.pending = None;
-                self.snapshot.last_committed_transaction_id = Some(transaction_id);
+                self.snapshot.last_committed = Some(CommitReceipt {
+                    transition: pending,
+                });
                 Ok(CommitOutcome::Committed)
             }
             Some(_) => Err(ModelError::PendingTransactionMismatch),
-            None if self.snapshot.last_committed_transaction_id == Some(transaction_id) => {
+            None
+                if self
+                    .snapshot
+                    .last_committed
+                    .map(|receipt| receipt.transition.transaction_id)
+                    == Some(transaction_id) =>
+            {
                 Ok(CommitOutcome::AlreadyCommitted)
             }
             None => Err(ModelError::NoPendingTransition),
@@ -407,7 +423,11 @@ pub enum ReconcileError {
     StaleLocalCheckpoint,
     /// Local state is ahead of the committed anchor.
     LocalCheckpointAhead,
-    /// Local pending marker has no matching committed-anchor receipt.
+    /// Local pending marker is not a valid next transition.
+    MalformedLocalPendingMarker,
+    /// A receipt exists, but it does not bind the exact local pending intent.
+    CommittedIntentMismatch,
+    /// Local pending marker has no committed-anchor receipt.
     MissingCommitReceipt,
 }
 
@@ -483,16 +503,20 @@ pub fn reconcile(
             None => Err(ReconcileError::PendingLocalStateAmbiguous),
         }
     } else if let Some(marker) = local.pending_marker {
+        validate_transition(marker.previous, marker)
+            .map_err(|_| ReconcileError::MalformedLocalPendingMarker)?;
         if marker.previous == local.metadata_checkpoint
             && marker.candidate == anchor.active
             && local.evidence_head.matches(anchor.active)
         {
-            if anchor.last_committed_transaction_id == Some(marker.transaction_id) {
-                Ok(RecoveryAction::FinalizeLocalCheckpoint {
-                    transaction_id: marker.transaction_id,
-                })
-            } else {
-                Err(ReconcileError::MissingCommitReceipt)
+            match anchor.last_committed {
+                Some(receipt) if receipt.transition == marker => {
+                    Ok(RecoveryAction::FinalizeLocalCheckpoint {
+                        transaction_id: marker.transaction_id,
+                    })
+                }
+                Some(_) => Err(ReconcileError::CommittedIntentMismatch),
+                None => Err(ReconcileError::MissingCommitReceipt),
             }
         } else {
             Err(ReconcileError::PendingMarkerMismatch)
@@ -507,6 +531,51 @@ pub fn reconcile(
         Err(ReconcileError::LocalCheckpointAhead)
     } else {
         Err(ReconcileError::CommittedCheckpointMismatch)
+    }
+}
+
+/// Reference coordinator gate for a new anchored mutation.
+///
+/// A real coordinator must perform the same non-mutating reconciliation while
+/// holding its exclusive store-writer lease. A new prepare is admitted only
+/// when the complete local store is already reconciled with the committed
+/// anchor. Recovery actions and errors leave the service locked.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CoordinatorPrepareError {
+    /// The anchor/local snapshot could not be reconciled safely.
+    ReconciliationFailed(ReconcileError),
+    /// Reconciliation requires a recovery action before another write.
+    RecoveryRequired(RecoveryAction),
+    /// The backend rejected the exact prepare request.
+    BackendPrepareFailed(ModelError),
+}
+
+/// Reconcile before admitting a new pending transition.
+///
+/// This helper is deliberately part of the in-memory reference model. It does
+/// not open SQLite or acquire a real process-wide lease; callers supply the
+/// non-mutating local snapshot and serialize access to the model.
+pub fn prepare_after_reconciliation(
+    expected_backend_identity: BackendIdentity,
+    expected_anchor_id: AnchorId,
+    anchor: &mut MemoryAnchor,
+    local: &LocalStoreSnapshot,
+    pending: PendingTransition,
+) -> Result<PrepareOutcome, CoordinatorPrepareError> {
+    let snapshot = anchor.read_state();
+    let action = reconcile(
+        expected_backend_identity,
+        expected_anchor_id,
+        &snapshot,
+        local,
+    )
+    .map_err(CoordinatorPrepareError::ReconciliationFailed)?;
+
+    match action {
+        RecoveryAction::OpenNormally => anchor
+            .prepare(&local.metadata_checkpoint, pending)
+            .map_err(CoordinatorPrepareError::BackendPrepareFailed),
+        recovery => Err(CoordinatorPrepareError::RecoveryRequired(recovery)),
     }
 }
 
@@ -576,7 +645,7 @@ mod tests {
         assert_eq!(snapshot.active.evidence_sequence, 0);
         assert_eq!(snapshot.active.evidence_digest, [0; 32]);
         assert_eq!(snapshot.pending, None);
-        assert_eq!(snapshot.last_committed_transaction_id, None);
+        assert_eq!(snapshot.last_committed, None);
     }
 
     #[test]
@@ -737,8 +806,10 @@ mod tests {
         assert_eq!(snapshot.active, pending.candidate);
         assert_eq!(snapshot.pending, None);
         assert_eq!(
-            snapshot.last_committed_transaction_id,
-            Some(pending.transaction_id)
+            snapshot.last_committed,
+            Some(CommitReceipt {
+                transition: pending
+            })
         );
     }
 
@@ -877,7 +948,7 @@ mod tests {
         anchor
             .commit_pending(pending.transaction_id)
             .expect("commit");
-        anchor.snapshot.last_committed_transaction_id = None;
+        anchor.snapshot.last_committed = None;
 
         let mut local = local_at(previous);
         local.evidence_head = EvidenceHead::from_checkpoint(pending.candidate);
@@ -887,6 +958,140 @@ mod tests {
             reconcile_model(&anchor, &local),
             Err(ReconcileError::MissingCommitReceipt)
         );
+    }
+
+
+    #[test]
+    fn committed_marker_with_modified_batch_digest_fails_closed() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        anchor.prepare(&previous, pending).expect("prepare");
+        anchor.commit_pending(pending.transaction_id).expect("commit");
+
+        let mut local = local_at(previous);
+        local.evidence_head = EvidenceHead::from_checkpoint(pending.candidate);
+        let mut altered_marker = pending;
+        altered_marker.batch_digest[0] ^= 1;
+        local.pending_marker = Some(altered_marker);
+
+        assert_eq!(
+            reconcile_model(&anchor, &local),
+            Err(ReconcileError::CommittedIntentMismatch)
+        );
+    }
+
+    #[test]
+    fn committed_marker_validation_rejects_malformed_transitions() {
+        for case in 0..7 {
+            let mut anchor = provisioned();
+            let previous = genesis(&anchor);
+            let pending = transition(previous, 4);
+            anchor.prepare(&previous, pending).expect("prepare");
+            anchor.commit_pending(pending.transaction_id).expect("commit");
+
+            let mut malformed = pending;
+            match case {
+                0 => malformed.transaction_id = TransactionId([0; 16]),
+                1 => malformed.candidate.protocol_version += 1,
+                2 => malformed.candidate.store_id = StoreId([8; 16]),
+                3 => malformed.candidate.generation += 1,
+                4 => malformed.candidate.evidence_sequence = previous.evidence_sequence,
+                5 => malformed.candidate.evidence_digest = previous.evidence_digest,
+                6 => malformed.candidate.schema_version = 0,
+                _ => unreachable!(),
+            }
+
+            let mut local = local_at(previous);
+            local.evidence_head = EvidenceHead::from_checkpoint(pending.candidate);
+            local.pending_marker = Some(malformed);
+
+            assert_eq!(
+                reconcile_model(&anchor, &local),
+                Err(ReconcileError::MalformedLocalPendingMarker),
+                "malformed marker case {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn coordinator_blocks_next_transition_until_local_finalization() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let local_initial = local_at(previous);
+        let first = transition(previous, 4);
+
+        assert_eq!(
+            prepare_after_reconciliation(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &mut anchor,
+                &local_initial,
+                first
+            ),
+            Ok(PrepareOutcome::Prepared)
+        );
+
+        let second = transition(first.candidate, 5);
+
+        // Before the local SQLite candidate transaction is committed, the
+        // unresolved anchor intent requires offline recovery; no next prepare.
+        assert_eq!(
+            prepare_after_reconciliation(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &mut anchor,
+                &local_initial,
+                second
+            ),
+            Err(CoordinatorPrepareError::RecoveryRequired(
+                RecoveryAction::OfflineRecoveryRequired {
+                    transaction_id: first.transaction_id
+                }
+            ))
+        );
+        assert_eq!(anchor.read_state().pending, Some(first));
+
+        // Simulate the local candidate transaction committing with its exact
+        // marker, followed by a successful anchor commit response/readback.
+        let mut local_candidate = local_at(previous);
+        local_candidate.evidence_head = EvidenceHead::from_checkpoint(first.candidate);
+        local_candidate.pending_marker = Some(first);
+        anchor
+            .commit_pending(first.transaction_id)
+            .expect("commit first transition");
+
+        // The local checkpoint metadata is still old, so the coordinator must
+        // finish finalization before admitting transition two.
+        assert_eq!(
+            prepare_after_reconciliation(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &mut anchor,
+                &local_candidate,
+                second
+            ),
+            Err(CoordinatorPrepareError::RecoveryRequired(
+                RecoveryAction::FinalizeLocalCheckpoint {
+                    transaction_id: first.transaction_id
+                }
+            ))
+        );
+        assert_eq!(anchor.read_state().pending, None);
+
+        // Only the exact finalized local checkpoint unlocks the next prepare.
+        let local_finalized = local_at(first.candidate);
+        assert_eq!(
+            prepare_after_reconciliation(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &mut anchor,
+                &local_finalized,
+                second
+            ),
+            Ok(PrepareOutcome::Prepared)
+        );
+        assert_eq!(anchor.read_state().pending, Some(second));
     }
 
     #[test]
