@@ -152,6 +152,7 @@ pub enum ModelError {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MemoryAnchor {
     snapshot: AnchorSnapshot,
+    used_transaction_ids: Vec<TransactionId>,
 }
 
 impl MemoryAnchor {
@@ -190,6 +191,7 @@ impl MemoryAnchor {
                 backend_identity,
                 health: BackendHealth::Healthy,
             },
+            used_transaction_ids: Vec::new(),
         })
     }
 
@@ -223,11 +225,12 @@ impl MemoryAnchor {
             return Err(ModelError::ActiveCheckpointMismatch);
         }
 
-        if self.snapshot.last_committed_transaction_id == Some(pending.transaction_id) {
+        if self.used_transaction_ids.contains(&pending.transaction_id) {
             return Err(ModelError::TransactionIdReused);
         }
 
         validate_transition(self.snapshot.active, pending)?;
+        self.used_transaction_ids.push(pending.transaction_id);
         self.snapshot.pending = Some(pending);
         Ok(PrepareOutcome::Prepared)
     }
@@ -631,15 +634,17 @@ mod tests {
             Err(ModelError::ZeroTransactionId)
         );
 
-        let pending = transition(active, 4);
-        anchor.prepare(&active, pending).expect("prepare");
+        let first = transition(active, 4);
+        anchor.prepare(&active, first).expect("first prepare");
         anchor
-            .commit_pending(pending.transaction_id)
-            .expect("commit");
+            .commit_pending(first.transaction_id)
+            .expect("first commit");
+
         let active = anchor.read_state().active;
-        let reused = transition(active, 4);
+        let mut second = transition(active, 5);
+        second.transaction_id = first.transaction_id;
         assert_eq!(
-            anchor.prepare(&active, reused),
+            anchor.prepare(&active, second),
             Err(ModelError::TransactionIdReused)
         );
     }
