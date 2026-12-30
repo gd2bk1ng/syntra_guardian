@@ -68,11 +68,8 @@ TSS_RESULT Tspi_TPM_GetCapability(TSS_HTPM tpm, TSS_FLAG capability_area,
         return (TSS_RESULT)1U;
     }
 
-    /* Validate/decode the TPM wire-format sub-capability as big-endian. */
-    subcap = ((UINT32)subcapability[0] << 24U) |
-             ((UINT32)subcapability[1] << 16U) |
-             ((UINT32)subcapability[2] << 8U) |
-             (UINT32)subcapability[3];
+    /* TrouSerS TSP input uses native TSS UINT32 representation. */
+    memcpy(&subcap, subcapability, sizeof(subcap));
     (void)snprintf(call, sizeof(call), "get_capability:%08x", subcap);
     record_call(call);
 
@@ -106,11 +103,11 @@ TSS_RESULT Tspi_TPM_GetCapability(TSS_HTPM tpm, TSS_FLAG capability_area,
         return (TSS_RESULT)1U;
     }
 
-    /* Model the TPM's serialized big-endian UINT32 response. */
-    (*response)[0] = (BYTE)((value >> 24U) & 0xffU);
-    (*response)[1] = (BYTE)((value >> 16U) & 0xffU);
-    (*response)[2] = (BYTE)((value >> 8U) & 0xffU);
-    (*response)[3] = (BYTE)(value & 0xffU);
+    /*
+     * Model the TSP contract: TrouSerS has already converted the TPM wire
+     * response into native host byte order before returning it to the caller.
+     */
+    memcpy(*response, &value, sizeof(value));
     *response_length = (UINT32)sizeof(value);
     return TSS_SUCCESS;
 }
