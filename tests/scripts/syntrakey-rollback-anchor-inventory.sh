@@ -6,12 +6,14 @@ SCRIPT="$ROOT/scripts/ci/syntrakey-rollback-anchor-inventory.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p "$TMP/sys/class/tpm/tpm0" "$TMP/dev" "$TMP/bin"
-printf '2\n' > "$TMP/sys/class/tpm/tpm0/tpm_version_major"
-printf '0\n' > "$TMP/sys/class/tpm/tpm0/tpm_version_minor"
-: > "$TMP/dev/tpmrm0"
+# TPM 2.0 path: bounded, read-only capability query remains supported.
+TPM2="$TMP/tpm2"
+mkdir -p "$TPM2/sys/class/tpm/tpm0" "$TPM2/dev" "$TPM2/bin"
+printf '2\n' > "$TPM2/sys/class/tpm/tpm0/tpm_version_major"
+printf '0\n' > "$TPM2/sys/class/tpm/tpm0/tpm_version_minor"
+: > "$TPM2/dev/tpmrm0"
 
-cat > "$TMP/bin/tpm2_getcap" <<'MOCK'
+cat > "$TPM2/bin/tpm2_getcap" <<'MOCK'
 #!/usr/bin/env bash
 case "${1:-}" in
   properties-fixed)
@@ -25,19 +27,68 @@ case "${1:-}" in
     ;;
 esac
 MOCK
-chmod +x "$TMP/bin/tpm2_getcap"
+chmod +x "$TPM2/bin/tpm2_getcap"
 
-OUTPUT="$(PATH="$TMP/bin:/usr/bin:/bin" \
-  SYNTRAKEY_SYSFS_ROOT="$TMP/sys" \
-  SYNTRAKEY_DEV_ROOT="$TMP/dev" \
+TPM2_OUTPUT="$(PATH="$TPM2/bin:/usr/bin:/bin" \
+  SYNTRAKEY_SYSFS_ROOT="$TPM2/sys" \
+  SYNTRAKEY_DEV_ROOT="$TPM2/dev" \
   bash "$SCRIPT")"
 
-grep -q 'mode=' <<< "$OUTPUT"
-grep -q 'tpm_version_major=2' <<< "$OUTPUT"
-grep -q 'TPM2_PT_MANUFACTURER' <<< "$OUTPUT"
-grep -q 'TPM2_PT_NV_BUFFER_MAX' <<< "$OUTPUT"
-grep -q 'READ ONLY' <<< "$OUTPUT"
-grep -q 'does not prove atomic NV semantics' <<< "$OUTPUT"
+grep -q 'mode=' <<< "$TPM2_OUTPUT"
+grep -q 'tpm_version_major=2' <<< "$TPM2_OUTPUT"
+grep -q 'tpm_generation=2.0' <<< "$TPM2_OUTPUT"
+grep -q 'TPM2_PT_MANUFACTURER' <<< "$TPM2_OUTPUT"
+grep -q 'TPM2_PT_NV_BUFFER_MAX' <<< "$TPM2_OUTPUT"
+grep -q 'READ ONLY' <<< "$TPM2_OUTPUT"
+grep -q 'does not prove atomic NV semantics' <<< "$TPM2_OUTPUT"
+
+# TPM 1.2 path: report legacy tooling availability without invoking any command.
+TPM12="$TMP/tpm12"
+mkdir -p "$TPM12/sys/class/tpm/tpm0" "$TPM12/dev" "$TPM12/bin"
+printf '1\n' > "$TPM12/sys/class/tpm/tpm0/tpm_version_major"
+printf '2\n' > "$TPM12/sys/class/tpm/tpm0/tpm_version_minor"
+: > "$TPM12/dev/tpm0"
+TPM12_MARKER="$TPM12/invoked"
+
+for tool in tcsd tpm_version tpm_nvinfo tpm2_getcap; do
+  cat > "$TPM12/bin/$tool" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "${0##*/}" >> "$TPM12_MARKER"
+exit 99
+MOCK
+  chmod +x "$TPM12/bin/$tool"
+done
+
+cat > "$TPM12/bin/dpkg-query" <<'MOCK'
+#!/usr/bin/env bash
+last_argument=""
+for argument in "$@"; do
+  last_argument="$argument"
+done
+case "$last_argument" in
+  trousers|tpm-tools)
+    printf '%s' 'installed'
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+MOCK
+chmod +x "$TPM12/bin/dpkg-query"
+
+TPM12_OUTPUT="$(PATH="$TPM12/bin:/usr/bin:/bin" \
+  TPM12_MARKER="$TPM12_MARKER" \
+  SYNTRAKEY_SYSFS_ROOT="$TPM12/sys" \
+  SYNTRAKEY_DEV_ROOT="$TPM12/dev" \
+  bash "$SCRIPT")"
+
+grep -q 'tpm_generation=1.2' <<< "$TPM12_OUTPUT"
+grep -q 'package=trousers status=installed' <<< "$TPM12_OUTPUT"
+grep -q 'package=tpm-tools status=installed' <<< "$TPM12_OUTPUT"
+grep -q 'tool=tpm_nvinfo status=available' <<< "$TPM12_OUTPUT"
+grep -q 'TPM2_GetCapability skipped' <<< "$TPM12_OUTPUT"
+grep -q 'no TPM 1.2 command will be invoked' <<< "$TPM12_OUTPUT"
+[[ ! -e "$TPM12_MARKER" ]]
 
 HELP_OUTPUT="$(bash "$SCRIPT" --help)"
 grep -q 'Usage:' <<< "$HELP_OUTPUT"
