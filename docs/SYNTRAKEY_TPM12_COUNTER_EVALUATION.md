@@ -1,6 +1,6 @@
 # TPM 1.2 Monotonic-Counter Evaluation
 
-**Status: READ-ONLY HARDWARE CAPABILITY VERIFIED; EXACT DEBIAN TRIXIE `tcsd` COUNTER-DISPATCH CODE VERIFIED BY MATCHING BUILD ID; RUNTIME ACCESS/AUTHORIZATION UNVERIFIED; COUNTER-ONLY BACKEND REJECTED; COMPOUND BACKEND UNSELECTED.**
+**Status: READ-ONLY HARDWARE CAPABILITY VERIFIED; EXACT DEBIAN TRIXIE `tcsd` COUNTER-DISPATCH CODE VERIFIED BY MATCHING BUILD ID; STATIC AUTH-SESSION MAPPING/RESTORE PATH PARTIALLY VERIFIED; EFFECTIVE OWNER-AUTHORIZATION AND LOCAL CALLER ISOLATION UNVERIFIED; COUNTER-ONLY BACKEND REJECTED; COMPOUND BACKEND UNSELECTED.**
 **Checkpoint:** 2026-12-30 (America/Toronto).
 **Host scope:** the separate Debian 13 Trixie Syntra OS test installation on hostname `syntra`. This is not the active fanless development host.
 
@@ -71,7 +71,51 @@ Read-only symbol-table inspection of that exact Build-ID-matched debug file foun
 
 The functions appear as nonzero-sized text symbols in the matching debug symbol table. This resolves the earlier question about whether the exact Debian Trixie daemon package contains the counter dispatch code: **the code is compiled into this exact packaged binary**. The upstream `TSS_BUILD_COUNTER` conditional explains why build inclusion needed checking, but the Debian compiler flag itself was not independently recovered; the exact binary's matched symbols are the direct evidence.
 
-This is static code-inclusion evidence only. It does not prove that a daemon is currently running, that local callers can reach a particular RPC path, that the daemon's effective configuration permits a call, or that command filtering, counter authorization/session handling, caller isolation, and transport protection are correct. The debug package was only downloaded and extracted; no package was installed, no daemon was started during this symbol inspection, and no TSS counter function or TPM command was invoked.
+This is static code-inclusion evidence only; the separately inspected auth-session path is recorded in Section 1.4. It does not prove that a daemon is currently running, that local callers can reach a particular RPC path, that the daemon's effective configuration permits a call, or that command filtering, effective owner authorization, caller isolation, and transport protection are correct. The debug package was only downloaded and extracted; no package was installed, no daemon was started during this symbol inspection, and no TSS counter function or TPM command was invoked.
+
+## 1.4 Exact Debian Trixie counter authorization/session path — static disassembly
+
+The matching debug package and original stripped daemon were retained under the test user's home-directory cache so the analysis did not depend on an ephemeral `/tmp` directory. The original `tcsd` and debug file both report GNU Build ID `60dec3db42606ec86726c707d952b274ef50ad75`; all disassembly below was taken from that exact matched executable. No daemon was started.
+
+The symbol/source mappings identify:
+
+- `auth_mgr_check` at `0x000000000000d570`, mapped by DWARF to `src/tcs/tcs_auth_mgr.c:315`.
+- `TPM_LoadAuthContext` at `0x000000000000d480`, mapped to `src/tcs/tcs_auth_mgr.c:560`.
+- `TCSP_ReadCounter_Internal` at `0x000000000002a810`, mapped to `src/tcs/tcsi_counter.c:31`.
+
+The `auth_mgr_check` disassembly iterates the TCS authentication mapping table, considers active entries, and compares the supplied TCS context handle and TPM authentication handle against an entry. The TrouSerS TSS Low Level Design describes the same contract: success is returned when the TCS context maps to the supplied TPM auth handle; no mapping produces an internal error. When the matching entry contains saved authentication-context data, `auth_mgr_check` calls `TPM_LoadAuthContext`; a specific return path swaps out another context and retries. This is authentication-session bookkeeping and restoration, not a check of the operating-system process identity or proof that the caller knows the TPM owner secret.
+
+The helper's disassembly constructs the TPM command using ordinal `0xB7`, which the TPM 1.2 normative ordinal table identifies as `TPM_ORD_LoadAuthContext`. That table classifies the command as RQU, with neither AUTH1 nor AUTH2 required. Its purpose in this path is to restore previously saved TPM authorization-session context; the call itself is not an owner-authentication operation.
+
+The four mutating counter implementations directly call `auth_mgr_check` at these addresses in the exact matched binary:
+
+| Internal TCS function | Direct call to `auth_mgr_check` |
+|---|---:|
+| `TCSP_CreateCounter_Internal` | `0x2a96e` |
+| `TCSP_IncrementCounter_Internal` | `0x2aa76` |
+| `TCSP_ReleaseCounter_Internal` | `0x2ab4d` |
+| `TCSP_ReleaseCounterOwner_Internal` | `0x2ac2d` |
+
+`TCSP_ReadCounter_Internal` does not directly call `auth_mgr_check`; its disassembly follows a separate TCS-context validation path and submits ordinal `0xDE`.
+
+The TPM 1.2 normative ordinal table also distinguishes the TPM command authorization tags:
+
+| TPM command | Ordinal | TCG command-table authorization |
+|---|---:|---|
+| `TPM_CreateCounter` | `0xDC` | AUTH1 |
+| `TPM_IncrementCounter` | `0xDD` | AUTH1 |
+| `TPM_ReadCounter` | `0xDE` | RQU; no AUTH1/AUTH2 |
+| `TPM_ReleaseCounter` | `0xDF` | AUTH1 |
+| `TPM_ReleaseCounterOwner` | `0xE0` | AUTH1 |
+| `TPM_LoadAuthContext` | `0xB7` | RQU; no AUTH1/AUTH2 |
+
+Therefore, the direct `auth_mgr_check` calls are a check that the TCS context owns the referenced TSS authentication-session mapping and that a saved TPM auth context can be restored when needed. The TPM's AUTH1 exchange is the separate command-level authorization mechanism for create, increment, release, and release-owner. Neither the mapping lookup nor session restoration establishes the OS caller's identity, isolates local processes, proves that a particular caller possesses the owner secret, or verifies the runtime command-filter policy. The normative command table establishes the command's required authorization tag; it does not prove the deployed secret custody or successful HMAC/session behavior in this runtime.
+
+ReadCounter's RQU classification is consistent with its separate implementation path: the TPM read command does not require AUTH1/AUTH2, although the TCS still validates its own caller context before dispatch. This must not be generalized to the mutating counter commands.
+
+**Verified scope:** exact-binary static symbol/source mapping and disassembly only. **Still unverified:** active daemon state, local socket/IPC permissions, actual RPC reachability, effective command filtering, owner-secret/session custody, caller identity/isolation, and runtime AUTH1 success/failure behavior. No counter call, TPM command, NV operation, package installation, daemon start, or TPM mutation occurred. The active counter ID `0x033C55B0` remains untouched.
+
+References: TCG, *TPM Main Part 2 — TPM Structures*, Specification 1.2, Level 2 Revision 116, Section 17 normative ordinal table (pages 126–128): https://medias.cdn.trustedcomputinggroup.org/production/TPM_Main_Part_2_TPM_Structures_v1_2_rev116_01032011_8678877136.pdf ; TrouSerS, *TSS Low Level Design*, `auth_mgr_check` description: https://ftp.iij.ad.jp/pub/NetBSD/NetBSD-release-9/src/crypto/external/cpl/trousers/dist/doc/LTC-TSS_LLD_08_r2.pdf#page=60.
 
 ## 2. TPM 1.2 counter semantics that constrain the design
 
@@ -87,7 +131,7 @@ TPM Main Part 2 defines `TPM_STCLEAR_DATA.countID` as the handle for the current
 
 The observed non-sentinel `active_counter_id` therefore means a counter handle was already selected when the capability query ran. Its provenance is unknown. SyntraKey must not try a different handle during this startup interval, and must not assume the existing handle belongs to SyntraKey.
 
-The TSP/TCS distinction is therefore decisive. The TSP surface in this Debian package provides a current-counter read wrapper under the implementation-specific name `Tspi_TPM_ReadCounter`; create/increment are not declared as TSP methods. The TCS-level `Tcsip_*` interface separately specifies read/create/increment/release functions that result in TPM calls. These are TCS API operations associated with the TCS TPM Parameter Block Generator, not `Tspi_*` methods and not the non-TPM-call `Tcsi_*` operations. The specification expects service providers to obtain TPM services through the shared TCS, but that shared command path is not exclusive to SyntraKey and does not make multi-call anchor/store updates transactional. Exact Debian counter-dispatch code inclusion is verified by the matching Build-ID symbols; actual service/RPC reachability, authorization/session lifecycle, caller access control, secret custody, and transport protection remain unverified. Do not invoke the counter calls as an exploratory test.
+The TSP/TCS distinction is therefore decisive. The TSP surface in this Debian package provides a current-counter read wrapper under the implementation-specific name `Tspi_TPM_ReadCounter`; create/increment are not declared as TSP methods. The TCS-level `Tcsip_*` interface separately specifies read/create/increment/release functions that result in TPM calls. These are TCS API operations associated with the TCS TPM Parameter Block Generator, not `Tspi_*` methods and not the non-TPM-call `Tcsi_*` operations. The specification expects service providers to obtain TPM services through the shared TCS, but that shared command path is not exclusive to SyntraKey and does not make multi-call anchor/store updates transactional. Exact Debian counter-dispatch code inclusion and the static TCS auth-session mapping/restoration path are verified by the matching Build-ID disassembly; actual service/RPC reachability, effective AUTH1 secret custody and runtime authorization, caller access control, and transport protection remain unverified. Do not invoke the counter calls as an exploratory test.
 
 The TCG TSS 1.2 `TPM_COUNTER_VALUE` structure contains a four-byte label and a 32-bit counter value. It does not contain a store ID, evidence digest, schema version, generation tuple, or pending transaction. The TPM 1.2 command family consists of `TPM_CreateCounter`, `TPM_IncrementCounter`, `TPM_ReadCounter`, `TPM_ReleaseCounter`, and `TPM_ReleaseCounterOwner`; none of those command names implies an atomic compare-and-swap of a complete application checkpoint.
 
@@ -146,7 +190,7 @@ TPM NV storage or a TPM-protected signing key may be investigated as part of a c
 ## 5. Next engineering sequence
 
 1. The test-host SMBIOS and TSS interface inspections are complete: no standard Type 43 record appeared; Lenovo OEM Type 134 reports vendor ID `STM ` (STMicroelectronics); exact TPM part/revision/firmware remain unknown. The staged public TSP header declares `Tspi_TPM_ReadCounter`; the TCS header declares the full `Tcsip_*` counter family. The staged `libtspi.so` exports `Tspi_TPM_ReadCounter` plus RPC/transport counter symbols. No such function was called.
-2. Review the exact Debian Trixie counter-handler authorization/session checks, command-filtering behavior, local socket/IPC permissions, and runtime RPC reachability without starting the service or invoking TPM counter operations. The exact binary's counter code inclusion is verified; successful or authorized invocation is not.
+2. Complete the remaining read-only Debian service-boundary review: inspect package-provided service/socket definitions, effective local file/device permissions, and command-filter policy without starting the service or invoking TPM counter operations. The exact binary's dispatch and static auth-session mapping/restoration path are verified; runtime reachability, caller isolation, and successful owner-authorized invocation are not.
 3. Run the generation-aware read-only TPM inventory independently on the active Debian 13 fanless development host and preserve it as a separate machine record. Do not infer its TPM generation or capabilities from the `syntra` ThinkPad.
 4. The deterministic, dependency-free in-memory reference model for `read_state / prepare / commit_pending / readback` is now merged as Guardian PR #181 (merge commit `55aea5a271897b0a846e2fc36edb3d7e8c943490`; exact PR head `a7d94ddab9f5359832f823cd4d3a76b0eb6e62ec`). Its stable and Rust 1.88 model workflow, Guardian CI, CodeQL, and Third-party License Policy passed. The model performs no filesystem, SQLite, network, cryptographic, TPM, or hardware I/O and does not prove durable backend behavior.
 5. Only after further adversarial model review and independent machine/backend evidence, evaluate whether a compound hardware backend can implement the same contract without relying on undocumented TPM or filesystem atomicity.
