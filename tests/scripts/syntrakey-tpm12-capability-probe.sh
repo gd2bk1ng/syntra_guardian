@@ -22,9 +22,9 @@ cc -std=c11 -Wall -Wextra -Werror -Wformat=2 -pedantic \
 # Keep the production probe's TSS surface allowlisted. This prevents accidental
 # introduction of counter creation/increment, NV access, TPM clear/ownership,
 # or other TSS operations without an intentional reviewed test change.
-ACTUAL_TSS_CALLS="$(grep -oE 'Tspi_[[:alnum:]_]+[[:space:]]*\\(' "$SOURCE" |
-  sed -E 's/[[:space:]]*\\($//' | sort -u)"
-EXPECTED_TSS_CALLS="$(printf '%s\\n' \
+ACTUAL_TSS_CALLS="$(grep -oE 'Tspi_[[:alnum:]_]+[[:space:]]*\(' "$SOURCE" |
+  sed -E 's/[[:space:]]*\($//' | sort -u)"
+EXPECTED_TSS_CALLS="$(printf '%s\n' \
   Tspi_Context_Close \
   Tspi_Context_Connect \
   Tspi_Context_Create \
@@ -33,11 +33,11 @@ EXPECTED_TSS_CALLS="$(printf '%s\\n' \
   Tspi_TPM_GetCapability | sort -u)"
 if [[ "$ACTUAL_TSS_CALLS" != "$EXPECTED_TSS_CALLS" ]]; then
   echo "unexpected TSS API surface:" >&2
-  printf '%s\\n' "$ACTUAL_TSS_CALLS" >&2
+  printf '%s\n' "$ACTUAL_TSS_CALLS" >&2
   exit 1
 fi
 
-if grep -En '\\b(system|popen|fork|vfork|exec[a-zA-Z0-9_]*|ioctl|open|open64|socket|send|recv|read|write)[[:space:]]*\\(' "$SOURCE"; then
+if grep -En '\b(system|popen|fork|vfork|exec[a-zA-Z0-9_]*|ioctl|open|open64|socket|send|recv|read|write)[[:space:]]*\(' "$SOURCE"; then
   echo "probe must not spawn processes or access TPM device interfaces directly" >&2
   exit 1
 fi
