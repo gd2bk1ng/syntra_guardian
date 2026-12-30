@@ -124,7 +124,7 @@ No SQLite transaction is held open while calling the external anchor. No browser
 3. Require exact equality between local checkpoint and active anchor: store ID, generation, evidence sequence, evidence digest, and schema version.
 4. Validate the requested domain operation and construct its complete canonical evidence-event batch. Allocate event IDs, trusted timestamps, payload digests, and the predicted next sequence/digest before anchor preparation. The prediction must use the same canonical encoder as the eventual evidence append.
 5. Create a unique transaction ID and candidate checkpoint. Candidate generation is exactly one greater than active generation.
-6. Call prepare(expected_active, pending_candidate). Require durable success and read back the pending record. If the result is ambiguous, read back and reconcile; do not assume success or failure from the transport error alone.
+6. Call prepare(expected_active, pending_candidate). Require durable success and read back the pending record. If the response is ambiguous while the same coordinator is still live, resolve it using the exact in-flight intent retained by that coordinator and the exclusive writer lease: continue only if readback contains that exact pending intent and the local store is still exactly at the previous checkpoint with no pending marker; if readback proves no pending intent and the active checkpoint is unchanged, retry only the same intent and transaction ID. Do not reconstruct the intent from caller input or create a replacement ID. After process restart, use startup reconciliation, not the live-operation resolver; an unmatched anchor-pending intent with old local state remains offline-recovery/fail-closed.
 
 ### Phase B — local SQLite commit
 
@@ -167,7 +167,7 @@ A process restart invalidates in-memory ceremony/verifier state. An anchored dat
 
 ### Ambiguous I/O
 
-A timeout, broken pipe, process death, or lost response from the anchor is not proof that an anchor operation failed. The only permitted next action is a fresh read_state and deterministic reconciliation against the exact transaction ID and candidate. Never generate a second transaction ID for the same unresolved mutation.
+A timeout, broken pipe, process death, or lost response from the anchor is not proof that an anchor operation failed. The next action is a fresh read_state and deterministic resolution against the exact intent. A still-running coordinator may use a separately defined live-operation resolver only while it retains the exact prepared intent in trusted in-memory operation state and holds the exclusive writer lease. An exact matching pending record with the local store still at the previous checkpoint and no marker may continue that same operation; an unchanged active checkpoint with no pending record may retry only the same intent and transaction ID. A process restart loses the live-operation context and must use startup reconciliation; it must not infer that an old local state can safely resume an unmatched anchor-pending intent. Never generate a second transaction ID for the same unresolved mutation.
 
 ## 6. Security-relevant mutation coverage
 

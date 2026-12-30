@@ -17,6 +17,7 @@ adversarially testable before a durable backend is selected.
 - Local SQLite metadata/head/pending-marker observations for startup recovery.
 - Explicit recovery decisions; unmatched pending state never auto-aborts.
 - A reference coordinator gate that admits a new prepare only after reconciliation returns exactly `OpenNormally`.
+- A distinct live-operation resolver for ambiguous prepare responses, requiring the exact retained intent; startup recovery remains separately fail-closed.
 - Concurrency, ambiguous-response, stale-restore, integrity-failure,
   identity-mismatch, and crash-boundary tests.
 
