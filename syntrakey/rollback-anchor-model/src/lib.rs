@@ -960,7 +960,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn committed_marker_with_modified_batch_digest_fails_closed() {
         let mut anchor = provisioned();
