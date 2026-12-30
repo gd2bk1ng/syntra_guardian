@@ -245,8 +245,8 @@ impl MemoryAnchor {
 
     /// Promote the exact pending candidate to active.
     ///
-    /// The most recent committed transaction ID is retained in readback so a
-    /// caller can reconcile a response lost after the backend durably committed.
+    /// The complete committed intent is retained in readback so a caller can
+    /// reconcile a lost response and verify the exact local pending marker.
     pub fn commit_pending(
         &mut self,
         transaction_id: TransactionId,
