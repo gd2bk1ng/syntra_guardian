@@ -102,7 +102,14 @@ TSS_RESULT Tspi_TPM_GetCapability(TSS_HTPM tpm, TSS_FLAG capability_area,
         return (TSS_RESULT)1U;
     }
 
-    memcpy(*response, &value, sizeof(value));
+    /*
+     * Model the serialized TPM response, not the host's in-memory integer
+     * representation. This makes the test detect endian-decoding mistakes.
+     */
+    (*response)[0] = (BYTE)((value >> 24U) & 0xffU);
+    (*response)[1] = (BYTE)((value >> 16U) & 0xffU);
+    (*response)[2] = (BYTE)((value >> 8U) & 0xffU);
+    (*response)[3] = (BYTE)(value & 0xffU);
     *response_length = (UINT32)sizeof(value);
     return TSS_SUCCESS;
 }
