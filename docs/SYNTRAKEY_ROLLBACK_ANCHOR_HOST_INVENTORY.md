@@ -10,9 +10,11 @@ From the repository root on Debian 13:
 
     bash scripts/ci/syntrakey-rollback-anchor-inventory.sh
 
-The script runs without root where permissions allow. It reports the OS/kernel, presence and access metadata of `/dev/tpm0` and `/dev/tpmrm0`, TPM sysfs version fields, and selected TPM fixed/variable properties when `tpm2_getcap` is already installed.
+The script runs without root where permissions allow. It reports the OS/kernel, presence and access metadata of `/dev/tpm0` and `/dev/tpmrm0`, TPM sysfs version fields, and tooling appropriate to the detected generation. It refuses generation-specific probing when the sysfs generation is absent or ambiguous.
 
-The helper does not install software. If `tpm2-tools` is missing or the TPM node is unavailable/inaccessible, it reports the limitation and stops the capability probe. It does not run provisioning, hierarchy, key, PCR, NV-read, NV-write, clear, or ownership-change commands.
+For TPM 1.2, the helper reports only whether the `trousers`/`tpm-tools` packages and selected executables (`tcsd`, `tpm_version`, and `tpm_nvinfo`) are present. It does not invoke those executables, start the TSS daemon, or access NV indices. For TPM 2.0, it runs only selected `tpm2_getcap` fixed/variable property queries, each bounded by five seconds, when `tpm2-tools` is already installed. It never installs packages.
+
+The helper does not run provisioning, hierarchy, key, PCR, NV-read, NV-write, clear, or ownership-change commands. In particular, availability of `tpm-tools` is not permission to use its state-changing commands.
 
 ## Data intentionally excluded
 
@@ -20,8 +22,10 @@ The report omits device serial numbers, EK/AK public areas, key handles, PCR con
 
 ## Important interpretation
 
-- A device node proves only that a driver exposed an interface; it does not prove TPM 2.0 features or a secure atomic checkpoint interface.
-- `tpm2_getcap` output is a read-only capability observation, not proof of durability under power loss, access isolation, reset resistance, or atomic multi-step updates.
+- A device node proves only that a driver exposed an interface; it does not prove a usable secure atomic checkpoint interface.
+- A sysfs major version of `1` selects the TPM 1.2 reporting path; a major version of `2` selects the TPM 2.0 reporting path. Unknown or multiple device generations are not probed automatically.
+- TPM 1.2 package/tool availability and TPM 2.0 `tpm2_getcap` output are read-only observations, not proof of durability under power loss, access isolation, reset resistance, or atomic multi-step updates.
+- Debian 13's `tpm-tools` package contains state-changing utilities as well as inspection utilities. Do not invoke TPM clear, ownership, NV define/release, or NV write operations during inventory.
 - A TPM NV counter alone is not a valid rollback anchor. The complete pending/commit/readback/recovery contract in `SYNTRAKEY_ROLLBACK_ANCHOR_PROTOCOL.md` must be demonstrated by a backend.
 - Missing hardware, permissions, tools, or capabilities must not trigger an automatic fallback to local SQLite-only operation when rollback protection is required.
 
