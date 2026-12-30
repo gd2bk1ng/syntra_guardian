@@ -47,8 +47,8 @@ SYNTRAKEY_TSS_MOCK_LOG="$TMP/calls.log" \
   "$TMP/syntrakey-tpm12-capability-probe" > "$TMP/output.txt"
 
 grep -Fq 'Mode: READ ONLY — Tspi_TPM_GetCapability only' "$TMP/output.txt"
-grep -Fq 'available_counters=2' "$TMP/output.txt"
-grep -Fq 'maximum_counters=4' "$TMP/output.txt"
+grep -Fq 'available_counters=16909060' "$TMP/output.txt"
+grep -Fq 'maximum_counters=67305985' "$TMP/output.txt"
 grep -Fq 'active_counter_id=none' "$TMP/output.txt"
 grep -Fq 'minimum_increment_interval_tenths_seconds=50' "$TMP/output.txt"
 
