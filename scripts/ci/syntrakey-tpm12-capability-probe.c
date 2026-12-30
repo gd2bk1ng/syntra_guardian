@@ -73,7 +73,7 @@ static int query_uint32(TSS_HCONTEXT context, TSS_HTPM tpm,
                         UINT32 *value)
 {
     UINT32 response_length = 0;
-    BYTE subcapability[sizeof(query->subcapability)];
+    UINT32 subcapability = query->subcapability;
     BYTE *response = NULL;
     TSS_RESULT result;
 
@@ -82,13 +82,13 @@ static int query_uint32(TSS_HCONTEXT context, TSS_HTPM tpm,
      * TrouSerS converts it to TPM wire order internally before calling TCS.
      * memcpy avoids relying on BYTE-array alignment.
      */
-    memcpy(subcapability, &query->subcapability, sizeof(subcapability));
+    /* A UINT32 local also guarantees the alignment expected by the TSP ABI. */
 
     result = Tspi_TPM_GetCapability(
         tpm,
         TSS_TPMCAP_PROPERTY,
         (UINT32)sizeof(subcapability),
-        subcapability,
+        (BYTE *)&subcapability,
         &response_length,
         &response);
 
