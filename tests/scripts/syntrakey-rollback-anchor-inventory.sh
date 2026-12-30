@@ -50,14 +50,35 @@ printf '2\n' > "$TPM12/sys/class/tpm/tpm0/tpm_version_minor"
 : > "$TPM12/dev/tpm0"
 TPM12_MARKER="$TPM12/invoked"
 
-for tool in tcsd tpm_version tpm_nvinfo tpm2_getcap; do
-  cat > "$TPM12/bin/$tool" <<'MOCK'
+cat > "$TPM12/bin/tcsd" <<'MOCK'
 #!/usr/bin/env bash
-printf '%s\n' "${0##*/}" >> "$TPM12_MARKER"
+printf '%s\n' "tcsd" >> "$TPM12_MARKER"
 exit 99
 MOCK
-  chmod +x "$TPM12/bin/$tool"
-done
+
+cat > "$TPM12/bin/tpm2_getcap" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "tpm2_getcap" >> "$TPM12_MARKER"
+exit 99
+MOCK
+
+cat > "$TPM12/bin/tpm_version" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "tpm_version" >> "$TPM12_MARKER"
+printf '%s\n' "TPM version: 1.2" "Manufacturer: MOCK"
+MOCK
+
+cat > "$TPM12/bin/tpm_nvinfo" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "${1:-}" != "--list-only" ]]; then
+  printf '%s\n' "unexpected tpm_nvinfo arguments" >&2
+  exit 98
+fi
+printf '%s\n' "tpm_nvinfo --list-only" >> "$TPM12_MARKER"
+printf '%s\n' "Defined NV index: 0x1000001"
+MOCK
+
+chmod +x "$TPM12/bin/"*
 
 cat > "$TPM12/bin/dpkg-query" <<'MOCK'
 #!/usr/bin/env bash
@@ -87,8 +108,11 @@ grep -q 'package=trousers status=installed' <<< "$TPM12_OUTPUT"
 grep -q 'package=tpm-tools status=installed' <<< "$TPM12_OUTPUT"
 grep -q 'tool=tpm_nvinfo status=available' <<< "$TPM12_OUTPUT"
 grep -q 'TPM2_GetCapability skipped' <<< "$TPM12_OUTPUT"
-grep -q 'no TPM 1.2 command will be invoked' <<< "$TPM12_OUTPUT"
-[[ ! -e "$TPM12_MARKER" ]]
+grep -q 'Manufacturer: MOCK' <<< "$TPM12_OUTPUT"
+grep -q 'tpm_nvinfo --list-only' <<< "$TPM12_OUTPUT"
+grep -q 'Defined NV index: 0x1000001' <<< "$TPM12_OUTPUT"
+EXPECTED_MARKER="$(printf 'tpm_version\ntpm_nvinfo --list-only')"
+[[ "$(cat "$TPM12_MARKER")" == "$EXPECTED_MARKER" ]]
 
 HELP_OUTPUT="$(bash "$SCRIPT" --help)"
 grep -q 'Usage:' <<< "$HELP_OUTPUT"
