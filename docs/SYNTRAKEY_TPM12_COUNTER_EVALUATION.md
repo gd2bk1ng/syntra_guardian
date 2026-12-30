@@ -117,6 +117,36 @@ ReadCounter's RQU classification is consistent with its separate implementation 
 
 References: TCG, *TPM Main Part 2 — TPM Structures*, Specification 1.2, Level 2 Revision 116, Section 17 normative ordinal table (pages 126–128): https://medias.cdn.trustedcomputinggroup.org/production/TPM_Main_Part_2_TPM_Structures_v1_2_rev116_01032011_8678877136.pdf ; TrouSerS, *TSS Low Level Design*, `auth_mgr_check` description: https://ftp.iij.ad.jp/pub/NetBSD/NetBSD-release-9/src/crypto/external/cpl/trousers/dist/doc/LTC-TSS_LLD_08_r2.pdf#page=60.
 
+
+## 1.5 Debian Trixie package and service-boundary review (static/read-only; 2026-12-30)
+
+The remaining package-side service-boundary review was performed on the separate Debian 13 Trixie Syntra OS test host, hostname `syntra` (ThinkPad T440p). The Debian `trousers 0.3.15-0.4` and matching debug packages remained staged under the user's cache; neither package was installed, and no maintainer script was executed. The maintainer scripts were extracted from the package archive and inspected as text.
+
+### Packaged service definitions
+
+- The staged `tcsd.service` systemd unit uses `Type=forking` and `ExecStart=/usr/sbin/tcsd`. It declares no `User=`, `Group=`, or systemd sandbox directives. The staged `trousers.service` path is a symlink to the same service definition.
+- The staged SysV init script sets `USER="tss"` and passes `--user tss` to `start-stop-daemon`. That option selects/matches a process user; it is not `--chuid` and does not itself drop privileges.
+- Earlier exact-binary static analysis found that `tcsd` initializes its configuration and persistent store before calling `setgid(tss)` and `setuid(tss)`. The persistent-store file may therefore be opened/created before the privilege drop. The static sequence does not establish that the packaged launch path provides a least-privilege boundary.
+
+### Maintainer-script startup behavior
+
+The extracted Debian `postinst` configures `/etc/tcsd.conf` as `root:tss` mode `0640`, registers the SysV init script, unmasks `tcsd.service`, and on first installation enables the service by default. It then attempts startup through the SysV helper and, when systemd is running, through `deb-systemd-invoke start tcsd.service`; service-start errors on the systemd path are ignored by the script. The `prerm` requests service stop during removal. These scripts were inspected but never executed.
+
+**Safety consequence:** installing the staged package is not an acceptable next diagnostic step. A normal first installation would attempt to enable and start the daemon, and startup may initialize or alter the persistent store. Do not install the package or start the service as part of this investigation.
+
+### Effective host observations and limits
+
+At the time of the read-only host review:
+
+- `/dev/tpm0` was `crw-rw----` (mode `0660`), owner `tss`, group `root`.
+- `/var/lib/tpm` was a `tss:tss` directory with mode `0755`; no regular persistent-store file (`system.data`) was present.
+- `/etc/tcsd.conf` was absent. Both `tcsd.service` and `trousers.service` were inactive, and no running `tcsd` process or TCP 30003 listener was observed.
+- The staged `tcsd.conf` documents `remote_ops` as a filter for non-local remote TSPs. Its default does not provide local process isolation; local clients are not restricted by that setting.
+
+This separates three distinct properties: network exposure, local caller isolation, and TPM command authorization. The package-side static review and the listed host metadata are **VERIFIED**. The effective installed-service configuration (there was no installed package configuration), runtime RPC reachability, effective local socket/device caller isolation, active command filtering, owner-secret/session custody, and successful owner-authorized counter invocation remain **UNVERIFIED**. Staged-file ownership/modes are not treated as installed-file permissions.
+
+No package was installed, no maintainer script was run, no service was started/stopped/reloaded, no configuration or filesystem permission was changed, and no TPM command/counter/NV operation was invoked during this review. The active counter ID `0x033C55B0` remains untouched.
+
 ## 2. TPM 1.2 counter semantics that constrain the design
 
 The TCG TPM 1.2 Main Part 1 Design Principles specification, Section 17, Revision 94, states:
@@ -185,13 +215,13 @@ TPM NV storage or a TPM-protected signing key may be investigated as part of a c
 - Do not define, read, write, or release TPM NV indices as part of this evaluation.
 - Do not install TrouSerS or enable its packaged system service for this work.
 - Do not bypass the TSS coordinator with direct raw device calls or an unreviewed TDDL client.
-- Do not infer the active fanless development host's TPM generation or capabilities from the separate `syntra` host.
+- The separate active development host `gd2bk1ng-Alice-Key` is Linux Mint 22.3 and currently exposes no TPM device nodes or sysfs TPM entry; its physical TPM presence is unknown. Do not infer its hardware state from this Debian 13 `syntra` T440p test host.
 
 ## 5. Next engineering sequence
 
 1. The test-host SMBIOS and TSS interface inspections are complete: no standard Type 43 record appeared; Lenovo OEM Type 134 reports vendor ID `STM ` (STMicroelectronics); exact TPM part/revision/firmware remain unknown. The staged public TSP header declares `Tspi_TPM_ReadCounter`; the TCS header declares the full `Tcsip_*` counter family. The staged `libtspi.so` exports `Tspi_TPM_ReadCounter` plus RPC/transport counter symbols. No such function was called.
-2. Complete the remaining read-only Debian service-boundary review: inspect package-provided service/socket definitions, effective local file/device permissions, and command-filter policy without starting the service or invoking TPM counter operations. The exact binary's dispatch and static auth-session mapping/restoration path are verified; runtime reachability, caller isolation, and successful owner-authorized invocation are not.
-3. Run the generation-aware read-only TPM inventory independently on the active Debian 13 fanless development host and preserve it as a separate machine record. Do not infer its TPM generation or capabilities from the `syntra` ThinkPad.
+2. The package-side read-only Debian service-boundary review is complete and recorded in Section 1.5. The staged unit and maintainer-script review shows that package installation would attempt to enable/start `tcsd`; do not install it. Runtime RPC reachability, effective local caller isolation/command filtering, owner-secret/session custody, and successful owner-authorized invocation remain unverified.
+3. The independent read-only inventory on the active MiTAC Alice Key development host is complete and recorded in the development-status checkpoint: Linux Mint 22.3, no TPM device nodes/sysfs entry, no SMBIOS Type 43 record, no ACPI TPM/TPM2 table, and kernel detection reports no TPM chip. Physical TPM presence remains unknown; no TPM hardware query was performed on this host.
 4. The deterministic, dependency-free in-memory reference model for `read_state / prepare / commit_pending / readback` is now merged as Guardian PR #181 (merge commit `55aea5a271897b0a846e2fc36edb3d7e8c943490`; exact PR head `a7d94ddab9f5359832f823cd4d3a76b0eb6e62ec`). Its stable and Rust 1.88 model workflow, Guardian CI, CodeQL, and Third-party License Policy passed. The model performs no filesystem, SQLite, network, cryptographic, TPM, or hardware I/O and does not prove durable backend behavior.
 5. Only after further adversarial model review and independent machine/backend evidence, evaluate whether a compound hardware backend can implement the same contract without relying on undocumented TPM or filesystem atomicity.
 6. Keep hardware mutation disabled until a separately reviewed authorization, custody, and recovery plan is approved.
