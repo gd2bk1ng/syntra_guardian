@@ -68,7 +68,11 @@ TSS_RESULT Tspi_TPM_GetCapability(TSS_HTPM tpm, TSS_FLAG capability_area,
         return (TSS_RESULT)1U;
     }
 
-    memcpy(&subcap, subcapability, sizeof(subcap));
+    /* Validate/decode the TPM wire-format sub-capability as big-endian. */
+    subcap = ((UINT32)subcapability[0] << 24U) |
+             ((UINT32)subcapability[1] << 16U) |
+             ((UINT32)subcapability[2] << 8U) |
+             (UINT32)subcapability[3];
     (void)snprintf(call, sizeof(call), "get_capability:%08x", subcap);
     record_call(call);
 
@@ -81,16 +85,16 @@ TSS_RESULT Tspi_TPM_GetCapability(TSS_HTPM tpm, TSS_FLAG capability_area,
 
     switch (subcap) {
     case TSS_TPMCAP_PROP_COUNTERS:
-        value = 2U;
+        value = 0x01020304U;
         break;
     case TSS_TPMCAP_PROP_MAXCOUNTERS:
-        value = 4U;
+        value = 0x04030201U;
         break;
     case TSS_TPMCAP_PROP_ACTIVECOUNTER:
         value = UINT32_MAX;
         break;
     case TSS_TPMCAP_PROP_MIN_COUNTER:
-        value = 50U;
+        value = 0x00000032U;
         break;
     default:
         return (TSS_RESULT)1U;
@@ -102,10 +106,7 @@ TSS_RESULT Tspi_TPM_GetCapability(TSS_HTPM tpm, TSS_FLAG capability_area,
         return (TSS_RESULT)1U;
     }
 
-    /*
-     * Model the serialized TPM response, not the host's in-memory integer
-     * representation. This makes the test detect endian-decoding mistakes.
-     */
+    /* Model the TPM's serialized big-endian UINT32 response. */
     (*response)[0] = (BYTE)((value >> 24U) & 0xffU);
     (*response)[1] = (BYTE)((value >> 16U) & 0xffU);
     (*response)[2] = (BYTE)((value >> 8U) & 0xffU);
