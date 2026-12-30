@@ -65,12 +65,13 @@ The reviewed TrouSerS startup path does not create or increment monotonic counte
 
 ### Controlled execution boundary
 
-- Do not install \`trousers\`, \`libtspi1\`, or \`libtspi-dev\` with the package manager for this diagnostic.
-- Stage the Debian packages with \`apt-get download\` and extract them using \`dpkg-deb -x\` into a temporary directory. This avoids package installation and maintainer scripts; the extracted \`tcsd\` binary and libraries are used directly.
-- Run the daemon as the unprivileged \`tss\` account inside a private network namespace. Bring up only loopback in that namespace, keep \`remote_ops\` unset (loopback binding), and run the probe in the same namespace.
-- Use a temporary configuration file owned by \`tss:tss\` with mode \`0600\`, and a temporary system persistent-store directory owned by \`tss:tss\` with mode \`0700\`.
-- Bound daemon and probe execution, terminate the daemon, and remove the temporary directory on exit. Do not enable or invoke the packaged systemd/SysV service.
-
+- Do not install `trousers`, `libtspi1`, or `libtspi-dev` with the package manager for this diagnostic. Debian's `trousers` maintainer script enables the packaged service and attempts to start it during package configuration.
+- Stage the Debian packages with `apt-get download` and extract them using `dpkg-deb -x` into a temporary directory. This avoids package installation and maintainer scripts; use the extracted `tcsd` binary and TSS client library directly.
+- The extracted default `/etc/tcsd.conf` is not an installed configuration: extraction leaves it owned by the extracting user and mode `0644` because `postinst` has not run. Do not use it unchanged.
+- For Debian's patched TrouSerS configuration contract, generate a separate temporary config owned by `root:tss` with mode `0640`. This is the owner/group/mode applied by Debian's `postinst`; it allows `tss` to read the file through its group while preventing the daemon account from changing daemon settings. Do not use the historical upstream `tss:tss 0600` rule for this Debian package.
+- Set `system_ps_file` to a file under a temporary directory owned by `tss:tss` with mode `0700`; never use the default `/var/lib/tpm/system.data`. Keep `remote_ops` unset (default denies remote TCS operations), bring up only loopback inside a private network namespace, and run the probe in that same namespace.
+- Run the extracted daemon directly as unprivileged `tss` in foreground mode (`-f -c <temporary-config>`); do not enable or invoke the packaged systemd/SysV service. The packaged systemd unit has no explicit `User=` setting, while the SysV script specifies `tss`.
+- Bound daemon and probe execution, terminate the daemon, and remove the temporary runtime directory on exit. The daemon's startup capability discovery is additional TPM read activity beyond the four probe properties, but the reviewed path does not create/increment counters or define/read/write NV data.
 ### Syntra OS test-host preflight — 2026-12-30
 
 User-reported preflight on the separate Debian 13 Trixie test host (\`syntra\`):
@@ -81,6 +82,6 @@ User-reported preflight on the separate Debian 13 Trixie test host (\`syntra\`):
 - No \`tcsd\` process, packaged \`tcsd.service\`/\`trousers.service\`, or TCP port 30003 listener exists.
 - Unprivileged \`unshare --net\` is denied; \`sudo unshare --net -- true\` succeeds; \`sudo runuser -u tss -- id\` succeeds.
 
-No packages have been installed or extracted, no daemon has been started, and no physical TPM capability query has been performed. Exact Debian package contents and runtime dependencies must be checked during temporary package staging before the daemon is launched.
+No packages have been installed. Subsequent temporary staging has downloaded and extracted the Debian packages without running maintainer scripts; the extracted daemon's runtime dependencies resolve, and the capability probe compiles and its `--help` path passes against the extracted TSS headers/library. Package and maintainer-script inspection is complete, but no daemon has been started and no physical TPM capability query has been performed.
 
 The four capability values are diagnostic only. They do not establish a durable monotonic-counter protocol, atomic digest binding, reset resistance, power-fail durability, or suitability as SyntraKey's independent rollback anchor.
