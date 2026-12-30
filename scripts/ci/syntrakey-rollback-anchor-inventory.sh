@@ -10,14 +10,16 @@ if [[ "${1:-}" == "--help" ]]; then
 Usage: syntrakey-rollback-anchor-inventory.sh
 
 Collect a read-only snapshot of OS/kernel identity, TPM device-node presence and
-permissions, TPM sysfs version fields, and (when tpm2-tools is already installed)
-selected TPM fixed/variable properties.
+permissions, TPM sysfs version fields, and generation-specific tooling status.
+
+For TPM 1.2, only report whether the Debian TrouSerS/tpm-tools packages and
+selected executable tools are present; no TPM 1.2 command is invoked.
+For TPM 2.0, query selected fixed/variable properties only when tpm2-tools is
+already installed. The query is bounded by a five-second timeout.
 
 No tools are installed. No TPM keys, PCR values, NV index contents, serial
 numbers, or unique device secrets are read. No TPM state or files are modified.
-Run separately on the actual Debian 13 development target and the separate
-Syntra OS test installation; do not substitute an unrelated remote-device
-inventory.
+Run separately on each target machine and label the output by environment.
 HELP
   exit 0
 fi
@@ -29,6 +31,54 @@ fi
 
 SYSFS_ROOT="${SYNTRAKEY_SYSFS_ROOT:-/sys}"
 DEV_ROOT="${SYNTRAKEY_DEV_ROOT:-/dev}"
+
+find_tool() {
+  local tool_name="$1"
+  local candidate
+
+  candidate="$(command -v "$tool_name" 2>/dev/null || true)"
+  if [[ -n "$candidate" ]]; then
+    printf '%s\n' "$candidate"
+    return 0
+  fi
+
+  for candidate in \
+    "/usr/sbin/$tool_name" "/usr/bin/$tool_name" \
+    "/sbin/$tool_name" "/bin/$tool_name"; do
+    if [[ -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+report_tool() {
+  local tool_name="$1"
+  local tool_path
+
+  tool_path="$(find_tool "$tool_name" || true)"
+  if [[ -n "$tool_path" ]]; then
+    printf 'tool=%s status=available path=%s\n' "$tool_name" "$tool_path"
+  else
+    printf 'tool=%s status=unavailable\n' "$tool_name"
+  fi
+}
+
+report_package() {
+  local package_name="$1"
+  local package_status="dpkg-query-unavailable"
+
+  if command -v dpkg-query >/dev/null 2>&1; then
+    package_status="$(dpkg-query -W -f='${db:Status-Status}' "$package_name" 2>/dev/null || true)"
+    if [[ -z "$package_status" ]]; then
+      package_status="not-installed"
+    fi
+  fi
+
+  printf 'package=%s status=%s\n' "$package_name" "$package_status"
+}
 
 printf '%s\n' "SyntraKey rollback-anchor host inventory"
 printf '%s\n' "Mode: READ ONLY — no provisioning, NV reads/writes, installs, or configuration changes"
@@ -57,7 +107,7 @@ found_device=0
 for device in "${device_nodes[@]}"; do
   if [[ -e "$device" ]]; then
     found_device=1
-    if stat_output=$(stat -c 'path=%n type=%F mode=%a owner=%U group=%G' "$device" 2>&1); then
+    if stat_output="$(stat -c 'path=%n type=%F mode=%a owner=%U group=%G' "$device" 2>&1)"; then
       printf '%s\n' "$stat_output"
     else
       printf 'path=%s stat=unavailable (%s)\n' "$device" "$stat_output"
@@ -71,46 +121,81 @@ printf '\n'
 
 printf '%s\n' "[TPM sysfs version]"
 found_sysfs=0
+tpm_sysfs_count=0
+detected_major=""
 for tpm_dir in "$SYSFS_ROOT"/class/tpm/tpm*; do
   [[ -d "$tpm_dir" ]] || continue
   found_sysfs=1
+  tpm_sysfs_count=$((tpm_sysfs_count + 1))
   printf 'entry=%s\n' "${tpm_dir##*/}"
+
+  major_value=""
   for field in tpm_version_major tpm_version_minor; do
     if [[ -r "$tpm_dir/$field" ]]; then
-      printf '%s=%s\n' "$field" "$(tr -d '\n' < "$tpm_dir/$field")"
+      field_value="$(tr -d '\n' < "$tpm_dir/$field")"
+      printf '%s=%s\n' "$field" "$field_value"
+      if [[ "$field" == "tpm_version_major" ]]; then
+        major_value="$field_value"
+      fi
     else
       printf '%s=unavailable\n' "$field"
     fi
   done
+
+  if [[ "$tpm_sysfs_count" -eq 1 ]]; then
+    detected_major="$major_value"
+  else
+    detected_major=""
+  fi
 done
 if [[ "$found_sysfs" -eq 0 ]]; then
   printf '%s\n' "No TPM sysfs entries found under the selected sysfs root."
 fi
 printf '\n'
 
-printf '%s\n' "[TPM capability properties]"
+printf '%s\n' "[Generation-specific tooling]"
 if [[ "$found_device" -eq 0 ]]; then
   printf '%s\n' "Skipped: no TPM device node was found."
-elif ! command -v tpm2_getcap >/dev/null 2>&1; then
-  printf '%s\n' "Skipped: tpm2-tools is not installed; this helper will not install it."
-elif ! command -v timeout >/dev/null 2>&1; then
-  printf '%s\n' "Skipped: timeout utility is unavailable; refusing an unbounded TPM query."
-else
-  for capability in properties-fixed properties-variable; do
-    printf '%s\n' "query=$capability (read-only TPM2_GetCapability)"
-    if output=$(timeout 5s tpm2_getcap "$capability" 2>&1); then
-      filtered=$(printf '%s\n' "$output" | grep -E 'TPM2_PT_(MANUFACTURER|VENDOR_STRING|FIRMWARE_VERSION|FAMILY_INDICATOR|LEVEL|REVISION|MAX_COMMAND_SIZE|MAX_RESPONSE_SIZE|NV_|PERMANENT|STARTUP_CLEAR)' || true)
-      if [[ -n "$filtered" ]]; then
-        printf '%s\n' "$filtered"
+elif [[ "$tpm_sysfs_count" -ne 1 ]]; then
+  printf '%s\n' "Skipped: TPM generation is unknown or multiple TPM sysfs entries exist; no generation-specific command will be sent."
+elif [[ "$detected_major" == "1" ]]; then
+  printf '%s\n' "tpm_generation=1.2"
+  printf '%s\n' "TPM 1.2 tooling status only; no TPM 1.2 command will be invoked."
+  report_package "trousers"
+  report_package "tpm-tools"
+  report_tool "tcsd"
+  report_tool "tpm_version"
+  report_tool "tpm_nvinfo"
+  printf '%s\n' "TPM2_GetCapability skipped: this is a TPM 1.2 device."
+elif [[ "$detected_major" == "2" ]]; then
+  printf '%s\n' "tpm_generation=2.0"
+  tpm2_getcap_path="$(find_tool tpm2_getcap || true)"
+  timeout_path="$(find_tool timeout || true)"
+
+  if [[ -z "$tpm2_getcap_path" ]]; then
+    printf '%s\n' "Skipped: tpm2-tools is not installed; this helper will not install it."
+  elif [[ -z "$timeout_path" ]]; then
+    printf '%s\n' "Skipped: timeout utility is unavailable; refusing an unbounded TPM query."
+  else
+    for capability in properties-fixed properties-variable; do
+      printf '%s\n' "query=$capability (read-only TPM2_GetCapability; timeout=5s)"
+      if output="$("$timeout_path" 5s "$tpm2_getcap_path" "$capability" 2>&1)"; then
+        filtered="$(printf '%s\n' "$output" | grep -E 'TPM2_PT_(MANUFACTURER|VENDOR_STRING|FIRMWARE_VERSION|FAMILY_INDICATOR|LEVEL|REVISION|MAX_COMMAND_SIZE|MAX_RESPONSE_SIZE|NV_|PERMANENT|STARTUP_CLEAR)' || true)"
+        if [[ -n "$filtered" ]]; then
+          printf '%s\n' "$filtered"
+        else
+          printf '%s\n' "No selected capability properties were returned."
+        fi
       else
-        printf '%s\n' "No selected capability properties were returned."
+        status=$?
+        printf 'query_status=%s\n' "$status"
+        printf '%s\n' "$output"
       fi
-    else
-      status=$?
-      printf 'query_status=%s\n' "$status"
-      printf '%s\n' "$output"
-    fi
-  done
+    done
+  fi
+else
+  printf 'tpm_generation=unknown (sysfs major=%s)\n' "${detected_major:-unavailable}"
+  printf '%s\n' "Skipped: no generation-specific command will be sent to an unknown TPM."
 fi
 
 printf '\n'
