@@ -78,13 +78,11 @@ static int query_uint32(TSS_HCONTEXT context, TSS_HTPM tpm,
     TSS_RESULT result;
 
     /*
-     * rgbSubCap is an opaque byte string passed through to TPM_GetCapability.
-     * Encode the TPM UINT32 sub-capability identifier in big-endian wire order.
+     * The TSP accepts the sub-capability as a native TSS UINT32 byte buffer.
+     * TrouSerS converts it to TPM wire order internally before calling TCS.
+     * memcpy avoids relying on BYTE-array alignment.
      */
-    subcapability[0] = (BYTE)((query->subcapability >> 24U) & 0xffU);
-    subcapability[1] = (BYTE)((query->subcapability >> 16U) & 0xffU);
-    subcapability[2] = (BYTE)((query->subcapability >> 8U) & 0xffU);
-    subcapability[3] = (BYTE)(query->subcapability & 0xffU);
+    memcpy(subcapability, &query->subcapability, sizeof(subcapability));
 
     result = Tspi_TPM_GetCapability(
         tpm,
@@ -109,13 +107,11 @@ static int query_uint32(TSS_HCONTEXT context, TSS_HTPM tpm,
     }
 
     /*
-     * Decode the serialized TPM UINT32 response explicitly as big-endian.
-     * This avoids assumptions about host byte order or allocation alignment.
+     * TrouSerS normalizes TPM UINT32 response properties to host byte order
+     * before returning from Tspi_TPM_GetCapability. memcpy avoids assuming
+     * that the returned allocation is aligned for UINT32.
      */
-    *value = ((UINT32)response[0] << 24U) |
-             ((UINT32)response[1] << 16U) |
-             ((UINT32)response[2] << 8U) |
-             (UINT32)response[3];
+    memcpy(value, response, sizeof(*value));
 
     if (free_response(context, response, query->name) != 0) {
         return -1;
