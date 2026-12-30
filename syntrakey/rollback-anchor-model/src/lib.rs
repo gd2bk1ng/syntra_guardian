@@ -68,7 +68,7 @@ pub enum BackendHealth {
     Untrusted,
 }
 
-/// Durable proof that one exact pending intent was committed.
+/// In-memory receipt representation for one exact committed pending intent.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CommitReceipt {
     /// Complete intent promoted to the active checkpoint.
