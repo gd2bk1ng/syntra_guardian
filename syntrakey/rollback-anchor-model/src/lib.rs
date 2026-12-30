@@ -263,12 +263,11 @@ impl MemoryAnchor {
                 Ok(CommitOutcome::Committed)
             }
             Some(_) => Err(ModelError::PendingTransactionMismatch),
-            None
-                if self
-                    .snapshot
-                    .last_committed
-                    .map(|receipt| receipt.transition.transaction_id)
-                    == Some(transaction_id) =>
+            None if self
+                .snapshot
+                .last_committed
+                .map(|receipt| receipt.transition.transaction_id)
+                == Some(transaction_id) =>
             {
                 Ok(CommitOutcome::AlreadyCommitted)
             }
@@ -966,7 +965,9 @@ mod tests {
         let previous = genesis(&anchor);
         let pending = transition(previous, 4);
         anchor.prepare(&previous, pending).expect("prepare");
-        anchor.commit_pending(pending.transaction_id).expect("commit");
+        anchor
+            .commit_pending(pending.transaction_id)
+            .expect("commit");
 
         let mut local = local_at(previous);
         local.evidence_head = EvidenceHead::from_checkpoint(pending.candidate);
@@ -987,7 +988,9 @@ mod tests {
             let previous = genesis(&anchor);
             let pending = transition(previous, 4);
             anchor.prepare(&previous, pending).expect("prepare");
-            anchor.commit_pending(pending.transaction_id).expect("commit");
+            anchor
+                .commit_pending(pending.transaction_id)
+                .expect("commit");
 
             let mut malformed = pending;
             match case {
@@ -1021,13 +1024,7 @@ mod tests {
         let first = transition(previous, 4);
 
         assert_eq!(
-            prepare_after_reconciliation(
-                BACKEND_ID,
-                ANCHOR_ID,
-                &mut anchor,
-                &local_initial,
-                first
-            ),
+            prepare_after_reconciliation(BACKEND_ID, ANCHOR_ID, &mut anchor, &local_initial, first),
             Ok(PrepareOutcome::Prepared)
         );
 
