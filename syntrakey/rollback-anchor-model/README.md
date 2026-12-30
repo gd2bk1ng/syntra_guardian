@@ -11,11 +11,12 @@ adversarially testable before a durable backend is selected.
 
 - Complete checkpoint tuple: protocol version, anchor identity, store identity,
   generation, evidence sequence/digest, and schema version.
-- One exact pending transition and an idempotent commit receipt. The receipt models one concrete way to reconcile a lost commit response; a backend may use an equivalent exact transaction-bound proof.
+- One exact pending transition and an idempotent commit receipt retaining the complete prepared intent, including the transaction ID, previous/candidate checkpoints, and batch digest.
 - Compare-before-prepare against the full active checkpoint.
 - Exactly one generation advance per prepared transition.
 - Local SQLite metadata/head/pending-marker observations for startup recovery.
 - Explicit recovery decisions; unmatched pending state never auto-aborts.
+- A reference coordinator gate that admits a new prepare only after reconciliation returns exactly `OpenNormally`.
 - Concurrency, ambiguous-response, stale-restore, integrity-failure,
   identity-mismatch, and crash-boundary tests.
 
