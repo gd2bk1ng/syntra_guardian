@@ -3,7 +3,7 @@
 **Status: DESIGN ONLY — NOT IMPLEMENTED AND NOT A PRODUCTION SECURITY MECHANISM.**
 **Checkpoint:** 2026-12-28 / 2026-12-29 UTC.
 
-This document specifies the minimum protocol required before SyntraKey can claim protection against rollback or whole-database replacement. It does not select TPM2, a secure element, a second device, or a network service. The Debian 13 test machine exposes a TPM device node, but its capabilities have not been queried. Device presence alone is not evidence of a usable anchor.
+This document specifies the minimum protocol required before SyntraKey can claim protection against rollback or whole-database replacement. It does not select TPM 2.0, a secure element, a second device, or a network service. The separate Debian 13 Syntra OS test host now has a verified read-only TPM 1.2 counter-capability snapshot; the active fanless development host remains uninventoried. The test-host result is diagnostic evidence, not evidence of a usable anchor. See [TPM 1.2 Monotonic-Counter Evaluation](SYNTRAKEY_TPM12_COUNTER_EVALUATION.md).
 
 The protocol is backend-neutral. A backend that cannot satisfy the atomicity, durability, identity, and recovery requirements below must be rejected rather than wrapped in an API that overstates its guarantees.
 
@@ -272,3 +272,11 @@ No paid remote service is assumed or required by this design. A networked anchor
 - No TPM backend has been selected or validated.
 - The RP service remains non-authorizing. Grant issuance, credential migration, trusted approval UI, operation dispatch, and production side effects remain disabled.
 - This document is a design proposal, not evidence of implementation, rollback resistance, filesystem durability, FIDO certification, SOC 2 compliance, or independent security review.
+
+## 12. TPM 1.2 monotonic-counter evaluation
+
+The separate Syntra OS test host returned three available counters, a maximum of four, a non-sentinel active counter ID `0x033C55B0`, and a reported minimum increment interval of zero tenths of a second. The active ID is an identifier, not a counter value, and its origin/owner is unknown.
+
+The TCG TPM 1.2 design rules select one counter handle on the first successful increment after `TPM_Startup(ST_CLEAR)`; increments using a different handle during that startup interval must fail. The current handle resets to NULL on `TPM_Startup(ST_CLEAR)`. The standard TSS 1.2 TSP API exposes `Tspi_TPM_ReadCurrentCounter`, not application-level create/increment functions. A `TPM_COUNTER_VALUE` carries only a four-byte label and 32-bit value.
+
+**Decision:** a counter alone is rejected as a SyntraKey rollback-anchor backend because it cannot atomically bind the full active/pending checkpoint tuple. A counter may be investigated only as one component of a compound backend with a single serialized system coordinator and independently proven authenticated/durable checkpoint state. No counter or NV mutation is authorized by this design checkpoint. See [the detailed evaluation](SYNTRAKEY_TPM12_COUNTER_EVALUATION.md).
