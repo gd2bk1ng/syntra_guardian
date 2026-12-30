@@ -385,6 +385,8 @@ pub enum ReconcileError {
     LocalEvidenceChainFailed,
     /// The local schema/evidence metadata is malformed or inconsistent.
     LocalCheckpointMalformed,
+    /// The anchor or local checkpoint uses an unknown protocol version.
+    UnsupportedProtocolVersion,
     /// Anchor reports an internally invalid pending checkpoint.
     MalformedAnchorPendingState,
     /// Anchor pending previous checkpoint does not match local metadata.
@@ -423,16 +425,24 @@ pub fn reconcile(
         BackendHealth::Untrusted => return Err(ReconcileError::BackendUntrusted),
     }
 
-    if anchor.backend_identity != expected_backend_identity {
+    if is_zero(&anchor.backend_identity.0) || anchor.backend_identity != expected_backend_identity {
         return Err(ReconcileError::BackendIdentityMismatch);
     }
-    if anchor.active.anchor_id != expected_anchor_id
+    if is_zero(&anchor.active.anchor_id.0)
+        || anchor.active.anchor_id != expected_anchor_id
         || local.metadata_checkpoint.anchor_id != expected_anchor_id
     {
         return Err(ReconcileError::AnchorIdentityMismatch);
     }
-    if local.metadata_checkpoint.store_id != anchor.active.store_id {
+    if is_zero(&anchor.active.store_id.0)
+        || local.metadata_checkpoint.store_id != anchor.active.store_id
+    {
         return Err(ReconcileError::StoreIdentityMismatch);
+    }
+    if anchor.active.protocol_version != PROTOCOL_VERSION
+        || local.metadata_checkpoint.protocol_version != PROTOCOL_VERSION
+    {
+        return Err(ReconcileError::UnsupportedProtocolVersion);
     }
     if !local.sqlite_integrity_ok {
         return Err(ReconcileError::LocalIntegrityFailed);
@@ -440,7 +450,10 @@ pub fn reconcile(
     if !local.evidence_chain_ok {
         return Err(ReconcileError::LocalEvidenceChainFailed);
     }
-    if local.metadata_checkpoint.schema_version == 0 || local.evidence_head.schema_version == 0 {
+    if anchor.active.schema_version == 0
+        || local.metadata_checkpoint.schema_version == 0
+        || local.evidence_head.schema_version == 0
+    {
         return Err(ReconcileError::LocalCheckpointMalformed);
     }
 
