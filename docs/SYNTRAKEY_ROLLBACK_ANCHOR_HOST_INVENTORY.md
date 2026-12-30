@@ -40,17 +40,47 @@ Do not provision or define NV indices during this inventory phase.
 These commands are diagnostic only. No command in this inventory creates a monotonic counter or reads/writes NV index contents.
 
 
-## TPM 1.2 monotonic-counter capability probe — development only
+## TPM 1.2 monotonic-counter capability probe — merged, not hardware-validated
 
-The repository is developing a small C probe against the TrouSerS TSS 1.2 API. It requests only these \`TSS_TPMCAP_PROPERTY\` values through \`Tspi_TPM_GetCapability\`:
+**Status:** The read-only capability probe and its deterministic tests are merged in Guardian PR #176 at \`71b247aa6762588d8a6a12f42b2a3759ee50ad89\`. This is diagnostic code only; it does not select a backend or implement rollback protection.
 
-- \`TSS_TPMCAP_PROP_COUNTERS\` (\`0x24\`): currently available monotonic counters.
-- \`TSS_TPMCAP_PROP_MAXCOUNTERS\` (\`0x25\`): maximum counter count supported by the TPM.
-- \`TSS_TPMCAP_PROP_ACTIVECOUNTER\` (\`0x26\`): active counter identifier, or \`0xffffffff\` when none is active.
-- \`TSS_TPMCAP_PROP_MIN_COUNTER\` (\`0x27\`): minimum interval between increments, in tenths of a second.
+The probe calls only \`Tspi_TPM_GetCapability\` for these four \`TSS_TPMCAP_PROPERTY\` sub-capabilities:
 
-The probe's allowed TSS API surface is restricted to context creation, local context connection, TPM-object retrieval, \`Tspi_TPM_GetCapability\`, response-memory release, and context close. It contains no counter creation/increment, NV read/write/define/release, clear, ownership, daemon-start, shell-spawn, or direct TPM-device calls. Its mock test checks the exact four capability identifiers and rejects any additional TSS API calls.
+- \`TSS_TPMCAP_PROP_COUNTERS\` (\`0x24\`): available monotonic counters.
+- \`TSS_TPMCAP_PROP_MAXCOUNTERS\` (\`0x25\`): maximum counter count.
+- \`TSS_TPMCAP_PROP_ACTIVECOUNTER\` (\`0x26\`): active counter identifier.
+- \`TSS_TPMCAP_PROP_MIN_COUNTER\` (\`0x27\`): minimum increment interval, in tenths of a second.
 
-**Execution boundary:** this executable is not part of the host inventory helper and must not be run against a physical TPM until a separate service-lifecycle review is complete. It requires an already-running local TrouSerS daemon, does not start or configure that daemon, and must be externally bounded (five seconds). No package installation or physical probe is authorized by adding this source file. CI compiles it against the actual \`libtspi-dev\` headers and links only the deterministic mock; no TPM or daemon is required.
+### TrouSerS TSP ABI and byte order
 
-These capabilities are diagnostic only. Their presence does not establish a durable monotonic counter protocol, atomic digest binding, reset resistance, or suitability as SyntraKey's independent rollback anchor.
+The caller passes the four-byte sub-capability as a native, aligned TSS \`UINT32\` byte buffer. TrouSerS converts that value to TPM wire order internally before issuing the TCS request. For a four-byte \`UINT32\` property response, TrouSerS converts the TPM wire value back to host byte order before returning it from \`Tspi_TPM_GetCapability\`. The probe therefore passes an aligned \`UINT32\` and copies the returned native value with \`memcpy\`; it must not manually encode/decode TPM wire order around the TSP API.
+
+The deterministic mock models this TSP contract rather than the raw TPM transport. Asymmetric test values are used to catch byte-order mistakes. CI compiles against Debian/Ubuntu TSS headers and runs the mock without a daemon or TPM.
+
+### Daemon startup scope
+
+The probe itself asks only for the four properties above. Starting \`tcsd\` is a separate operation and does additional startup work: it opens the TPM device, reads TPM version and supported-command/property information, initializes in-memory authorization/event-log structures, and on TPM 1.2 performs read-only key-handle and key-status capability discovery for owner-evict handling. This is broader than the probe's four queries and must be included in the physical-test scope.
+
+The reviewed TrouSerS startup path does not create or increment monotonic counters, define NV indices, read NV contents, write NV contents, clear the TPM, or change TPM ownership. It initializes a system-persistent-store cache on disk; any controlled run must redirect \`system_ps_file\` to a temporary directory so the default \`/var/lib/tpm/system.data\` is never used.
+
+### Controlled execution boundary
+
+- Do not install \`trousers\`, \`libtspi1\`, or \`libtspi-dev\` with the package manager for this diagnostic.
+- Stage the Debian packages with \`apt-get download\` and extract them using \`dpkg-deb -x\` into a temporary directory. This avoids package installation and maintainer scripts; the extracted \`tcsd\` binary and libraries are used directly.
+- Run the daemon as the unprivileged \`tss\` account inside a private network namespace. Bring up only loopback in that namespace, keep \`remote_ops\` unset (loopback binding), and run the probe in the same namespace.
+- Use a temporary configuration file owned by \`tss:tss\` with mode \`0600\`, and a temporary system persistent-store directory owned by \`tss:tss\` with mode \`0700\`.
+- Bound daemon and probe execution, terminate the daemon, and remove the temporary directory on exit. Do not enable or invoke the packaged systemd/SysV service.
+
+### Syntra OS test-host preflight — 2026-12-30
+
+User-reported preflight on the separate Debian 13 Trixie test host (\`syntra\`):
+
+- Architecture \`amd64\`; \`/usr/bin/cc\` is present.
+- \`tss\` account UID 102 and \`tss\` group GID 104 exist.
+- \`/dev/tpm0\` is a character device owned by \`tss\`, mode \`0660\`.
+- No \`tcsd\` process, packaged \`tcsd.service\`/\`trousers.service\`, or TCP port 30003 listener exists.
+- Unprivileged \`unshare --net\` is denied; \`sudo unshare --net -- true\` succeeds; \`sudo runuser -u tss -- id\` succeeds.
+
+No packages have been installed or extracted, no daemon has been started, and no physical TPM capability query has been performed. Exact Debian package contents and runtime dependencies must be checked during temporary package staging before the daemon is launched.
+
+The four capability values are diagnostic only. They do not establish a durable monotonic-counter protocol, atomic digest binding, reset resistance, power-fail durability, or suitability as SyntraKey's independent rollback anchor.
