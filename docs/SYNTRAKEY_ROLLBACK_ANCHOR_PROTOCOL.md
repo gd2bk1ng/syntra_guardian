@@ -93,6 +93,8 @@ A concrete backend may use different names but must prove semantics equivalent t
 
 Compare operations bind every field, not only generation. Repeating prepare or commit_pending for the same transaction ID must be idempotent or return a state that can be reconciled by readback. A different transaction ID or candidate must never overwrite an existing pending record.
 
+For an ambiguous commit response, readback must unambiguously prove whether the exact transaction ID committed. A backend may expose a durable `last_committed_transaction_id` receipt or an equivalent transaction-bound proof tied to the exact candidate checkpoint. The coordinator must retain that proof until it has read back and finalized the local checkpoint; it must not admit a later transition while the previous local finalization remains unresolved. A backend that cannot provide this exact reconciliation guarantee is rejected.
+
 An ordinary abort_pending operation is intentionally not part of the service API. After a crash, an anchor pending record paired with an old local database is indistinguishable from an attacker restoring a snapshot taken before the local commit. Automatic abort would reopen the rollback window. Clearing such a pending state requires the separately controlled offline recovery procedure.
 
 ### Backend rejection criteria
