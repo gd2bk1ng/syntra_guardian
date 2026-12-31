@@ -169,7 +169,7 @@ fn mount_has_noatime(path: &Path, mountinfo: &str) -> Option<bool> {
             best_depth = depth;
             best_value = Some(noatime);
             ambiguous = false;
-        } else if depth == best_depth && best_value != Some(noatime) {
+        } else if depth == best_depth {
             ambiguous = true;
         }
     }
@@ -498,8 +498,11 @@ fn inspect_connection(
         return Err(ReadOnlyInspectionError::ExclusiveLockingUnavailable);
     }
 
+    connection
+        .pragma_update(None, "query_only", true)
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
     let query_only: i64 = connection
-        .query_row("PRAGMA query_only=ON", [], |row| row.get(0))
+        .query_row("PRAGMA query_only", [], |row| row.get(0))
         .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
     if query_only != 1 {
         return Err(ReadOnlyInspectionError::NotReadOnly);
