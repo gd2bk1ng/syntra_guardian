@@ -46,17 +46,28 @@ impl StateDirectory {
         if FileType::from_raw_mode(root_stat.st_mode) != FileType::Directory {
             return Err(WriterLeaseError::UnsafeRootDirectory);
         }
+        validate_path_directory(&root_stat)?;
 
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
-        let fd = open_directory_beneath(trusted_root, relative_path, &components, flags).map_err(
-            |error| {
+        let mut current = None;
+        for component in &components {
+            let next = match current.as_ref() {
+                Some(parent) => open_directory_component(parent, component, flags),
+                None => open_directory_component(trusted_root, component, flags),
+            }
+            .map_err(|error| {
                 if error == Errno::NOENT {
                     WriterLeaseError::StateDirectoryNotFound
                 } else {
                     WriterLeaseError::Io(error)
                 }
-            },
-        )?;
+            })?;
+            let stat = fstat(&next).map_err(WriterLeaseError::Io)?;
+            validate_path_directory(&stat)?;
+            current = Some(next);
+        }
+
+        let fd = current.ok_or(WriterLeaseError::InvalidRelativePath)?;
         let stat = fstat(&fd).map_err(WriterLeaseError::Io)?;
         validate_state_directory(&stat)?;
         Ok(Self {
@@ -78,6 +89,7 @@ pub(crate) struct WriterLeaseGuard {
 pub(crate) enum WriterLeaseError {
     InvalidRelativePath,
     UnsafeRootDirectory,
+    UnsafePathDirectory,
     StateDirectoryNotFound,
     UnsafeStateDirectory,
     ProvisioningRequired,
@@ -97,6 +109,9 @@ impl Display for WriterLeaseError {
             Self::UnsafeRootDirectory => {
                 formatter.write_str("trusted root descriptor is not a directory")
             }
+            Self::UnsafePathDirectory => formatter.write_str(
+                "path directory must be owned by root or the service UID and not group/other writable",
+            ),
             Self::StateDirectoryNotFound => formatter.write_str("state directory does not exist"),
             Self::UnsafeStateDirectory => {
                 formatter.write_str("state directory owner or permissions are unsafe")
@@ -231,29 +246,22 @@ fn validate_relative_path(path: &str) -> Result<Vec<&str>, WriterLeaseError> {
     Ok(components)
 }
 
-fn open_directory_beneath(
-    root: &impl AsFd,
-    path: &str,
-    components: &[&str],
+fn open_directory_component(
+    parent: &impl AsFd,
+    component: &str,
     flags: OFlags,
 ) -> Result<OwnedFd, Errno> {
     match openat2(
-        root,
-        path,
+        parent,
+        component,
         flags,
         Mode::empty(),
         ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
     ) {
         Ok(fd) => Ok(fd),
-        Err(Errno::NOSYS) => {
-            // Safe fallback: walk one component at a time from retained
-            // directory descriptors. No unchecked absolute-path fallback.
-            let mut current = openat(root, components[0], flags, Mode::empty())?;
-            for component in &components[1..] {
-                current = openat(&current, *component, flags, Mode::empty())?;
-            }
-            Ok(current)
-        }
+        // The component is a single validated name and O_NOFOLLOW is also
+        // set on openat, so the fallback cannot traverse a symlink.
+        Err(Errno::NOSYS) => openat(parent, component, flags, Mode::empty()),
         Err(error) => Err(error),
     }
 }
@@ -278,6 +286,18 @@ fn map_provision_error(error: Errno) -> WriterLeaseError {
     } else {
         WriterLeaseError::Io(error)
     }
+}
+
+fn validate_path_directory(stat: &rustix::fs::Stat) -> Result<(), WriterLeaseError> {
+    let mode = Mode::from_raw_mode(stat.st_mode);
+    let owner = stat.st_uid;
+    if FileType::from_raw_mode(stat.st_mode) != FileType::Directory
+        || (owner != 0 && owner != geteuid().as_raw())
+        || mode.as_raw_mode() & 0o022 != 0
+    {
+        return Err(WriterLeaseError::UnsafePathDirectory);
+    }
+    Ok(())
 }
 
 fn validate_state_directory(stat: &rustix::fs::Stat) -> Result<(), WriterLeaseError> {
@@ -594,6 +614,40 @@ mod tests {
                 Err(WriterLeaseError::InvalidRelativePath)
             ));
         }
+    }
+
+    #[test]
+    fn trusted_root_must_not_be_group_or_other_writable() {
+        let directory = TestDirectory::new();
+        fs::set_permissions(
+            &directory.path,
+            fs::Permissions::from_mode(0o720),
+        )
+        .expect("make trusted root group-writable");
+        let root = File::open(&directory.path).expect("open root");
+        assert!(matches!(
+            StateDirectory::open(&root, "state"),
+            Err(WriterLeaseError::UnsafePathDirectory)
+        ));
+    }
+
+    #[test]
+    fn intermediate_path_components_must_not_be_group_or_other_writable() {
+        let directory = TestDirectory::new();
+        let parent_path = directory.path.join("parent");
+        fs::create_dir(&parent_path).expect("create intermediate directory");
+        fs::set_permissions(&parent_path, fs::Permissions::from_mode(0o770))
+            .expect("make intermediate directory group-writable");
+        let state_path = parent_path.join("state");
+        fs::create_dir(&state_path).expect("create state directory");
+        fs::set_permissions(&state_path, fs::Permissions::from_mode(0o700))
+            .expect("restrict state directory");
+        let root = File::open(&directory.path).expect("open trusted root");
+
+        assert!(matches!(
+            StateDirectory::open(&root, "parent/state"),
+            Err(WriterLeaseError::UnsafePathDirectory)
+        ));
     }
 
     #[test]
