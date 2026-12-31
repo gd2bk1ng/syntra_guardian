@@ -13,6 +13,10 @@
 #[allow(dead_code)]
 mod writer_lease;
 
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+mod read_only_inspection;
+
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 use std::fs::{self, OpenOptions};
