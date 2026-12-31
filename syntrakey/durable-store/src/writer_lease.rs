@@ -47,18 +47,16 @@ impl StateDirectory {
             return Err(WriterLeaseError::UnsafeRootDirectory);
         }
 
-        let flags = OFlags::RDONLY
-            | OFlags::DIRECTORY
-            | OFlags::CLOEXEC
-            | OFlags::NOFOLLOW;
-        let fd = open_directory_beneath(trusted_root, relative_path, &components, flags)
-            .map_err(|error| {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+        let fd = open_directory_beneath(trusted_root, relative_path, &components, flags).map_err(
+            |error| {
                 if error == Errno::NOENT {
                     WriterLeaseError::StateDirectoryNotFound
                 } else {
                     WriterLeaseError::Io(error)
                 }
-            })?;
+            },
+        )?;
         let stat = fstat(&fd).map_err(WriterLeaseError::Io)?;
         validate_state_directory(&stat)?;
         Ok(Self {
@@ -93,16 +91,35 @@ pub(crate) enum WriterLeaseError {
 impl Display for WriterLeaseError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidRelativePath => formatter.write_str("state directory path is not a safe relative path"),
-            Self::UnsafeRootDirectory => formatter.write_str("trusted root descriptor is not a directory"),
+            Self::InvalidRelativePath => {
+                formatter.write_str("state directory path is not a safe relative path")
+            }
+            Self::UnsafeRootDirectory => {
+                formatter.write_str("trusted root descriptor is not a directory")
+            }
             Self::StateDirectoryNotFound => formatter.write_str("state directory does not exist"),
-            Self::UnsafeStateDirectory => formatter.write_str("state directory owner or permissions are unsafe"),
-            Self::ProvisioningRequired => formatter.write_str("writer lock file must be provisioned by an explicit maintenance step"),
-            Self::LockFileAlreadyExists => formatter.write_str("writer lock file already exists; it will not be replaced"),
-            Self::UnsafeLockFile => formatter.write_str("writer lock file type, owner, mode, link count, size, or device is unsafe"),
-            Self::LockFileReplaced => formatter.write_str("writer lock directory entry changed during acquisition"),
-            Self::WriterBusy => formatter.write_str("another process currently owns the writer lease"),
-            Self::Io(error) => write!(formatter, "writer lease system call failed with errno {}", error.raw_os_error()),
+            Self::UnsafeStateDirectory => {
+                formatter.write_str("state directory owner or permissions are unsafe")
+            }
+            Self::ProvisioningRequired => formatter
+                .write_str("writer lock file must be provisioned by an explicit maintenance step"),
+            Self::LockFileAlreadyExists => {
+                formatter.write_str("writer lock file already exists; it will not be replaced")
+            }
+            Self::UnsafeLockFile => formatter.write_str(
+                "writer lock file type, owner, mode, link count, size, or device is unsafe",
+            ),
+            Self::LockFileReplaced => {
+                formatter.write_str("writer lock directory entry changed during acquisition")
+            }
+            Self::WriterBusy => {
+                formatter.write_str("another process currently owns the writer lease")
+            }
+            Self::Io(error) => write!(
+                formatter,
+                "writer lease system call failed with errno {}",
+                error.raw_os_error()
+            ),
         }
     }
 }
@@ -115,14 +132,8 @@ impl Error for WriterLeaseError {}
 /// This function never modifies an existing entry. If validation or fsync
 /// fails after creation, the entry is left in place and the caller must stop
 /// and use explicit maintenance; there is no automatic delete/repair path.
-pub(crate) fn provision_lock_file(
-    directory: &StateDirectory,
-) -> Result<(), WriterLeaseError> {
-    let flags = OFlags::RDWR
-        | OFlags::CREATE
-        | OFlags::EXCL
-        | OFlags::CLOEXEC
-        | OFlags::NOFOLLOW;
+pub(crate) fn provision_lock_file(directory: &StateDirectory) -> Result<(), WriterLeaseError> {
+    let flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW;
     let mode = Mode::RUSR | Mode::WUSR;
     let fd = match openat2(
         &directory.fd,
@@ -132,8 +143,9 @@ pub(crate) fn provision_lock_file(
         ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
     ) {
         Ok(fd) => fd,
-        Err(Errno::NOSYS) => openat(&directory.fd, LOCK_FILE_NAME, flags, mode)
-            .map_err(map_provision_error)?,
+        Err(Errno::NOSYS) => {
+            openat(&directory.fd, LOCK_FILE_NAME, flags, mode).map_err(map_provision_error)?
+        }
         Err(error) => return Err(map_provision_error(error)),
     };
 
@@ -160,8 +172,8 @@ pub(crate) fn provision_lock_file(
 pub(crate) fn acquire_writer_lease(
     directory: &StateDirectory,
 ) -> Result<WriterLeaseGuard, WriterLeaseError> {
-    let before = statat(&directory.fd, LOCK_FILE_NAME, AtFlags::SYMLINK_NOFOLLOW)
-        .map_err(|error| {
+    let before =
+        statat(&directory.fd, LOCK_FILE_NAME, AtFlags::SYMLINK_NOFOLLOW).map_err(|error| {
             if error == Errno::NOENT {
                 WriterLeaseError::ProvisioningRequired
             } else {
@@ -246,10 +258,7 @@ fn open_directory_beneath(
     }
 }
 
-fn open_existing_lock_file(
-    directory: &impl AsFd,
-    flags: OFlags,
-) -> Result<OwnedFd, Errno> {
+fn open_existing_lock_file(directory: &impl AsFd, flags: OFlags) -> Result<OwnedFd, Errno> {
     match openat2(
         directory,
         LOCK_FILE_NAME,
@@ -425,7 +434,10 @@ mod tests {
             provision_lock_file(&directory.state),
             Err(WriterLeaseError::LockFileAlreadyExists)
         ));
-        assert_eq!(fs::read(&lock_path).expect("read lock after second provision"), original);
+        assert_eq!(
+            fs::read(&lock_path).expect("read lock after second provision"),
+            original
+        );
     }
 
     #[test]
@@ -477,8 +489,14 @@ mod tests {
         );
         let _ = child.kill();
         let _ = child.wait();
-        assert!(child_acquired, "child did not signal successful lock acquisition");
-        assert!(parent_observed_busy, "parent did not observe the child's lease");
+        assert!(
+            child_acquired,
+            "child did not signal successful lock acquisition"
+        );
+        assert!(
+            parent_observed_busy,
+            "parent did not observe the child's lease"
+        );
         let after_death = acquire_writer_lease(&directory.state)
             .expect("kernel releases lease when the last child descriptor closes");
         drop(after_death);
@@ -528,7 +546,11 @@ mod tests {
             Err(WriterLeaseError::UnsafeLockFile)
         ));
         assert_eq!(
-            fs::metadata(&lock_path).expect("inspect lock metadata").permissions().mode() & 0o777,
+            fs::metadata(&lock_path)
+                .expect("inspect lock metadata")
+                .permissions()
+                .mode()
+                & 0o777,
             0o644
         );
     }
@@ -541,8 +563,7 @@ mod tests {
             NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&root_path).expect("create root");
-        fs::set_permissions(&root_path, fs::Permissions::from_mode(0o700))
-            .expect("restrict root");
+        fs::set_permissions(&root_path, fs::Permissions::from_mode(0o700)).expect("restrict root");
         let target_path = root_path.join("target");
         fs::create_dir(&target_path).expect("create target state");
         fs::set_permissions(&target_path, fs::Permissions::from_mode(0o700))
@@ -560,7 +581,14 @@ mod tests {
     fn invalid_relative_state_directory_paths_are_rejected() {
         let directory = TestDirectory::new();
         let root = File::open(&directory.path).expect("open root");
-        for path in ["", "/state", "../state", "state/../state", "./state", "state//child"] {
+        for path in [
+            "",
+            "/state",
+            "../state",
+            "state/../state",
+            "./state",
+            "state//child",
+        ] {
             assert!(matches!(
                 StateDirectory::open(&root, path),
                 Err(WriterLeaseError::InvalidRelativePath)
