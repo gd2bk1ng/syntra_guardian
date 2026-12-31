@@ -21,8 +21,8 @@ These two decisions do not supply an external rollback anchor, durable operation
 
 ### 2.1 Primitive and lifetime
 
-- Open one stable per-store lock file, provisionally `.syntrakey.writer.lock`, inside the already validated service-owned state directory.
-- Open it read/write with close-on-exec and no-follow semantics. Use safe directory-relative path resolution; prefer `openat2(2)` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS` where available. A component-by-component `openat(2)` walk using directory file descriptors and `O_DIRECTORY | O_NOFOLLOW` is the fallback design; do not fall back to a plain unchecked absolute-path open.
+- Use one stable, pre-provisioned per-store lock file, provisionally `.syntrakey.writer.lock`, inside the already validated service-owned state directory. It must exist before RP-service startup or read-only inspection begins.
+- Normal coordinator acquisition opens this existing file read/write with close-on-exec and no-follow semantics. It must not use `O_CREAT` or `O_TRUNC`, change permissions, repair the entry, or replace the inode. If the file is absent, return a typed `LeaseProvisioningRequired`/integrity error and fail closed before opening SQLite. Use safe directory-relative path resolution; prefer `openat2(2)` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS` where available. A component-by-component `openat(2)` walk using directory file descriptors and `O_DIRECTORY | O_NOFOLLOW` is the fallback design; do not fall back to a plain unchecked absolute-path open.
 - Verify the opened descriptor with `fstat`: regular file, expected service UID, owner-only permissions, one link, same filesystem/device as the state directory, and the expected stable inode identity. Reject unexpected ownership, type, link count, or permissions; do not silently repair an existing lock file.
 - Acquire `flock(fd, LOCK_EX | LOCK_NB)`. A held lock produces a bounded, typed `WriterBusy` result; do not block indefinitely and do not treat a stale PID or old file contents as evidence that the lock is free.
 - Keep the descriptor alive until after anchor readback, SQLite finalization/readback, and the exact-operation success gate. The lease guard is dropped only after the coordinator has completed or failed closed.
@@ -55,7 +55,7 @@ The model's `WriterLeaseToken` remains useful for deterministic lifecycle tests 
 
 - The state directory is provisioned and owned by the service UID, with no group/other access, and its ancestors must not be writable by untrusted principals.
 - Resolve the state directory from a trusted root directory file descriptor, reject symlinks and mount/path escapes, then operate on fixed child names relative to that directory descriptor.
-- Create the lock file at mode `0600` subject to a restrictive umask. Verify the resulting mode and identity; never truncate it.
+- Create the lock file only through an explicit service-state provisioning/installation or controlled upgrade step, never as a side effect of normal startup, lease acquisition, or inspection. Under the validated state-directory descriptor, create it atomically with exclusive-create and no-follow semantics (`O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC`) at mode `0600` subject to a restrictive umask; then verify its type, owner, mode, link count, and device/inode identity. Do not overwrite or chmod an existing entry. Existing deployments must provision it through a controlled maintenance step while the RP-service is stopped. If the runtime finds it missing or invalid, fail closed and require explicit maintenance; do not silently recreate it.
 - Keep the file present permanently. A process must never unlink it while another process may hold the old inode: unlink/recreate would produce two independently lockable inodes and split coordination.
 - Initially support only filesystems whose locking and SQLite behavior have passed the project's acceptance suite. Reject network filesystems and unknown/unvalidated mount types. SQLite WAL requires all users of a database to be on the same host and does not work over a network filesystem. Linux `flock` behavior over NFS/SMB has additional emulation and mandatory-locking caveats; do not infer support from a successful local unit test. References: [SQLite Write-Ahead Logging](https://www.sqlite.org/wal.html), [Linux flock(2)](https://man7.org/linux/man-pages/man2/flock.2.html).
 - The lock is advisory. It only serializes participants that use it. Every service mutation and maintenance entry point must be routed through the coordinator; file permissions and service ownership protect against ordinary unprivileged bypass, not root compromise.
@@ -69,6 +69,7 @@ The model's `WriterLeaseToken` remains useful for deterministic lifecycle tests 
 5. Duplicated/inherited descriptors retain the lock after the original guard is dropped. Confirm this behavior in tests and prohibit fork/descriptor leakage in the service architecture.
 6. An exec child does not retain the lock descriptor when close-on-exec is set.
 7. Symlinked lock path, symlinked parent, hard-linked lock file, wrong UID, permissive mode, non-regular file, and unexpected device/inode changes all fail closed.
+11. A missing or invalid pre-provisioned lock file returns `LeaseProvisioningRequired`/integrity failure before SQLite is opened; normal acquisition does not create entries or change directory metadata.
 8. Simulated lock-file unlink/replacement is detected as an administrative integrity failure; production code never performs that operation.
 9. Concurrent service start and crash/restart races do not admit two active coordinators.
 10. Verify filesystem classification and lock behavior on every supported target filesystem. Network/unknown filesystems are rejected rather than guessed.
@@ -77,8 +78,9 @@ The model's `WriterLeaseToken` remains useful for deterministic lifecycle tests 
 
 ### 3.1 Required order
 
-1. Safely resolve and open the state directory without creating or changing it.
-2. Acquire the exclusive writer lease before inspecting state.
+1. The stable lock file must already have been provisioned by the separate setup/upgrade path. If it is absent or invalid, return `LeaseProvisioningRequired`/integrity failure before opening SQLite; do not create or repair it during startup.
+2. Safely resolve and open the existing state directory without creating or changing it.
+3. Acquire the exclusive writer lease by opening the existing lock-file inode and taking `flock(LOCK_EX | LOCK_NB)` before inspecting the database.
 3. Inspect database and sidecar file identities/metadata using directory-relative file operations. The database must already exist for normal open; a missing database is not an implicit bootstrap request.
 4. Open an SQLite connection with `SQLITE_OPEN_READONLY | SQLITE_OPEN_NO_MUTEX | SQLITE_OPEN_NOFOLLOW` (where the bundled SQLite exposes the no-follow flag). Do not pass `SQLITE_OPEN_CREATE` or `SQLITE_OPEN_READWRITE`.
 5. Verify with `sqlite3_db_readonly(db, "main")` that the database is read-only. Set connection-local `PRAGMA query_only=ON` as defense in depth, but do not treat it as the read-only guarantee: SQLite documents that query_only does not prevent every operation such as checkpointing.
@@ -125,7 +127,7 @@ The integration should be designed in the durable-store/coordinator ownership bo
 
 ## 5. Implementation slices
 
-1. Add a Linux-only `writer-lease` module with a non-cloneable RAII guard and stable lock file. Keep the module private until its semantics and file-system tests pass.
+1. Add a controlled state-provisioning path that atomically creates and verifies the stable lock file during installation or an explicit stopped-service upgrade. Separately add a Linux-only `writer-lease` runtime module whose non-cloneable RAII guard only opens the pre-existing inode and never creates, repairs, or replaces it. Keep both paths private until their semantics and file-system tests pass.
 2. Add multi-process tests for acquisition, contention, release on process death, descriptor inheritance, and lock-file tampering. Run them only in temporary directories; no TPM or hardware operations.
 3. Add a read-only inspection connection path with `READONLY`, no-create/no-follow flags and the verified WAL locking strategy. Test that a filesystem snapshot of the database, `-wal`, `-shm`, journal, and state directory is unchanged after success and failure.
 4. Test inspection against: missing database; clean WAL database with no sidecars; WAL with retained sidecars; uncheckpointed committed WAL; interrupted/crashed writer state; corruption; schema v1/v2/v3/v4; migration needed; malformed sidecars; symlink/hardlink replacement races; and lock contention.
