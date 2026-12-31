@@ -733,7 +733,8 @@ mod tests {
     fn resolved_database_directory_path_matches_retained_descriptor() {
         let store = TestStore::new();
         let resolved = proc_fd_path(&store.directory).expect("resolve retained directory");
-        assert_eq!(resolved, store.state_path());
+        let expected = fs::canonicalize(store.state_path()).expect("canonicalize state directory");
+        assert_eq!(resolved, expected);
         validate_directory_path(&store.directory, &resolved)
             .expect("resolved path must identify retained directory");
         assert_eq!(
