@@ -58,8 +58,14 @@ or a production coordinator.
   lock-file timestamp stability.
 
 The caller-supplied root descriptor is a trust boundary and must already refer
- to a trusted directory. The prototype does not yet integrate the guard into
-the SQLite open path or enforce whole-coordinator ownership. It is not a
+to a trusted directory. This prototype does not classify or allowlist local
+filesystems, test behavior across filesystem types, validate mount flags, or
+prove that the containing filesystem provides the required lock semantics.
+Its tests use temporary directories on the CI runner filesystem only. It also
+does not yet integrate the guard into the SQLite open path or enforce
+whole-coordinator ownership. Do not use it in production until supported
+filesystem policy and cross-process behavior are explicitly enumerated and
+tested, and whole-coordinator integration is complete. This is not a
 production readiness or rollback-resistance claim.
 
 ## Build
