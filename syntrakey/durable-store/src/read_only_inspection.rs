@@ -7,11 +7,12 @@
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};
-use std::fs::File;
-use std::io::Read;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ring::digest::{Context, SHA256};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -25,6 +26,10 @@ const LOCK_FILE_NAME: &str = ".syntrakey.writer.lock";
 const WAL_SUFFIX: &str = "-wal";
 const SHM_SUFFIX: &str = "-shm";
 const JOURNAL_SUFFIX: &str = "-journal";
+const SCRATCH_ROOT: &str = "/dev/shm";
+const MAX_INSPECTION_SNAPSHOT_BYTES: u64 = 256 * 1024 * 1024;
+
+static NEXT_SCRATCH_DIRECTORY: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ReadOnlyInspectionError {
@@ -36,7 +41,8 @@ pub(crate) enum ReadOnlyInspectionError {
     UnsafeStoreFile,
     RollbackJournalPresent,
     NonWalDatabase,
-    ExclusiveLockingUnavailable,
+    ScratchUnavailable,
+    SnapshotTooLarge,
     NotReadOnly,
     MigrationTableMissing,
     IntegrityFailure,
@@ -68,9 +74,12 @@ impl Display for ReadOnlyInspectionError {
             Self::NonWalDatabase => {
                 formatter.write_str("durable database is not in WAL journal mode")
             }
-            Self::ExclusiveLockingUnavailable => {
-                formatter.write_str("SQLite could not select exclusive locking before WAL access")
-            }
+            Self::ScratchUnavailable => formatter.write_str(
+                "private tmpfs inspection workspace is unavailable",
+            ),
+            Self::SnapshotTooLarge => formatter.write_str(
+                "database and WAL exceed the bounded tmpfs inspection snapshot limit",
+            ),
             Self::NotReadOnly => {
                 formatter.write_str("SQLite did not open the main database read-only")
             }
@@ -452,6 +461,187 @@ fn snapshots_equal(before: &StoreSnapshot, after: &StoreSnapshot, require_atime:
         && file_equal(&before.lock, &after.lock)
 }
 
+fn mount_fstype(path: &Path, mountinfo: &str) -> Option<String> {
+    let mut best_depth = 0usize;
+    let mut best_value: Option<String> = None;
+    let mut ambiguous = false;
+
+    for line in mountinfo.lines() {
+        let Some((mount_fields, filesystem_fields)) = line.split_once(" - ") else {
+            continue;
+        };
+        let mount_fields: Vec<&str> = mount_fields.split_whitespace().collect();
+        let filesystem_fields: Vec<&str> = filesystem_fields.split_whitespace().collect();
+        if mount_fields.len() < 6 || filesystem_fields.is_empty() {
+            continue;
+        }
+        let Some(mountpoint) = decode_mountinfo_path(mount_fields[4]) else {
+            continue;
+        };
+        let mountpoint = PathBuf::from(mountpoint);
+        if !path.starts_with(&mountpoint) {
+            continue;
+        }
+        let depth = mountpoint.components().count();
+        let filesystem = filesystem_fields[0].to_owned();
+        if depth > best_depth {
+            best_depth = depth;
+            best_value = Some(filesystem);
+            ambiguous = false;
+        } else if depth == best_depth && best_value.as_deref() != Some(filesystem.as_str()) {
+            ambiguous = true;
+        }
+    }
+
+    if ambiguous { None } else { best_value }
+}
+
+struct InspectionScratchDirectory {
+    path: PathBuf,
+}
+
+impl InspectionScratchDirectory {
+    fn create() -> Result<Self, ReadOnlyInspectionError> {
+        let root =
+            fs::canonicalize(SCRATCH_ROOT).map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
+        let root_metadata =
+            fs::metadata(&root).map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
+        let mountinfo = fs::read_to_string("/proc/self/mountinfo")
+            .map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
+        if !root_metadata.is_dir() || mount_fstype(&root, &mountinfo).as_deref() != Some("tmpfs") {
+            return Err(ReadOnlyInspectionError::ScratchUnavailable);
+        }
+
+        for _ in 0..16 {
+            let serial = NEXT_SCRATCH_DIRECTORY.fetch_add(1, Ordering::Relaxed);
+            let path = root.join(format!(
+                "syntrakey-inspection-{}-{serial}",
+                std::process::id()
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => {
+                    if fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).is_err() {
+                        let _ = fs::remove_dir(&path);
+                        return Err(ReadOnlyInspectionError::ScratchUnavailable);
+                    }
+                    let metadata = fs::symlink_metadata(&path)
+                        .map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
+                    if !metadata.is_dir()
+                        || metadata.file_type().is_symlink()
+                        || metadata.uid() != rustix::process::geteuid().as_raw()
+                        || metadata.mode() & 0o7777 != 0o700
+                    {
+                        let _ = fs::remove_dir_all(&path);
+                        return Err(ReadOnlyInspectionError::ScratchUnavailable);
+                    }
+                    return Ok(Self { path });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(_) => return Err(ReadOnlyInspectionError::ScratchUnavailable),
+            }
+        }
+
+        Err(ReadOnlyInspectionError::ScratchUnavailable)
+    }
+}
+
+impl Drop for InspectionScratchDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn copy_snapshot_file_to_scratch(
+    directory: &StateDirectory,
+    name: &str,
+    expected: &FileSnapshot,
+    destination: &Path,
+) -> Result<(), ReadOnlyInspectionError> {
+    let expected_size = u64::try_from(expected.metadata.size)
+        .map_err(|_| ReadOnlyInspectionError::UnsafeStoreFile)?;
+    if expected_size > MAX_INSPECTION_SNAPSHOT_BYTES {
+        return Err(ReadOnlyInspectionError::SnapshotTooLarge);
+    }
+
+    let entry_before = statat(
+        directory.directory_fd(),
+        name,
+        AtFlags::SYMLINK_NOFOLLOW,
+    )
+    .map_err(ReadOnlyInspectionError::Io)?;
+    if MetadataSnapshot::from_stat(&entry_before) != expected.metadata {
+        return Err(ReadOnlyInspectionError::MetadataChanged);
+    }
+
+    let fd = openat(
+        directory.directory_fd(),
+        name,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NOATIME | OFlags::NONBLOCK,
+        Mode::empty(),
+    )
+    .map_err(ReadOnlyInspectionError::Io)?;
+    if MetadataSnapshot::from_stat(&fstat(&fd).map_err(ReadOnlyInspectionError::Io)?)
+        != expected.metadata
+    {
+        return Err(ReadOnlyInspectionError::MetadataChanged);
+    }
+
+    let mut source = File::from(fd);
+    let mut target = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(destination)
+        .map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
+    let mut context = Context::new(&SHA256);
+    let mut copied = 0u64;
+    let mut buffer = [0u8; 8192];
+    loop {
+        let count = source
+            .read(&mut buffer)
+            .map_err(|_| ReadOnlyInspectionError::Io(Errno::IO))?;
+        if count == 0 {
+            break;
+        }
+        copied = copied
+            .checked_add(count as u64)
+            .ok_or(ReadOnlyInspectionError::SnapshotTooLarge)?;
+        if copied > expected_size || copied > MAX_INSPECTION_SNAPSHOT_BYTES {
+            return Err(ReadOnlyInspectionError::MetadataChanged);
+        }
+        context.update(&buffer[..count]);
+        target
+            .write_all(&buffer[..count])
+            .map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
+    }
+    drop(target);
+
+    let digest = context.finish();
+    let mut sha256 = [0u8; 32];
+    sha256.copy_from_slice(digest.as_ref());
+    if copied != expected_size || sha256 != expected.sha256 {
+        return Err(ReadOnlyInspectionError::MetadataChanged);
+    }
+
+    let fd_after = MetadataSnapshot::from_stat(&fstat(&source).map_err(ReadOnlyInspectionError::Io)?);
+    if fd_after != expected.metadata {
+        return Err(ReadOnlyInspectionError::MetadataChanged);
+    }
+    let entry_after = statat(
+        directory.directory_fd(),
+        name,
+        AtFlags::SYMLINK_NOFOLLOW,
+    )
+    .map_err(ReadOnlyInspectionError::Io)?;
+    if MetadataSnapshot::from_stat(&entry_after) != expected.metadata {
+        return Err(ReadOnlyInspectionError::MetadataChanged);
+    }
+
+    fs::set_permissions(destination, fs::Permissions::from_mode(0o400))
+        .map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
+    Ok(())
+}
+
 fn inspect_inner(
     directory: &StateDirectory,
     lease: &WriterLeaseGuard,
@@ -463,22 +653,53 @@ fn inspect_inner(
 
     let directory_path = proc_fd_path(directory)?;
     let before = capture_snapshot(directory)?;
-    let database_path = directory_path.join(DATABASE_FILE);
-    let opened = Connection::open_with_flags(
-        database_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    );
-
-    let result = match opened {
-        Err(error) => Err(sqlite_failure("open read-only SQLite database", error)),
-        Ok(connection) => {
-            let observed = inspect_connection(&connection);
-            drop(connection);
-            observed
+    let result = (|| {
+        let scratch = InspectionScratchDirectory::create()?;
+        let database_path = scratch.path.join(DATABASE_FILE);
+        let mut remaining = MAX_INSPECTION_SNAPSHOT_BYTES;
+        let database_size = u64::try_from(before.database.metadata.size)
+            .map_err(|_| ReadOnlyInspectionError::UnsafeStoreFile)?;
+        if database_size > remaining {
+            return Err(ReadOnlyInspectionError::SnapshotTooLarge);
         }
-    };
+        remaining -= database_size;
+        copy_snapshot_file_to_scratch(
+            directory,
+            DATABASE_FILE,
+            &before.database,
+            &database_path,
+        )?;
+
+        if let Some(wal) = &before.wal {
+            let wal_size = u64::try_from(wal.metadata.size)
+                .map_err(|_| ReadOnlyInspectionError::UnsafeStoreFile)?;
+            if wal_size > remaining {
+                return Err(ReadOnlyInspectionError::SnapshotTooLarge);
+            }
+            let wal_path = scratch.path.join(format!("{DATABASE_FILE}{WAL_SUFFIX}"));
+            copy_snapshot_file_to_scratch(
+                directory,
+                &format!("{DATABASE_FILE}{WAL_SUFFIX}"),
+                wal,
+                &wal_path,
+            )?;
+        }
+
+        let opened = Connection::open_with_flags(
+            database_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        );
+        match opened {
+            Err(error) => Err(sqlite_failure("open read-only SQLite snapshot", error)),
+            Ok(connection) => {
+                let observed = inspect_connection(&connection);
+                drop(connection);
+                observed
+            }
+        }
+    })();
 
     let current_directory_path = proc_fd_path(directory)?;
     if current_directory_path != directory_path {
@@ -501,15 +722,8 @@ fn inspect_connection(
         return Err(ReadOnlyInspectionError::NotReadOnly);
     }
 
-    // This must be the first database pragma: in WAL mode, EXCLUSIVE locking
-    // before first WAL access tells SQLite not to create or use the SHM index.
-    let locking_mode: String = connection
-        .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |row| row.get(0))
-        .map_err(|error| sqlite_failure("PRAGMA locking_mode=EXCLUSIVE", error))?;
-    if !locking_mode.eq_ignore_ascii_case("exclusive") {
-        return Err(ReadOnlyInspectionError::ExclusiveLockingUnavailable);
-    }
-
+    // SQLite operates on a private tmpfs snapshot, so normal read-only WAL
+    // locking is safe and any transient WAL-index writes stay out of the store.
     connection
         .pragma_update(None, "query_only", true)
         .map_err(|error| sqlite_failure("set PRAGMA query_only", error))?;
@@ -793,12 +1007,12 @@ mod tests {
     }
 
     #[test]
-    fn exclusive_read_only_inspection_preserves_database_and_sidecar_metadata() {
+    fn read_only_inspection_preserves_database_and_sidecar_metadata() {
         let store = TestStore::new();
         let lease = store.lease();
         let before = capture_snapshot(&store.directory).expect("capture before");
-        let observed = inspect_inner(&store.directory, &lease, false)
-            .expect("inspect through the exclusive no-SHM SQLite path");
+        let observed = inspect_inner(&store.directory, &lease, true)
+            .expect("inspect through the private read-only SQLite snapshot");
         let after = capture_snapshot(&store.directory).expect("capture after");
 
         assert_eq!(observed.journal_mode.to_ascii_lowercase(), "wal");
@@ -824,8 +1038,8 @@ mod tests {
         assert!(before.wal.is_some(), "crash must leave the committed WAL");
         assert!(before.shm.is_some(), "crash must leave the WAL index file");
 
-        let observed = inspect_inner(&store.directory, &lease, false)
-            .expect("read committed WAL through exclusive read-only connection");
+        let observed = inspect_inner(&store.directory, &lease, true)
+            .expect("read committed WAL through private read-only SQLite snapshot");
         let after = capture_snapshot(&store.directory).expect("capture WAL after inspection");
 
         assert_eq!(observed.journal_mode.to_ascii_lowercase(), "wal");
@@ -862,7 +1076,7 @@ mod tests {
         let lease = store.lease();
         let before =
             capture_snapshot(&store.directory).expect("capture sidecars before inspection");
-        let result = inspect_inner(&store.directory, &lease, false);
+        let result = inspect_inner(&store.directory, &lease, true);
         assert!(
             result.is_err(),
             "the intentionally invalid WAL fixture must fail closed"
