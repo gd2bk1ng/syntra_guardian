@@ -80,8 +80,13 @@ The private `src/read_only_inspection.rs` module is an isolated experiment.
 It is not used by `DurableStore::open_existing`, RP-service startup, or a
 production coordinator.
 
-- It requires the matching writer-lease guard and uses a database path anchored
-  under the already-open state-directory descriptor through `/proc/self/fd`.
+- It requires the matching writer-lease guard. It resolves the retained
+  state-directory descriptor through `/proc/self/fd`, then verifies the
+  resolved path's device, inode, owner, and mode against the descriptor before
+  opening SQLite and again after inspection. The resolved path is used because
+  SQLite's `SQLITE_OPEN_NOFOLLOW` rejects the procfs magic-link path itself.
+  Every traversed ancestor was already checked as root/service-owned and not
+  group/other-writable when the state-directory descriptor was opened.
 - It requires the active mount to explicitly report `noatime` in
   `/proc/self/mountinfo`; unknown, missing, or ambiguous mount information
   fails closed. The metadata/hash preflight also uses `O_NOATIME`.
