@@ -1551,7 +1551,9 @@ mod tests {
         let mut anchor = provisioned();
         let first_previous = genesis(&anchor);
         let first = transition(first_previous, 4);
-        anchor.prepare(&first_previous, first).expect("prepare first");
+        anchor
+            .prepare(&first_previous, first)
+            .expect("prepare first");
         anchor
             .commit_pending(first.transaction_id)
             .expect("commit first");
@@ -1582,13 +1584,7 @@ mod tests {
             Err(ReconcileError::MalformedCommittedReceipt)
         );
         assert_eq!(
-            resolve_live_prepare_response(
-                BACKEND_ID,
-                ANCHOR_ID,
-                &contradictory,
-                &local,
-                &second
-            ),
+            resolve_live_prepare_response(BACKEND_ID, ANCHOR_ID, &contradictory, &local, &second),
             Err(LivePrepareError::InvalidObservation(
                 ReconcileError::MalformedCommittedReceipt
             ))
@@ -1622,13 +1618,7 @@ mod tests {
             Err(ReconcileError::MalformedCommittedReceipt)
         );
         assert_eq!(
-            resolve_live_prepare_response(
-                BACKEND_ID,
-                ANCHOR_ID,
-                &contradictory,
-                &local,
-                &second
-            ),
+            resolve_live_prepare_response(BACKEND_ID, ANCHOR_ID, &contradictory, &local, &second),
             Err(LivePrepareError::InvalidObservation(
                 ReconcileError::MalformedCommittedReceipt
             ))
