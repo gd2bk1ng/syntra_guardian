@@ -46,9 +46,8 @@ pub(crate) enum ReadOnlyInspectionError {
 impl Display for ReadOnlyInspectionError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::WriterLeaseRequired => formatter.write_str(
-                "read-only inspection requires the matching exclusive writer lease",
-            ),
+            Self::WriterLeaseRequired => formatter
+                .write_str("read-only inspection requires the matching exclusive writer lease"),
             Self::AtimePolicyUnavailable => {
                 formatter.write_str("state directory is not on a verified noatime mount")
             }
@@ -59,15 +58,14 @@ impl Display for ReadOnlyInspectionError {
             Self::UnsafeStoreFile => formatter.write_str(
                 "database or sidecar type, owner, mode, link count, or device is unsafe",
             ),
-            Self::RollbackJournalPresent => formatter.write_str(
-                "rollback journal is present; inspection requires recovery handling",
-            ),
+            Self::RollbackJournalPresent => formatter
+                .write_str("rollback journal is present; inspection requires recovery handling"),
             Self::NonWalDatabase => {
                 formatter.write_str("durable database is not in WAL journal mode")
             }
-            Self::ExclusiveLockingUnavailable => formatter.write_str(
-                "SQLite could not select exclusive locking before WAL access",
-            ),
+            Self::ExclusiveLockingUnavailable => {
+                formatter.write_str("SQLite could not select exclusive locking before WAL access")
+            }
             Self::NotReadOnly => {
                 formatter.write_str("SQLite did not open the main database read-only")
             }
@@ -77,9 +75,8 @@ impl Display for ReadOnlyInspectionError {
             Self::IntegrityFailure => {
                 formatter.write_str("SQLite integrity or foreign-key verification failed")
             }
-            Self::MetadataChanged => formatter.write_str(
-                "read-only inspection changed protected file or directory state",
-            ),
+            Self::MetadataChanged => formatter
+                .write_str("read-only inspection changed protected file or directory state"),
             Self::Io(error) => write!(
                 formatter,
                 "read-only inspection system call failed with errno {}",
@@ -119,9 +116,7 @@ pub(crate) fn inspect_read_only(
     inspect_inner(directory, lease, true)
 }
 
-fn require_noatime_mount(
-    directory: &StateDirectory,
-) -> Result<(), ReadOnlyInspectionError> {
+fn require_noatime_mount(directory: &StateDirectory) -> Result<(), ReadOnlyInspectionError> {
     let path = proc_fd_path(directory)?;
     let mountinfo = std::fs::read_to_string("/proc/self/mountinfo")
         .map_err(|_| ReadOnlyInspectionError::AtimePolicyUnavailable)?;
@@ -132,15 +127,9 @@ fn require_noatime_mount(
     }
 }
 
-fn proc_fd_path(
-    directory: &StateDirectory,
-) -> Result<PathBuf, ReadOnlyInspectionError> {
-    let link = format!(
-        "/proc/self/fd/{}",
-        directory.directory_fd().as_raw_fd()
-    );
-    let path =
-        std::fs::read_link(&link).map_err(|_| ReadOnlyInspectionError::ProcfsUnavailable)?;
+fn proc_fd_path(directory: &StateDirectory) -> Result<PathBuf, ReadOnlyInspectionError> {
+    let link = format!("/proc/self/fd/{}", directory.directory_fd().as_raw_fd());
+    let path = std::fs::read_link(&link).map_err(|_| ReadOnlyInspectionError::ProcfsUnavailable)?;
     if !path.is_absolute() || path.to_string_lossy().ends_with(" (deleted)") {
         return Err(ReadOnlyInspectionError::ProcfsUnavailable);
     }
@@ -150,13 +139,8 @@ fn proc_fd_path(
 /// Keep SQLite's filename rooted at the already-open directory descriptor.
 /// Unlike proc_fd_path(), this intentionally preserves the /proc/self/fd
 /// magic link instead of converting it to a path that can be renamed.
-fn proc_fd_open_path(
-    directory: &StateDirectory,
-) -> Result<PathBuf, ReadOnlyInspectionError> {
-    let link = format!(
-        "/proc/self/fd/{}",
-        directory.directory_fd().as_raw_fd()
-    );
+fn proc_fd_open_path(directory: &StateDirectory) -> Result<PathBuf, ReadOnlyInspectionError> {
+    let link = format!("/proc/self/fd/{}", directory.directory_fd().as_raw_fd());
     std::fs::read_link(&link).map_err(|_| ReadOnlyInspectionError::ProcfsUnavailable)?;
     Ok(PathBuf::from(link))
 }
@@ -188,11 +172,7 @@ fn mount_has_noatime(path: &Path, mountinfo: &str) -> Option<bool> {
         }
     }
 
-    if ambiguous {
-        None
-    } else {
-        best_value
-    }
+    if ambiguous { None } else { best_value }
 }
 
 fn decode_mountinfo_path(raw: &str) -> Option<String> {
@@ -205,8 +185,7 @@ fn decode_mountinfo_path(raw: &str) -> Option<String> {
             if digits.len() != 3 || digits.iter().any(|digit| !(b'0'..=b'7').contains(digit)) {
                 return None;
             }
-            let value =
-                (digits[0] - b'0') * 64 + (digits[1] - b'0') * 8 + (digits[2] - b'0');
+            let value = (digits[0] - b'0') * 64 + (digits[1] - b'0') * 8 + (digits[2] - b'0');
             output.push(value);
             index += 4;
         } else {
@@ -288,11 +267,7 @@ fn hash_child(
     expected_owner: u32,
     required: bool,
 ) -> Result<Option<FileSnapshot>, ReadOnlyInspectionError> {
-    let before = match statat(
-        directory.directory_fd(),
-        name,
-        AtFlags::SYMLINK_NOFOLLOW,
-    ) {
+    let before = match statat(directory.directory_fd(), name, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(stat) => MetadataSnapshot::from_stat(&stat),
         Err(error) if error == Errno::NOENT && !required => return Ok(None),
         Err(error) if error == Errno::NOENT => {
@@ -315,17 +290,11 @@ fn hash_child(
     let fd = openat(
         directory.directory_fd(),
         name,
-        OFlags::RDONLY
-            | OFlags::CLOEXEC
-            | OFlags::NOFOLLOW
-            | OFlags::NOATIME
-            | OFlags::NONBLOCK,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NOATIME | OFlags::NONBLOCK,
         Mode::empty(),
     )
     .map_err(ReadOnlyInspectionError::Io)?;
-    let opened = MetadataSnapshot::from_stat(
-        &fstat(&fd).map_err(ReadOnlyInspectionError::Io)?,
-    );
+    let opened = MetadataSnapshot::from_stat(&fstat(&fd).map_err(ReadOnlyInspectionError::Io)?);
     if opened != before {
         return Err(ReadOnlyInspectionError::MetadataChanged);
     }
@@ -348,19 +317,13 @@ fn hash_child(
 
     // Verify the object actually read, not only the pathname. A hostile
     // replacement between open/read/stat must not be accepted.
-    let fd_after = MetadataSnapshot::from_stat(
-        &fstat(&file).map_err(ReadOnlyInspectionError::Io)?,
-    );
+    let fd_after = MetadataSnapshot::from_stat(&fstat(&file).map_err(ReadOnlyInspectionError::Io)?);
     if fd_after != before {
         return Err(ReadOnlyInspectionError::MetadataChanged);
     }
 
-    let after = statat(
-        directory.directory_fd(),
-        name,
-        AtFlags::SYMLINK_NOFOLLOW,
-    )
-    .map_err(ReadOnlyInspectionError::Io)?;
+    let after = statat(directory.directory_fd(), name, AtFlags::SYMLINK_NOFOLLOW)
+        .map_err(ReadOnlyInspectionError::Io)?;
     let after = MetadataSnapshot::from_stat(&after);
     if after != before {
         return Err(ReadOnlyInspectionError::MetadataChanged);
@@ -372,11 +335,8 @@ fn hash_child(
     }))
 }
 
-fn capture_snapshot(
-    directory: &StateDirectory,
-) -> Result<StoreSnapshot, ReadOnlyInspectionError> {
-    let directory_stat =
-        fstat(directory.directory_fd()).map_err(ReadOnlyInspectionError::Io)?;
+fn capture_snapshot(directory: &StateDirectory) -> Result<StoreSnapshot, ReadOnlyInspectionError> {
+    let directory_stat = fstat(directory.directory_fd()).map_err(ReadOnlyInspectionError::Io)?;
     let directory_snapshot = MetadataSnapshot::from_stat(&directory_stat);
     let expected_owner = rustix::process::geteuid().as_raw();
 
@@ -433,15 +393,10 @@ fn capture_snapshot(
 }
 
 fn same_file_except_atime(left: &FileSnapshot, right: &FileSnapshot) -> bool {
-    left.sha256 == right.sha256
-        && left.metadata.same_except_atime(right.metadata)
+    left.sha256 == right.sha256 && left.metadata.same_except_atime(right.metadata)
 }
 
-fn snapshots_equal(
-    before: &StoreSnapshot,
-    after: &StoreSnapshot,
-    require_atime: bool,
-) -> bool {
+fn snapshots_equal(before: &StoreSnapshot, after: &StoreSnapshot, require_atime: bool) -> bool {
     let metadata_equal = |left: MetadataSnapshot, right: MetadataSnapshot| {
         if require_atime {
             left == right
@@ -456,13 +411,12 @@ fn snapshots_equal(
             same_file_except_atime(left, right)
         }
     };
-    let option_equal = |left: &Option<FileSnapshot>, right: &Option<FileSnapshot>| {
-        match (left, right) {
+    let option_equal =
+        |left: &Option<FileSnapshot>, right: &Option<FileSnapshot>| match (left, right) {
             (None, None) => true,
             (Some(left), Some(right)) => file_equal(left, right),
             _ => false,
-        }
-    };
+        };
 
     metadata_equal(before.directory, after.directory)
         && file_equal(&before.database, &after.database)
@@ -646,15 +600,14 @@ mod tests {
                 NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
             ));
             fs::create_dir(&root).expect("create root");
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
-                .expect("restrict root");
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("restrict root");
             let state_path = root.join("state");
             fs::create_dir(&state_path).expect("create state directory");
             fs::set_permissions(&state_path, fs::Permissions::from_mode(0o700))
                 .expect("restrict state directory");
             let root_file = File::open(&root).expect("open root descriptor");
-            let directory = StateDirectory::open(&root_file, "state")
-                .expect("open validated state directory");
+            let directory =
+                StateDirectory::open(&root_file, "state").expect("open validated state directory");
 
             let database_path = state_path.join(DATABASE_FILE);
             OpenOptions::new()
@@ -816,9 +769,7 @@ mod tests {
         let store = TestStore::new();
         crash_after_wal_commit(&store.database_path());
         for suffix in [WAL_SUFFIX, SHM_SUFFIX] {
-            let sidecar = store
-                .state_path()
-                .join(format!("{DATABASE_FILE}{suffix}"));
+            let sidecar = store.state_path().join(format!("{DATABASE_FILE}{suffix}"));
             fs::set_permissions(&sidecar, fs::Permissions::from_mode(0o600))
                 .expect("restrict crash-left sidecar");
         }
