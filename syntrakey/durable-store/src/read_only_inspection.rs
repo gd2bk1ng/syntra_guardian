@@ -140,11 +140,25 @@ fn proc_fd_path(
         directory.directory_fd().as_raw_fd()
     );
     let path =
-        std::fs::read_link(link).map_err(|_| ReadOnlyInspectionError::ProcfsUnavailable)?;
+        std::fs::read_link(&link).map_err(|_| ReadOnlyInspectionError::ProcfsUnavailable)?;
     if !path.is_absolute() || path.to_string_lossy().ends_with(" (deleted)") {
         return Err(ReadOnlyInspectionError::ProcfsUnavailable);
     }
     Ok(path)
+}
+
+/// Keep SQLite's filename rooted at the already-open directory descriptor.
+/// Unlike proc_fd_path(), this intentionally preserves the /proc/self/fd
+/// magic link instead of converting it to a path that can be renamed.
+fn proc_fd_open_path(
+    directory: &StateDirectory,
+) -> Result<PathBuf, ReadOnlyInspectionError> {
+    let link = format!(
+        "/proc/self/fd/{}",
+        directory.directory_fd().as_raw_fd()
+    );
+    std::fs::read_link(&link).map_err(|_| ReadOnlyInspectionError::ProcfsUnavailable)?;
+    Ok(PathBuf::from(link))
 }
 
 /// Select the most-specific mountpoint containing path. Ambiguous stacked
@@ -301,7 +315,11 @@ fn hash_child(
     let fd = openat(
         directory.directory_fd(),
         name,
-        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NOATIME,
+        OFlags::RDONLY
+            | OFlags::CLOEXEC
+            | OFlags::NOFOLLOW
+            | OFlags::NOATIME
+            | OFlags::NONBLOCK,
         Mode::empty(),
     )
     .map_err(ReadOnlyInspectionError::Io)?;
@@ -327,6 +345,15 @@ fn hash_child(
     let digest = context.finish();
     let mut sha256 = [0u8; 32];
     sha256.copy_from_slice(digest.as_ref());
+
+    // Verify the object actually read, not only the pathname. A hostile
+    // replacement between open/read/stat must not be accepted.
+    let fd_after = MetadataSnapshot::from_stat(
+        &fstat(&file).map_err(ReadOnlyInspectionError::Io)?,
+    );
+    if fd_after != before {
+        return Err(ReadOnlyInspectionError::MetadataChanged);
+    }
 
     let after = statat(
         directory.directory_fd(),
@@ -455,7 +482,7 @@ fn inspect_inner(
     }
 
     let before = capture_snapshot(directory)?;
-    let database_path = proc_fd_path(directory)?.join(DATABASE_FILE);
+    let database_path = proc_fd_open_path(directory)?.join(DATABASE_FILE);
     let opened = Connection::open_with_flags(
         database_path,
         OpenFlags::SQLITE_OPEN_READ_ONLY
