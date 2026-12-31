@@ -40,7 +40,7 @@ pub(crate) enum ReadOnlyInspectionError {
     IntegrityFailure,
     MetadataChanged,
     Io(Errno),
-    Sqlite,
+    Sqlite(String),
 }
 
 impl Display for ReadOnlyInspectionError {
@@ -82,7 +82,7 @@ impl Display for ReadOnlyInspectionError {
                 "read-only inspection system call failed with errno {}",
                 error.raw_os_error()
             ),
-            Self::Sqlite => formatter.write_str("read-only SQLite inspection failed"),
+            Self::Sqlite(detail) => write!(formatter, "read-only SQLite inspection failed: {detail}"),
         }
     }
 }
@@ -445,7 +445,7 @@ fn inspect_inner(
     );
 
     let result = match opened {
-        Err(_) => Err(ReadOnlyInspectionError::Sqlite),
+        Err(error) => Err(ReadOnlyInspectionError::Sqlite(error.to_string())),
         Ok(connection) => {
             let observed = inspect_connection(&connection);
             drop(connection);
@@ -465,7 +465,7 @@ fn inspect_connection(
 ) -> Result<ObservedStoreState, ReadOnlyInspectionError> {
     if !connection
         .is_readonly("main")
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?
     {
         return Err(ReadOnlyInspectionError::NotReadOnly);
     }
@@ -474,40 +474,40 @@ fn inspect_connection(
     // before first WAL access tells SQLite not to create or use the SHM index.
     let locking_mode: String = connection
         .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |row| row.get(0))
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     if !locking_mode.eq_ignore_ascii_case("exclusive") {
         return Err(ReadOnlyInspectionError::ExclusiveLockingUnavailable);
     }
 
     connection
         .pragma_update(None, "query_only", true)
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     let query_only: i64 = connection
         .query_row("PRAGMA query_only", [], |row| row.get(0))
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     if query_only != 1 {
         return Err(ReadOnlyInspectionError::NotReadOnly);
     }
 
     let journal_mode: String = connection
         .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     if !journal_mode.eq_ignore_ascii_case("wal") {
         return Err(ReadOnlyInspectionError::NonWalDatabase);
     }
 
     let sqlite_version: String = connection
         .query_row("SELECT sqlite_version()", [], |row| row.get(0))
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     let schema_version: i64 = connection
         .query_row("PRAGMA schema_version", [], |row| row.get(0))
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     let user_version: i64 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     let application_id: i64 = connection
         .query_row("PRAGMA application_id", [], |row| row.get(0))
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
 
     let migration_table: Option<i64> = connection
         .query_row(
@@ -516,7 +516,7 @@ fn inspect_connection(
             |row| row.get(0),
         )
         .optional()
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     if migration_table.is_none() {
         return Err(ReadOnlyInspectionError::MigrationTableMissing);
     }
@@ -526,16 +526,16 @@ fn inspect_connection(
             [],
             |row| row.get(0),
         )
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
 
     let mut integrity_statement = connection
         .prepare("PRAGMA integrity_check")
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     let integrity_rows = integrity_statement
         .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     drop(integrity_statement);
     if integrity_rows.as_slice() != ["ok"] {
         return Err(ReadOnlyInspectionError::IntegrityFailure);
@@ -543,13 +543,13 @@ fn inspect_connection(
 
     let mut foreign_key_statement = connection
         .prepare("PRAGMA foreign_key_check")
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     let mut foreign_key_rows = foreign_key_statement
         .query([])
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
     let has_foreign_key_violation = foreign_key_rows
         .next()
-        .map_err(|_| ReadOnlyInspectionError::Sqlite)?
+        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?
         .is_some();
     drop(foreign_key_rows);
     drop(foreign_key_statement);
