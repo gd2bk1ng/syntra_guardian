@@ -500,9 +500,10 @@ fn validate_observations(
             return Err(ReconcileError::MalformedCommittedReceipt);
         }
 
-        if anchor.pending.is_some_and(|pending| {
-            receipt.transition.transaction_id == pending.transaction_id
-        }) {
+        if anchor
+            .pending
+            .is_some_and(|pending| receipt.transition.transaction_id == pending.transaction_id)
+        {
             return Err(ReconcileError::MalformedCommittedReceipt);
         }
     }
