@@ -715,12 +715,7 @@ fn validate_wal_snapshot(
         return Err(ReadOnlyInspectionError::InvalidWalFile);
     }
 
-    let wal_page_size_raw = read_be_u32(&header[8..12]);
-    let wal_page_size = if wal_page_size_raw == 1 {
-        65_536
-    } else {
-        wal_page_size_raw
-    };
+    let wal_page_size = read_be_u32(&header[8..12]);
     if !(512..=65_536).contains(&wal_page_size)
         || !wal_page_size.is_power_of_two()
         || wal_page_size != database_page_size
@@ -951,6 +946,7 @@ mod tests {
     };
     use rusqlite::{Connection, OpenFlags};
     use std::fs::{self, File, OpenOptions};
+    use std::io::{Seek, SeekFrom};
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     use std::path::PathBuf;
     use std::process::Command;
@@ -1178,6 +1174,35 @@ mod tests {
         assert_eq!(observed.user_version, 7);
         assert_eq!(before.wal, after.wal, "WAL contents and metadata unchanged");
         assert_eq!(before.shm, after.shm, "SHM contents and metadata unchanged");
+        assert!(snapshots_equal(&before, &after, true));
+    }
+
+    #[test]
+    fn corrupted_wal_frame_checksum_fails_closed_without_mutating_source() {
+        let store = TestStore::new();
+        crash_after_wal_commit(&store.database_path());
+
+        let wal_path = store.state_path().join(format!("{DATABASE_FILE}{WAL_SUFFIX}"));
+        fs::set_permissions(&wal_path, fs::Permissions::from_mode(0o600))
+            .expect("restrict crash-left WAL");
+        let mut wal = OpenOptions::new()
+            .write(true)
+            .open(&wal_path)
+            .expect("open crash-left WAL for corruption fixture");
+        wal.seek(SeekFrom::Start(32 + 24 + 32))
+            .expect("seek into first WAL frame page data");
+        wal.write_all(&[0xa5]).expect("corrupt WAL frame payload");
+        wal.sync_all().expect("sync corrupted WAL fixture");
+        drop(wal);
+
+        let lease = store.lease();
+        let before = capture_snapshot(&store.directory).expect("capture corrupted WAL");
+        assert!(before.wal.is_some(), "fixture must retain a WAL");
+        assert_eq!(
+            inspect_inner(&store.directory, &lease, true),
+            Err(ReadOnlyInspectionError::InvalidWalFile)
+        );
+        let after = capture_snapshot(&store.directory).expect("capture WAL after failed inspection");
         assert!(snapshots_equal(&before, &after, true));
     }
 
