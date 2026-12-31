@@ -2597,4 +2597,413 @@ mod tests {
             "the one-slot receipt cannot serve as a historical request-result ledger"
         );
     }
+
+    const WRITER_LEASE: WriterLeaseToken = WriterLeaseToken {
+        owner_id: [7; 16],
+        epoch: 1,
+    };
+
+    fn coordinator() -> CoordinatorLifecycleModel {
+        CoordinatorLifecycleModel::new(BACKEND_ID, ANCHOR_ID, WRITER_LEASE)
+            .expect("valid writer lease")
+    }
+
+    fn local_candidate(previous: Checkpoint, intent: PendingTransition) -> LocalStoreSnapshot {
+        let mut local = local_at(previous);
+        local.evidence_head = EvidenceHead::from_checkpoint(intent.candidate);
+        local.pending_marker = Some(intent);
+        local
+    }
+
+    #[test]
+    fn coordinator_lifecycle_requires_exact_order_and_retains_intent() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let intent = transition(previous, 4);
+        let local = local_at(previous);
+        let mut coordinator = coordinator();
+
+        assert_eq!(
+            coordinator.begin(&mut anchor, &local, intent, Some(WRITER_LEASE)),
+            Ok(PrepareOutcome::Prepared)
+        );
+        assert_eq!(
+            coordinator.phase(),
+            CoordinatorLifecyclePhase::AnchorPrepared
+        );
+        assert_eq!(coordinator.in_flight_intent(), Some(intent));
+
+        // A second transition cannot displace the retained in-flight intent.
+        assert_eq!(
+            coordinator.begin(
+                &mut anchor,
+                &local,
+                transition(previous, 5),
+                Some(WRITER_LEASE)
+            ),
+            Err(CoordinatorLifecycleError::TransitionAlreadyInFlight)
+        );
+        assert_eq!(coordinator.in_flight_intent(), Some(intent));
+        assert_eq!(
+            anchor.read_state().pending,
+            Some(intent),
+            "the second operation must not alter anchor state"
+        );
+
+        let candidate = local_candidate(previous, intent);
+        assert_eq!(
+            coordinator.record_local_candidate_commit(
+                &anchor,
+                &candidate,
+                Some(WRITER_LEASE)
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            coordinator.phase(),
+            CoordinatorLifecyclePhase::LocalCandidateCommitted
+        );
+
+        assert_eq!(
+            coordinator.commit_anchor(&mut anchor, &candidate, Some(WRITER_LEASE)),
+            Ok(())
+        );
+        assert_eq!(
+            coordinator.phase(),
+            CoordinatorLifecyclePhase::AnchorCommitted
+        );
+        assert_eq!(
+            anchor.read_state().last_committed,
+            Some(CommitReceipt { transition: intent })
+        );
+
+        let finalized = local_at(intent.candidate);
+        assert_eq!(
+            coordinator.record_local_finalized(&anchor, &finalized, Some(WRITER_LEASE)),
+            Ok(())
+        );
+        assert_eq!(
+            coordinator.phase(),
+            CoordinatorLifecyclePhase::LocalFinalized
+        );
+
+        assert_eq!(
+            coordinator.complete_success(&anchor, &finalized, Some(WRITER_LEASE)),
+            Ok(())
+        );
+        assert_eq!(coordinator.phase(), CoordinatorLifecyclePhase::Ready);
+        assert_eq!(coordinator.in_flight_intent(), None);
+    }
+
+    #[test]
+    fn live_prepare_response_uses_retained_intent_but_restart_does_not() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let intent = transition(previous, 4);
+        let local = local_at(previous);
+        let mut live = coordinator();
+
+        live.begin(&mut anchor, &local, intent, Some(WRITER_LEASE))
+            .expect("prepare intent");
+        assert_eq!(
+            live.resolve_prepare_response(&mut anchor, &local, Some(WRITER_LEASE)),
+            Ok(LivePrepareResolution::ContinueLocalCommit)
+        );
+        assert_eq!(live.in_flight_intent(), Some(intent));
+
+        // A newly created coordinator has no retained live-operation context.
+        // It must use startup reconciliation and cannot resume this intent.
+        let mut restarted = coordinator();
+        assert_eq!(
+            restarted.begin(
+                &mut anchor,
+                &local,
+                transition(previous, 5),
+                Some(WRITER_LEASE)
+            ),
+            Err(CoordinatorLifecycleError::RecoveryRequired(
+                RecoveryAction::OfflineRecoveryRequired {
+                    transaction_id: intent.transaction_id
+                }
+            ))
+        );
+        assert_eq!(restarted.phase(), CoordinatorLifecyclePhase::Locked);
+        assert_eq!(restarted.in_flight_intent(), None);
+    }
+
+    #[test]
+    fn live_prepare_retry_reuses_the_exact_retained_transaction() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let intent = transition(previous, 4);
+        let local = local_at(previous);
+        let mut live = coordinator();
+
+        // Model an unresolved call whose readback proves prepare was not
+        // accepted. This is not a restart: the original coordinator still owns
+        // the exact intent and lease.
+        live.in_flight = Some(intent);
+        live.phase = CoordinatorLifecyclePhase::AnchorPrepared;
+
+        assert_eq!(
+            live.resolve_prepare_response(&mut anchor, &local, Some(WRITER_LEASE)),
+            Ok(LivePrepareResolution::RetrySameIntent)
+        );
+        assert_eq!(anchor.read_state().pending, Some(intent));
+        assert_eq!(live.in_flight_intent(), Some(intent));
+    }
+
+    #[test]
+    fn lost_anchor_commit_response_resolves_from_exact_receipt() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let intent = transition(previous, 4);
+        let local = local_at(previous);
+        let candidate = local_candidate(previous, intent);
+        let mut coordinator = coordinator();
+
+        coordinator
+            .begin(&mut anchor, &local, intent, Some(WRITER_LEASE))
+            .expect("prepare");
+        coordinator
+            .record_local_candidate_commit(&anchor, &candidate, Some(WRITER_LEASE))
+            .expect("local candidate readback");
+
+        // Simulate commit having succeeded while its response was lost.
+        anchor
+            .commit_pending(intent.transaction_id)
+            .expect("commit before lost response");
+        assert_eq!(
+            coordinator.commit_anchor(&mut anchor, &candidate, Some(WRITER_LEASE)),
+            Ok(())
+        );
+        assert_eq!(
+            coordinator.phase(),
+            CoordinatorLifecyclePhase::AnchorCommitted
+        );
+
+        let finalized = local_at(intent.candidate);
+        coordinator
+            .record_local_finalized(&anchor, &finalized, Some(WRITER_LEASE))
+            .expect("finalized readback");
+        coordinator
+            .complete_success(&anchor, &finalized, Some(WRITER_LEASE))
+            .expect("success gate");
+        assert_eq!(coordinator.phase(), CoordinatorLifecyclePhase::Ready);
+    }
+
+    #[test]
+    fn lease_loss_locks_and_preserves_the_exact_in_flight_intent() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let intent = transition(previous, 4);
+        let local = local_at(previous);
+        let mut coordinator = coordinator();
+
+        coordinator
+            .begin(&mut anchor, &local, intent, Some(WRITER_LEASE))
+            .expect("prepare");
+
+        assert_eq!(
+            coordinator.record_local_candidate_commit(&anchor, &local, None),
+            Err(CoordinatorLifecycleError::WriterLeaseUnavailable)
+        );
+        assert_eq!(coordinator.phase(), CoordinatorLifecyclePhase::Locked);
+        assert_eq!(coordinator.in_flight_intent(), Some(intent));
+
+        let candidate = local_candidate(previous, intent);
+        assert_eq!(
+            coordinator.commit_anchor(&mut anchor, &candidate, Some(WRITER_LEASE)),
+            Err(CoordinatorLifecycleError::AlreadyLocked)
+        );
+        assert_eq!(anchor.read_state().pending, Some(intent));
+    }
+
+    #[test]
+    fn changed_lease_owner_or_epoch_locks_the_coordinator() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let intent = transition(previous, 4);
+        let local = local_at(previous);
+        let mut coordinator = coordinator();
+        coordinator
+            .begin(&mut anchor, &local, intent, Some(WRITER_LEASE))
+            .expect("prepare");
+
+        let changed_lease = WriterLeaseToken {
+            owner_id: WRITER_LEASE.owner_id,
+            epoch: WRITER_LEASE.epoch + 1,
+        };
+        assert_eq!(
+            coordinator.resolve_prepare_response(&mut anchor, &local, Some(changed_lease)),
+            Err(CoordinatorLifecycleError::WriterLeaseOwnershipMismatch)
+        );
+        assert_eq!(coordinator.phase(), CoordinatorLifecyclePhase::Locked);
+        assert_eq!(coordinator.in_flight_intent(), Some(intent));
+    }
+
+    #[test]
+    fn unavailable_or_untrusted_backend_locks_without_releasing_intent() {
+        for health in [BackendHealth::Unavailable, BackendHealth::Untrusted] {
+            let mut anchor = provisioned();
+            let previous = genesis(&anchor);
+            let intent = transition(previous, 4);
+            let local = local_at(previous);
+            let mut coordinator = coordinator();
+            coordinator
+                .begin(&mut anchor, &local, intent, Some(WRITER_LEASE))
+                .expect("prepare");
+            anchor.set_health(health);
+
+            let candidate = local_candidate(previous, intent);
+            assert_eq!(
+                coordinator.record_local_candidate_commit(
+                    &anchor,
+                    &candidate,
+                    Some(WRITER_LEASE)
+                ),
+                Err(CoordinatorLifecycleError::ReconciliationFailed(match health {
+                    BackendHealth::Unavailable => ReconcileError::BackendUnavailable,
+                    BackendHealth::Untrusted => ReconcileError::BackendUntrusted,
+                    BackendHealth::Healthy => unreachable!(),
+                }))
+            );
+            assert_eq!(coordinator.phase(), CoordinatorLifecyclePhase::Locked);
+            assert_eq!(coordinator.in_flight_intent(), Some(intent));
+        }
+    }
+
+    #[test]
+    fn altered_local_candidate_readback_locks_before_anchor_commit() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let intent = transition(previous, 4);
+        let local = local_at(previous);
+        let mut coordinator = coordinator();
+        coordinator
+            .begin(&mut anchor, &local, intent, Some(WRITER_LEASE))
+            .expect("prepare");
+
+        let mut altered = local_candidate(previous, intent);
+        altered.evidence_head.digest[0] ^= 1;
+        assert_eq!(
+            coordinator.record_local_candidate_commit(
+                &anchor,
+                &altered,
+                Some(WRITER_LEASE)
+            ),
+            Err(CoordinatorLifecycleError::ReconciliationFailed(
+                ReconcileError::PendingCandidateHeadMismatch
+            ))
+        );
+        assert_eq!(coordinator.phase(), CoordinatorLifecyclePhase::Locked);
+        assert_eq!(coordinator.in_flight_intent(), Some(intent));
+        assert_eq!(anchor.read_state().active, previous);
+    }
+
+    #[test]
+    fn altered_anchor_receipt_locks_before_local_finalization() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let intent = transition(previous, 4);
+        let local = local_at(previous);
+        let candidate = local_candidate(previous, intent);
+        let mut coordinator = coordinator();
+
+        coordinator
+            .begin(&mut anchor, &local, intent, Some(WRITER_LEASE))
+            .expect("prepare");
+        coordinator
+            .record_local_candidate_commit(&anchor, &candidate, Some(WRITER_LEASE))
+            .expect("candidate readback");
+        anchor
+            .commit_pending(intent.transaction_id)
+            .expect("commit");
+        anchor
+            .snapshot
+            .last_committed
+            .as_mut()
+            .expect("receipt")
+            .transition
+            .batch_digest[0] ^= 1;
+
+        assert_eq!(
+            coordinator.commit_anchor(&mut anchor, &candidate, Some(WRITER_LEASE)),
+            Err(CoordinatorLifecycleError::ReconciliationFailed(
+                ReconcileError::CommittedIntentMismatch
+            ))
+        );
+        assert_eq!(coordinator.phase(), CoordinatorLifecyclePhase::Locked);
+        assert_eq!(coordinator.in_flight_intent(), Some(intent));
+    }
+
+    #[test]
+    fn failed_local_finalization_never_releases_the_writer_for_another_transition() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let intent = transition(previous, 4);
+        let local = local_at(previous);
+        let candidate = local_candidate(previous, intent);
+        let mut coordinator = coordinator();
+
+        coordinator
+            .begin(&mut anchor, &local, intent, Some(WRITER_LEASE))
+            .expect("prepare");
+        coordinator
+            .record_local_candidate_commit(&anchor, &candidate, Some(WRITER_LEASE))
+            .expect("candidate readback");
+        coordinator
+            .commit_anchor(&mut anchor, &candidate, Some(WRITER_LEASE))
+            .expect("anchor commit");
+
+        // The old metadata and marker still exist: finalization did not commit.
+        assert_eq!(
+            coordinator.record_local_finalized(&anchor, &candidate, Some(WRITER_LEASE)),
+            Err(CoordinatorLifecycleError::OperationCompletionFailed(
+                OperationCompletionError::RecoveryRequired(
+                    RecoveryAction::FinalizeLocalCheckpoint {
+                        transaction_id: intent.transaction_id
+                    }
+                )
+            ))
+        );
+        assert_eq!(coordinator.phase(), CoordinatorLifecyclePhase::Locked);
+        assert_eq!(coordinator.in_flight_intent(), Some(intent));
+        assert_eq!(
+            coordinator.begin(
+                &mut anchor,
+                &local_at(intent.candidate),
+                transition(intent.candidate, 5),
+                Some(WRITER_LEASE)
+            ),
+            Err(CoordinatorLifecycleError::AlreadyLocked)
+        );
+    }
+
+    #[test]
+    fn invalid_writer_lease_tokens_are_rejected_at_construction() {
+        assert_eq!(
+            CoordinatorLifecycleModel::new(
+                BACKEND_ID,
+                ANCHOR_ID,
+                WriterLeaseToken {
+                    owner_id: [0; 16],
+                    epoch: 1
+                }
+            ),
+            Err(CoordinatorLifecycleError::InvalidLeaseToken)
+        );
+        assert_eq!(
+            CoordinatorLifecycleModel::new(
+                BACKEND_ID,
+                ANCHOR_ID,
+                WriterLeaseToken {
+                    owner_id: [7; 16],
+                    epoch: 0
+                }
+            ),
+            Err(CoordinatorLifecycleError::InvalidLeaseToken)
+        );
+    }
+
 }
