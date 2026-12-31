@@ -1120,7 +1120,9 @@ impl CoordinatorLifecycleModel {
             local_finalized,
             &intent,
         )
-        .map_err(|error| self.lock_error(CoordinatorLifecycleError::OperationCompletionFailed(error)))?;
+        .map_err(|error| {
+            self.lock_error(CoordinatorLifecycleError::OperationCompletionFailed(error))
+        })?;
 
         self.in_flight = None;
         self.phase = CoordinatorLifecyclePhase::Ready;
