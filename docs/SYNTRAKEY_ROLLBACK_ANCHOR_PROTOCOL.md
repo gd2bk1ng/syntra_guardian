@@ -97,6 +97,25 @@ For an ambiguous commit response, readback must unambiguously prove whether the 
 
 The anchor backend cannot inspect the local SQLite finalization state. Therefore, before every new transition, the coordinator must perform non-mutating reconciliation under its exclusive writer lease and admit a new prepare only when the result is exactly `OpenNormally`. A pending recovery action, stale/mismatched local marker, or reconciliation error keeps the service locked. This gate prevents a later commit from replacing a one-slot receipt while the prior local checkpoint is unresolved. The in-memory model retains the complete `PendingTransition` in its `CommitReceipt` and includes a reference `prepare_after_reconciliation` gate to test this coordinator obligation.
 
+### Receipt lifetime and operation-level idempotency
+
+A `last_committed` value is a **single-transition recovery receipt**, not a permanent transaction-history or client-request idempotency ledger. Its purpose is to support exact readback of the most recently committed transition, including reconciliation of the matching local pending marker and the coordinator's exact-operation completion gate. The coordinator must perform that completion check while it still owns the exclusive writer lease and before admitting a later mutation.
+
+Once a later transition commits, its receipt replaces the earlier one. After that replacement:
+
+- Retrying the older `commit_pending(transaction_id)` may return `NoPendingTransition`; this does not prove that the older operation never committed.
+- A newer active checkpoint does not, by itself, prove the older transaction ID, complete intent, or `batch_digest`.
+- The old operation must not be replayed with a new transaction ID merely because its original receipt is no longer present.
+
+Keep two retry contracts separate:
+
+1. **Anchor-command retry** applies to the exact in-flight transition. It must reuse the same complete `PendingTransition` and transaction ID. Pending-state and most-recent-receipt readback can resolve the command while the required receipt is still retained.
+2. **Client-request idempotency** applies when a caller retries an earlier request after a response was lost, after process restart, or after a later transition has committed. A service that promises this behavior needs a separate durable operation-result journal or an equivalent authenticated proof in the anchored local evidence history. It must bind a stable request/idempotency key to the exact transition intent (including `batch_digest`), terminal outcome/result reference, and committed checkpoint. The record and its state transitions must be covered by the same rollback-detection and integrity guarantees; retention and key-reuse/tombstone policy must be explicit.
+
+If no such durable operation-status mechanism exists, the service must state that its retry guarantee is limited to the in-flight coordinator/recovery window. An older request whose exact outcome can no longer be proven must be reported as indeterminate or rejected fail-closed; it must never be silently re-executed. Do not claim general exactly-once request execution from the one-slot receipt.
+
+The reference model's `used_transaction_ids` collection is also process-local. It demonstrates duplicate-ID rejection only within that model instance; it does not establish durable transaction-ID uniqueness or replay rejection across restart. A real backend/coordinator must define and test that boundary separately.
+
 An ordinary abort_pending operation is intentionally not part of the service API. After a crash, an anchor pending record paired with an old local database is indistinguishable from an attacker restoring a snapshot taken before the local commit. Automatic abort would reopen the rollback window. Clearing such a pending state requires the separately controlled offline recovery procedure.
 
 ### Backend rejection criteria
@@ -142,7 +161,7 @@ The local pending marker is recovery metadata, not authorization evidence. It mu
 13. Read back the anchor. Require that its active checkpoint equals the candidate exactly and that no pending transition remains.
 14. In a new SQLite transaction, finalize local checkpoint metadata to the new active anchor generation and clear/close the local pending marker. This metadata-only finalization must be idempotent.
 15. Read back the local checkpoint and evidence head one final time. Require exact equality with the anchor.
-16. Only now return success to the coordinator. The coordinator must verify that the exact retained committed receipt equals this operation's complete pending intent and that the local checkpoint/evidence head are finalized at the candidate; `OpenNormally` alone proves store consistency, not completion of this particular request. No grant or side effect is implied by this store result; separate authorization and approval gates still apply.
+16. Only now return success to the coordinator. While it still holds the exclusive writer lease, the coordinator must verify that the retained committed receipt equals this operation's complete pending intent and that the local checkpoint/evidence head are finalized at the candidate; `OpenNormally` alone proves store consistency, not completion of this particular request. This is an immediate completion gate, not a permanent request-status lookup: any promised retry after a lost client response, restart, or later committed transition must be resolved through the durable operation-result contract in Section 3. No grant or side effect is implied by this store result; separate authorization and approval gates still apply.
 
 If any step fails or has an ambiguous result, the service enters a locked state and performs only read-only reconciliation. It must not start another mutation or serve a security-sensitive read using unresolved state.
 
@@ -244,7 +263,9 @@ Inject process termination, storage errors, power loss, lost responses, and stal
 
 Required adversarial cases:
 
-- every anchor state transition is durable, atomic, and idempotent under retries;
+- every anchor state transition is durable, atomic, and idempotent under retries within its documented receipt lifetime;
+- a request retry after a later transition has replaced the one-slot receipt is resolved from the durable operation-result mechanism, or is rejected/indeterminate without replay;
+- operation-result retention, process restart, duplicate request keys, and key-reuse/tombstone behavior are tested independently from anchor-command retries;
 - exactly one of two concurrent prepares against the same checkpoint can succeed;
 - pending state blocks all other writes and security-sensitive reads;
 - old backup restored before anchor prepare, during pending, after local commit, and after anchor commit follows the specified reconciliation outcome;
