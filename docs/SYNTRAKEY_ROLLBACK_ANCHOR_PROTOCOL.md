@@ -86,7 +86,7 @@ The pending record must be durable and independently readable before the SQLite 
 
 A concrete backend may use different names but must prove semantics equivalent to:
 
-- **read_state** — return one coherent, strongly consistent snapshot of active checkpoint and pending record, plus backend identity and health.
+- **read_state** — return one coherent, strongly consistent snapshot of active checkpoint and pending record, plus backend identity and health. The coordinator must reject impossible active checkpoint shapes: generation 0 is the empty genesis with evidence sequence 0 and the all-zero genesis digest; each generation greater than 0 must represent at least that many evidence-sequence advances. If a last-committed receipt is returned, validate the complete transition and require its candidate to equal the active checkpoint. When a receipt and a new pending transition coexist, their transaction IDs must differ and the pending transition must start at the active checkpoint.
 - **prepare(expected_active, pending_candidate)** — atomically compare the complete active checkpoint with expected_active, require no pending transition, and durably install exactly one pending record.
 - **commit_pending(transaction_id)** — atomically promote the exact pending candidate to the active checkpoint and clear pending state, with durable completion semantics.
 - **read_state again** — read back the committed result after every operation whose completion could be ambiguous.
