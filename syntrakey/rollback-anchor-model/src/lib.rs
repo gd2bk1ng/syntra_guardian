@@ -2016,4 +2016,224 @@ mod tests {
             Err(ModelError::BackendUnavailable)
         );
     }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum SimulatedCrashBoundary {
+        BeforeAnchorPrepare,
+        AfterAnchorPrepareResponseLost,
+        DuringLocalTransactionBeforeCommit,
+        AfterLocalCommitBeforeAnchorCommit,
+        AfterAnchorCommitResponseLost,
+        DuringLocalFinalizationBeforeCommit,
+        AfterLocalFinalizationBeforeSuccess,
+    }
+
+    /// Materialize only the state that would survive a process interruption at
+    /// the selected boundary. Uncommitted SQLite work is intentionally absent.
+    fn state_at_crash_boundary(
+        boundary: SimulatedCrashBoundary,
+    ) -> (MemoryAnchor, LocalStoreSnapshot, PendingTransition) {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        let mut local = local_at(previous);
+
+        if boundary != SimulatedCrashBoundary::BeforeAnchorPrepare {
+            anchor
+                .prepare(&previous, pending)
+                .expect("durable anchor prepare");
+        }
+
+        if matches!(
+            boundary,
+            SimulatedCrashBoundary::AfterLocalCommitBeforeAnchorCommit
+                | SimulatedCrashBoundary::AfterAnchorCommitResponseLost
+                | SimulatedCrashBoundary::DuringLocalFinalizationBeforeCommit
+                | SimulatedCrashBoundary::AfterLocalFinalizationBeforeSuccess
+        ) {
+            local.evidence_head = EvidenceHead::from_checkpoint(pending.candidate);
+            local.pending_marker = Some(pending);
+        }
+
+        if matches!(
+            boundary,
+            SimulatedCrashBoundary::AfterAnchorCommitResponseLost
+                | SimulatedCrashBoundary::DuringLocalFinalizationBeforeCommit
+                | SimulatedCrashBoundary::AfterLocalFinalizationBeforeSuccess
+        ) {
+            anchor
+                .commit_pending(pending.transaction_id)
+                .expect("durable anchor commit");
+        }
+
+        if boundary == SimulatedCrashBoundary::AfterLocalFinalizationBeforeSuccess {
+            // The SQLite finalization is modeled as one atomic transaction.
+            local = local_at(pending.candidate);
+        }
+
+        (anchor, local, pending)
+    }
+
+    #[test]
+    fn deterministic_crash_injection_covers_each_durable_lifecycle_boundary() {
+        let cases = [
+            (
+                SimulatedCrashBoundary::BeforeAnchorPrepare,
+                RecoveryAction::OpenNormally,
+                false,
+            ),
+            (
+                SimulatedCrashBoundary::AfterAnchorPrepareResponseLost,
+                RecoveryAction::OfflineRecoveryRequired {
+                    transaction_id: transaction(4),
+                },
+                false,
+            ),
+            (
+                SimulatedCrashBoundary::DuringLocalTransactionBeforeCommit,
+                RecoveryAction::OfflineRecoveryRequired {
+                    transaction_id: transaction(4),
+                },
+                false,
+            ),
+            (
+                SimulatedCrashBoundary::AfterLocalCommitBeforeAnchorCommit,
+                RecoveryAction::CommitAnchorPending {
+                    transaction_id: transaction(4),
+                },
+                false,
+            ),
+            (
+                SimulatedCrashBoundary::AfterAnchorCommitResponseLost,
+                RecoveryAction::FinalizeLocalCheckpoint {
+                    transaction_id: transaction(4),
+                },
+                false,
+            ),
+            (
+                SimulatedCrashBoundary::DuringLocalFinalizationBeforeCommit,
+                RecoveryAction::FinalizeLocalCheckpoint {
+                    transaction_id: transaction(4),
+                },
+                false,
+            ),
+            (
+                SimulatedCrashBoundary::AfterLocalFinalizationBeforeSuccess,
+                RecoveryAction::OpenNormally,
+                true,
+            ),
+        ];
+
+        for (boundary, expected_recovery, success_is_proven) in cases {
+            let (anchor, local, intent) = state_at_crash_boundary(boundary);
+            let snapshot = anchor.read_state();
+
+            assert_eq!(
+                reconcile(BACKEND_ID, ANCHOR_ID, &snapshot, &local),
+                Ok(expected_recovery),
+                "recovery at {boundary:?}"
+            );
+
+            let mut unavailable = snapshot;
+            unavailable.health = BackendHealth::Unavailable;
+            assert_eq!(
+                reconcile(BACKEND_ID, ANCHOR_ID, &unavailable, &local),
+                Err(ReconcileError::BackendUnavailable),
+                "unavailable backend must fail closed at {boundary:?}"
+            );
+
+            assert_eq!(
+                verify_operation_complete_for_success(
+                    BACKEND_ID, ANCHOR_ID, &snapshot, &local, &intent
+                )
+                .is_ok(),
+                success_is_proven,
+                "success gate at {boundary:?}"
+            );
+        }
+
+        let (anchor, local, intent) =
+            state_at_crash_boundary(SimulatedCrashBoundary::AfterAnchorPrepareResponseLost);
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local,
+                &intent
+            ),
+            Ok(LivePrepareResolution::ContinueLocalCommit),
+            "a live coordinator with the exact retained intent may continue"
+        );
+        assert_eq!(
+            reconcile_model(&anchor, &local),
+            Ok(RecoveryAction::OfflineRecoveryRequired {
+                transaction_id: intent.transaction_id
+            }),
+            "the same state after process restart remains fail-closed"
+        );
+    }
+
+    #[test]
+    fn one_slot_receipt_does_not_answer_historical_request_status() {
+        let mut anchor = provisioned();
+        let first_previous = genesis(&anchor);
+        let first = transition(first_previous, 4);
+        anchor
+            .prepare(&first_previous, first)
+            .expect("prepare first");
+        anchor
+            .commit_pending(first.transaction_id)
+            .expect("commit first");
+
+        let first_finalized_local = local_at(first.candidate);
+        assert_eq!(
+            verify_operation_complete_for_success(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &first_finalized_local,
+                &first
+            ),
+            Ok(()),
+            "the immediate completion gate proves the first operation"
+        );
+
+        let second = transition(first.candidate, 5);
+        assert_eq!(
+            prepare_after_reconciliation(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &mut anchor,
+                &first_finalized_local,
+                second
+            ),
+            Ok(PrepareOutcome::Prepared)
+        );
+        anchor
+            .commit_pending(second.transaction_id)
+            .expect("commit second");
+
+        let second_finalized_local = local_at(second.candidate);
+        assert_eq!(
+            reconcile_model(&anchor, &second_finalized_local),
+            Ok(RecoveryAction::OpenNormally)
+        );
+        assert_eq!(
+            anchor.commit_pending(first.transaction_id),
+            Err(ModelError::NoPendingTransition),
+            "the replaced receipt cannot answer the old anchor-command retry"
+        );
+        assert_eq!(
+            verify_operation_complete_for_success(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &second_finalized_local,
+                &first
+            ),
+            Err(OperationCompletionError::CommittedIntentMismatch),
+            "the one-slot receipt cannot serve as a historical request-result ledger"
+        );
+    }
 }
