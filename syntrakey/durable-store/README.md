@@ -74,6 +74,38 @@ filesystem policy and cross-process behavior are explicitly enumerated and
 tested, and whole-coordinator integration is complete. This is not a
 production readiness or rollback-resistance claim.
 
+## Linux read-only SQLite inspection prototype (not integrated)
+
+The private `src/read_only_inspection.rs` module is an isolated experiment.
+It is not used by `DurableStore::open_existing`, RP-service startup, or a
+production coordinator.
+
+- It requires the matching writer-lease guard and uses a database path anchored
+  under the already-open state-directory descriptor through `/proc/self/fd`.
+- It requires the active mount to explicitly report `noatime` in
+  `/proc/self/mountinfo`; unknown, missing, or ambiguous mount information
+  fails closed. The metadata/hash preflight also uses `O_NOATIME`.
+- It opens with `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NO_MUTEX |
+  SQLITE_OPEN_NOFOLLOW`, verifies `sqlite3_db_readonly`, and selects
+  `PRAGMA locking_mode=EXCLUSIVE` before the first WAL access so SQLite does
+  not create or use the WAL shared-memory index. `query_only` is defense in
+  depth, not the read-only guarantee.
+- It runs read-only schema, migration-version, integrity, and foreign-key
+  observations. It does not run migrations, bootstrap, checkpoint, or change
+  journal/synchronous settings.
+- It hashes the database, WAL, SHM, and lock file before/after, and checks file
+  and directory identity, owner, mode, link count, size, atime, mtime, and
+  ctime. A rollback journal causes an explicit recovery-required failure.
+
+The exact read-only/WAL/exclusive-lock interaction is still experimental and
+must pass the bundled-SQLite CI tests for checkpointed and uncheckpointed WAL
+states, existing or absent sidecars, crash recovery, corruption, and lock
+contention. The CI unit test bypasses only the production noatime-mount gate
+to exercise SQLite on the runner filesystem; it does not prove atime neutrality.
+The production entry point remains unavailable on non-`noatime` mounts. The
+module is not integrated with the full evidence/anchor comparison, and its
+observations do not establish rollback resistance. Do not use it in production.
+
 ## Build
 
 Run from this directory:
