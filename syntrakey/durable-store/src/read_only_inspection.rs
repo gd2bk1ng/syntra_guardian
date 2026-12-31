@@ -1182,9 +1182,12 @@ mod tests {
         let store = TestStore::new();
         crash_after_wal_commit(&store.database_path());
 
+        for suffix in [WAL_SUFFIX, SHM_SUFFIX] {
+            let sidecar = store.state_path().join(format!("{DATABASE_FILE}{suffix}"));
+            fs::set_permissions(&sidecar, fs::Permissions::from_mode(0o600))
+                .expect("restrict crash-left sidecar");
+        }
         let wal_path = store.state_path().join(format!("{DATABASE_FILE}{WAL_SUFFIX}"));
-        fs::set_permissions(&wal_path, fs::Permissions::from_mode(0o600))
-            .expect("restrict crash-left WAL");
         let mut wal = OpenOptions::new()
             .write(true)
             .open(&wal_path)
