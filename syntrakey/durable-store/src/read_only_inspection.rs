@@ -74,12 +74,11 @@ impl Display for ReadOnlyInspectionError {
             Self::NonWalDatabase => {
                 formatter.write_str("durable database is not in WAL journal mode")
             }
-            Self::ScratchUnavailable => formatter.write_str(
-                "private tmpfs inspection workspace is unavailable",
-            ),
-            Self::SnapshotTooLarge => formatter.write_str(
-                "database and WAL exceed the bounded tmpfs inspection snapshot limit",
-            ),
+            Self::ScratchUnavailable => {
+                formatter.write_str("private tmpfs inspection workspace is unavailable")
+            }
+            Self::SnapshotTooLarge => formatter
+                .write_str("database and WAL exceed the bounded tmpfs inspection snapshot limit"),
             Self::NotReadOnly => {
                 formatter.write_str("SQLite did not open the main database read-only")
             }
@@ -502,8 +501,8 @@ struct InspectionScratchDirectory {
 
 impl InspectionScratchDirectory {
     fn create() -> Result<Self, ReadOnlyInspectionError> {
-        let root =
-            fs::canonicalize(SCRATCH_ROOT).map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
+        let root = fs::canonicalize(SCRATCH_ROOT)
+            .map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
         let root_metadata =
             fs::metadata(&root).map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
         let mountinfo = fs::read_to_string("/proc/self/mountinfo")
@@ -563,12 +562,8 @@ fn copy_snapshot_file_to_scratch(
         return Err(ReadOnlyInspectionError::SnapshotTooLarge);
     }
 
-    let entry_before = statat(
-        directory.directory_fd(),
-        name,
-        AtFlags::SYMLINK_NOFOLLOW,
-    )
-    .map_err(ReadOnlyInspectionError::Io)?;
+    let entry_before = statat(directory.directory_fd(), name, AtFlags::SYMLINK_NOFOLLOW)
+        .map_err(ReadOnlyInspectionError::Io)?;
     if MetadataSnapshot::from_stat(&entry_before) != expected.metadata {
         return Err(ReadOnlyInspectionError::MetadataChanged);
     }
@@ -623,16 +618,13 @@ fn copy_snapshot_file_to_scratch(
         return Err(ReadOnlyInspectionError::MetadataChanged);
     }
 
-    let fd_after = MetadataSnapshot::from_stat(&fstat(&source).map_err(ReadOnlyInspectionError::Io)?);
+    let fd_after =
+        MetadataSnapshot::from_stat(&fstat(&source).map_err(ReadOnlyInspectionError::Io)?);
     if fd_after != expected.metadata {
         return Err(ReadOnlyInspectionError::MetadataChanged);
     }
-    let entry_after = statat(
-        directory.directory_fd(),
-        name,
-        AtFlags::SYMLINK_NOFOLLOW,
-    )
-    .map_err(ReadOnlyInspectionError::Io)?;
+    let entry_after = statat(directory.directory_fd(), name, AtFlags::SYMLINK_NOFOLLOW)
+        .map_err(ReadOnlyInspectionError::Io)?;
     if MetadataSnapshot::from_stat(&entry_after) != expected.metadata {
         return Err(ReadOnlyInspectionError::MetadataChanged);
     }
@@ -663,12 +655,7 @@ fn inspect_inner(
             return Err(ReadOnlyInspectionError::SnapshotTooLarge);
         }
         remaining -= database_size;
-        copy_snapshot_file_to_scratch(
-            directory,
-            DATABASE_FILE,
-            &before.database,
-            &database_path,
-        )?;
+        copy_snapshot_file_to_scratch(directory, DATABASE_FILE, &before.database, &database_path)?;
 
         if let Some(wal) = &before.wal {
             let wal_size = u64::try_from(wal.metadata.size)
@@ -1020,7 +1007,10 @@ mod tests {
         assert!(observed.integrity_verified);
         assert!(observed.foreign_keys_verified);
         assert!(snapshots_equal(&before, &after, true));
-        assert_eq!(before.shm, None, "inspection must not create a source -shm file");
+        assert_eq!(
+            before.shm, None,
+            "inspection must not create a source -shm file"
+        );
     }
 
     #[test]
