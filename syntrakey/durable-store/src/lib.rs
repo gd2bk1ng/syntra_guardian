@@ -8,6 +8,11 @@
 #![forbid(unsafe_code)]
 #![cfg(unix)]
 
+// The prototype is compiled and tested in isolation before coordinator integration.
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+mod writer_lease;
+
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 use std::fs::{self, OpenOptions};

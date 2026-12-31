@@ -12,7 +12,7 @@ repository = "https://github.com/gd2bk1ng/syntra_guardian"
 [dependencies]
 ring = "=0.17.14"
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
-rustix = { version = "=1.1.6", features = ["process"] }
+rustix = { version = "=1.1.6", features = ["fs", "process"] }
 
 [lints.rust]
 unsafe_code = "forbid"
