@@ -1,6 +1,6 @@
 # SyntraKey Anchor-Snapshot Consistency — Adversarial Review
 
-**Status: MODEL-LEVEL FINDINGS ADDRESSED — the three findings below were addressed by PR #189 in the deterministic in-memory reference model. Real backend/coordinator guarantees remain unimplemented and unverified.**
+**Status: MODEL-LEVEL FINDINGS ADDRESSED — PR #189 addressed the initial active-checkpoint, receipt, and cross-field consistency findings; PR #191 corrected a follow-up gap in validation of historical previous-checkpoint shape. Real backend/coordinator guarantees remain unimplemented and unverified.**
 **Updated checkpoint:** 2026-12-30 (America/Toronto).
 **Original reviewed baseline:** Guardian `main` at `1945e0b9aca0fbebd569cf054c09e659ef077414`.
 **Original model source blob:** `6b18fbb298acb2e2761494e190cf28b28d4c5391`.
