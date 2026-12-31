@@ -830,22 +830,27 @@ mod tests {
         fs::set_permissions(&journal_path, fs::Permissions::from_mode(0o600))
             .expect("restrict rollback journal");
         let lease = store.lease();
-        let before = stat_child(
-            &store.directory,
-            &format!("{DATABASE_FILE}{JOURNAL_SUFFIX}"),
-        )
-        .expect("stat journal");
+        let journal_name = format!("{DATABASE_FILE}{JOURNAL_SUFFIX}");
+        let before = MetadataSnapshot::from_stat(
+            &statat(
+                store.directory.directory_fd(),
+                &journal_name,
+                AtFlags::SYMLINK_NOFOLLOW,
+            )
+            .expect("stat journal"),
+        );
         assert_eq!(
             inspect_inner(&store.directory, &lease, false),
             Err(ReadOnlyInspectionError::RollbackJournalPresent)
         );
-        assert_eq!(
-            before,
-            stat_child(
-                &store.directory,
-                &format!("{DATABASE_FILE}{JOURNAL_SUFFIX}"),
+        let after = MetadataSnapshot::from_stat(
+            &statat(
+                store.directory.directory_fd(),
+                &journal_name,
+                AtFlags::SYMLINK_NOFOLLOW,
             )
-            .expect("stat journal after")
+            .expect("stat journal after"),
         );
+        assert_eq!(before, after);
     }
 }
