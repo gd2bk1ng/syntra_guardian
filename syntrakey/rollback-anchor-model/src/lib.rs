@@ -755,6 +755,367 @@ pub fn verify_operation_complete_for_success(
     }
 }
 
+/// Caller-supplied identity of an exclusive store-writer lease.
+///
+/// This token is an assertion supplied by the coordinator's lock manager. The
+/// reference model does not acquire, renew, fence, or prove an OS/process-wide
+/// lease. A production coordinator must enforce those properties separately.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WriterLeaseToken {
+    /// Stable identity of the lease owner/process instance.
+    pub owner_id: [u8; 16],
+    /// Monotonically changing lease epoch used to reject stale owners.
+    pub epoch: u64,
+}
+
+/// Explicit phases of one coordinator-owned mutation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CoordinatorLifecyclePhase {
+    /// No operation is in flight; a new exact intent may be admitted.
+    Ready,
+    /// The exact intent is retained and anchor prepare has been submitted.
+    AnchorPrepared,
+    /// The exact candidate evidence batch and local marker are committed.
+    LocalCandidateCommitted,
+    /// Anchor commit is read back with the exact committed receipt.
+    AnchorCommitted,
+    /// Local metadata is finalized and the exact operation passes its success gate.
+    LocalFinalized,
+    /// A lease, backend, phase, or readback failure permanently locks this instance.
+    Locked,
+}
+
+/// Fail-closed coordinator lifecycle errors.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CoordinatorLifecycleError {
+    /// The configured lease token has an empty owner or zero epoch.
+    InvalidLeaseToken,
+    /// The lease is no longer held by this coordinator.
+    WriterLeaseUnavailable,
+    /// A different owner or lease epoch was observed.
+    WriterLeaseOwnershipMismatch,
+    /// This coordinator was already locked by an earlier failure.
+    AlreadyLocked,
+    /// A mutation is already in flight; another transition cannot begin.
+    TransitionAlreadyInFlight,
+    /// A lifecycle operation was called without the required in-flight operation.
+    NoInFlightOperation,
+    /// The operation was invoked in a phase that does not permit it.
+    UnexpectedPhase,
+    /// The current anchor/local observations failed reconciliation.
+    ReconciliationFailed(ReconcileError),
+    /// Startup reconciliation requires an explicit recovery action first.
+    RecoveryRequired(RecoveryAction),
+    /// The retained exact intent is malformed.
+    InvalidExpectedIntent(ModelError),
+    /// Anchor prepare failed.
+    BackendPrepareFailed(ModelError),
+    /// Live prepare-response resolution failed.
+    LivePrepareResolutionFailed(LivePrepareError),
+    /// Anchor commit failed.
+    BackendCommitFailed(ModelError),
+    /// The exact operation failed its completion/success gate.
+    OperationCompletionFailed(OperationCompletionError),
+    /// An anchor readback did not represent the exact retained intent.
+    AnchorReadbackMismatch,
+}
+
+/// In-memory coordinator lifecycle reference model.
+///
+/// The coordinator retains one complete PendingTransition from prepare until
+/// the exact-operation success gate passes. It requires the caller to present
+/// the same writer-lease token at every step. This models ownership assertions
+/// and lifecycle ordering only; it does not implement a real lock, SQLite
+/// transaction, durable journal, process fence, or external authorization.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoordinatorLifecycleModel {
+    expected_backend_identity: BackendIdentity,
+    expected_anchor_id: AnchorId,
+    writer_lease: WriterLeaseToken,
+    phase: CoordinatorLifecyclePhase,
+    in_flight: Option<PendingTransition>,
+}
+
+impl CoordinatorLifecycleModel {
+    /// Construct a coordinator bound to one expected backend, anchor, and lease.
+    pub fn new(
+        expected_backend_identity: BackendIdentity,
+        expected_anchor_id: AnchorId,
+        writer_lease: WriterLeaseToken,
+    ) -> Result<Self, CoordinatorLifecycleError> {
+        if is_zero(&writer_lease.owner_id) || writer_lease.epoch == 0 {
+            return Err(CoordinatorLifecycleError::InvalidLeaseToken);
+        }
+
+        Ok(Self {
+            expected_backend_identity,
+            expected_anchor_id,
+            writer_lease,
+            phase: CoordinatorLifecyclePhase::Ready,
+            in_flight: None,
+        })
+    }
+
+    /// Return the current modeled lifecycle phase.
+    pub fn phase(&self) -> CoordinatorLifecyclePhase {
+        self.phase
+    }
+
+    /// Return the exact retained intent, if any.
+    pub fn in_flight_intent(&self) -> Option<PendingTransition> {
+        self.in_flight
+    }
+
+    fn lock_error(&mut self, error: CoordinatorLifecycleError) -> CoordinatorLifecycleError {
+        self.phase = CoordinatorLifecyclePhase::Locked;
+        error
+    }
+
+    fn fail<T>(&mut self, error: CoordinatorLifecycleError) -> Result<T, CoordinatorLifecycleError> {
+        Err(self.lock_error(error))
+    }
+
+    fn assert_writer_lease(
+        &mut self,
+        observed: Option<WriterLeaseToken>,
+    ) -> Result<(), CoordinatorLifecycleError> {
+        if self.phase == CoordinatorLifecyclePhase::Locked {
+            return Err(CoordinatorLifecycleError::AlreadyLocked);
+        }
+
+        match observed {
+            None => self.fail(CoordinatorLifecycleError::WriterLeaseUnavailable),
+            Some(token) if token == self.writer_lease => Ok(()),
+            Some(_) => self.fail(CoordinatorLifecycleError::WriterLeaseOwnershipMismatch),
+        }
+    }
+
+    fn intent_in_phase(
+        &mut self,
+        required: CoordinatorLifecyclePhase,
+    ) -> Result<PendingTransition, CoordinatorLifecycleError> {
+        if self.phase == CoordinatorLifecyclePhase::Locked {
+            return Err(CoordinatorLifecycleError::AlreadyLocked);
+        }
+        if self.phase != required {
+            return self.fail(CoordinatorLifecycleError::UnexpectedPhase);
+        }
+        match self.in_flight {
+            Some(intent) => Ok(intent),
+            None => self.fail(CoordinatorLifecycleError::NoInFlightOperation),
+        }
+    }
+
+    /// Admit one new mutation only from a fully reconciled, idle state.
+    ///
+    /// The complete intent is retained before submitting anchor prepare. Even
+    /// if the caller loses the prepare response, the still-live coordinator
+    /// can resolve it without rebuilding the intent from caller data.
+    pub fn begin(
+        &mut self,
+        anchor: &mut MemoryAnchor,
+        local: &LocalStoreSnapshot,
+        intent: PendingTransition,
+        observed_lease: Option<WriterLeaseToken>,
+    ) -> Result<PrepareOutcome, CoordinatorLifecycleError> {
+        self.assert_writer_lease(observed_lease)?;
+        if self.phase != CoordinatorLifecyclePhase::Ready || self.in_flight.is_some() {
+            return Err(CoordinatorLifecycleError::TransitionAlreadyInFlight);
+        }
+
+        let snapshot = anchor.read_state();
+        match reconcile(
+            self.expected_backend_identity,
+            self.expected_anchor_id,
+            &snapshot,
+            local,
+        ) {
+            Ok(RecoveryAction::OpenNormally) => {}
+            Ok(action) => return self.fail(CoordinatorLifecycleError::RecoveryRequired(action)),
+            Err(error) => return self.fail(CoordinatorLifecycleError::ReconciliationFailed(error)),
+        }
+
+        validate_transition(intent.previous, intent)
+            .map_err(|error| self.lock_error(CoordinatorLifecycleError::InvalidExpectedIntent(error)))?;
+
+        // Retain the exact intent before the external anchor operation. A real
+        // implementation must keep this state protected by its actual lease.
+        self.in_flight = Some(intent);
+        self.phase = CoordinatorLifecyclePhase::AnchorPrepared;
+
+        anchor
+            .prepare(&intent.previous, intent)
+            .map_err(|error| self.lock_error(CoordinatorLifecycleError::BackendPrepareFailed(error)))
+    }
+
+    /// Resolve a possibly lost prepare response while the same live operation
+    /// still owns the exact intent and writer lease.
+    pub fn resolve_prepare_response(
+        &mut self,
+        anchor: &mut MemoryAnchor,
+        local: &LocalStoreSnapshot,
+        observed_lease: Option<WriterLeaseToken>,
+    ) -> Result<LivePrepareResolution, CoordinatorLifecycleError> {
+        self.assert_writer_lease(observed_lease)?;
+        let intent = self.intent_in_phase(CoordinatorLifecyclePhase::AnchorPrepared)?;
+
+        let resolution = resolve_live_prepare_response(
+            self.expected_backend_identity,
+            self.expected_anchor_id,
+            &anchor.read_state(),
+            local,
+            &intent,
+        )
+        .map_err(|error| self.lock_error(CoordinatorLifecycleError::LivePrepareResolutionFailed(error)))?;
+
+        if resolution == LivePrepareResolution::RetrySameIntent {
+            anchor
+                .prepare(&intent.previous, intent)
+                .map_err(|error| self.lock_error(CoordinatorLifecycleError::BackendPrepareFailed(error)))?;
+        }
+
+        Ok(resolution)
+    }
+
+    /// Record the durable local candidate commit only after exact readback.
+    pub fn record_local_candidate_commit(
+        &mut self,
+        anchor: &MemoryAnchor,
+        local: &LocalStoreSnapshot,
+        observed_lease: Option<WriterLeaseToken>,
+    ) -> Result<(), CoordinatorLifecycleError> {
+        self.assert_writer_lease(observed_lease)?;
+        let intent = self.intent_in_phase(CoordinatorLifecyclePhase::AnchorPrepared)?;
+
+        let action = reconcile(
+            self.expected_backend_identity,
+            self.expected_anchor_id,
+            &anchor.read_state(),
+            local,
+        )
+        .map_err(|error| self.lock_error(CoordinatorLifecycleError::ReconciliationFailed(error)))?;
+
+        match action {
+            RecoveryAction::CommitAnchorPending { transaction_id }
+                if transaction_id == intent.transaction_id =>
+            {
+                self.phase = CoordinatorLifecyclePhase::LocalCandidateCommitted;
+                Ok(())
+            }
+            _ => self.fail(CoordinatorLifecycleError::AnchorReadbackMismatch),
+        }
+    }
+
+    /// Commit or resolve the exact anchor transition, then verify its readback.
+    ///
+    /// If a previous commit response was lost, the exact committed receipt and
+    /// local marker allow this live coordinator to recognize the completed
+    /// commit without issuing a second or replacement transition.
+    pub fn commit_anchor(
+        &mut self,
+        anchor: &mut MemoryAnchor,
+        local_candidate: &LocalStoreSnapshot,
+        observed_lease: Option<WriterLeaseToken>,
+    ) -> Result<(), CoordinatorLifecycleError> {
+        self.assert_writer_lease(observed_lease)?;
+        let intent = self.intent_in_phase(CoordinatorLifecyclePhase::LocalCandidateCommitted)?;
+
+        let before = reconcile(
+            self.expected_backend_identity,
+            self.expected_anchor_id,
+            &anchor.read_state(),
+            local_candidate,
+        )
+        .map_err(|error| self.lock_error(CoordinatorLifecycleError::ReconciliationFailed(error)))?;
+
+        match before {
+            RecoveryAction::CommitAnchorPending { transaction_id }
+                if transaction_id == intent.transaction_id =>
+            {
+                anchor
+                    .commit_pending(intent.transaction_id)
+                    .map_err(|error| self.lock_error(CoordinatorLifecycleError::BackendCommitFailed(error)))?;
+            }
+            RecoveryAction::FinalizeLocalCheckpoint { transaction_id }
+                if transaction_id == intent.transaction_id =>
+            {
+                // Exact readback proves an earlier commit succeeded despite a
+                // lost response; do not issue a different transition.
+            }
+            _ => return self.fail(CoordinatorLifecycleError::AnchorReadbackMismatch),
+        }
+
+        match reconcile(
+            self.expected_backend_identity,
+            self.expected_anchor_id,
+            &anchor.read_state(),
+            local_candidate,
+        ) {
+            Ok(RecoveryAction::FinalizeLocalCheckpoint { transaction_id })
+                if transaction_id == intent.transaction_id
+                    && anchor.read_state().last_committed
+                        == Some(CommitReceipt { transition: intent }) =>
+            {
+                self.phase = CoordinatorLifecyclePhase::AnchorCommitted;
+                Ok(())
+            }
+            Ok(_) => self.fail(CoordinatorLifecycleError::AnchorReadbackMismatch),
+            Err(error) => self.fail(CoordinatorLifecycleError::ReconciliationFailed(error)),
+        }
+    }
+
+    /// Accept local metadata finalization only after the exact-operation gate passes.
+    pub fn record_local_finalized(
+        &mut self,
+        anchor: &MemoryAnchor,
+        local_finalized: &LocalStoreSnapshot,
+        observed_lease: Option<WriterLeaseToken>,
+    ) -> Result<(), CoordinatorLifecycleError> {
+        self.assert_writer_lease(observed_lease)?;
+        let intent = self.intent_in_phase(CoordinatorLifecyclePhase::AnchorCommitted)?;
+
+        verify_operation_complete_for_success(
+            self.expected_backend_identity,
+            self.expected_anchor_id,
+            &anchor.read_state(),
+            local_finalized,
+            &intent,
+        )
+        .map_err(|error| self.lock_error(CoordinatorLifecycleError::OperationCompletionFailed(error)))?;
+
+        self.phase = CoordinatorLifecyclePhase::LocalFinalized;
+        Ok(())
+    }
+
+    /// Re-check all final readbacks immediately before allowing operation success.
+    ///
+    /// Completing the gate clears only this coordinator's in-flight state. It
+    /// does not create a durable historical request-result ledger; the anchor
+    /// still retains only its documented one-slot committed receipt.
+    pub fn complete_success(
+        &mut self,
+        anchor: &MemoryAnchor,
+        local_finalized: &LocalStoreSnapshot,
+        observed_lease: Option<WriterLeaseToken>,
+    ) -> Result<(), CoordinatorLifecycleError> {
+        self.assert_writer_lease(observed_lease)?;
+        let intent = self.intent_in_phase(CoordinatorLifecyclePhase::LocalFinalized)?;
+
+        verify_operation_complete_for_success(
+            self.expected_backend_identity,
+            self.expected_anchor_id,
+            &anchor.read_state(),
+            local_finalized,
+            &intent,
+        )
+        .map_err(|error| self.lock_error(CoordinatorLifecycleError::OperationCompletionFailed(error)))?;
+
+        self.in_flight = None;
+        self.phase = CoordinatorLifecyclePhase::Ready;
+        Ok(())
+    }
+}
+
 fn is_zero(bytes: &[u8]) -> bool {
     bytes.iter().all(|byte| *byte == 0)
 }
