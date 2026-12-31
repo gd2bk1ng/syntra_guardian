@@ -1,0 +1,791 @@
+//! Linux-only, no-write SQLite inspection prototype.
+//!
+//! This path is separate from DurableStore::open_internal. It requires an
+//! already-held writer lease, opens SQLite READ_ONLY, selects EXCLUSIVE
+//! locking before the first WAL access, and verifies that protected file
+//! contents and metadata remain unchanged. It is not wired into startup.
+
+use std::error::Error;
+use std::fmt::{Display, Formatter};
+use std::fs::File;
+use std::io::Read;
+use std::os::fd::AsRawFd;
+use std::path::{Path, PathBuf};
+
+use ring::digest::{Context, SHA256};
+use rusqlite::{Connection, DatabaseName, OpenFlags, OptionalExtension};
+use rustix::fs::{AtFlags, FileType, Mode, OFlags, fstat, openat, statat};
+use rustix::io::Errno;
+
+use crate::writer_lease::{StateDirectory, WriterLeaseGuard};
+
+const DATABASE_FILE: &str = "syntrakey.sqlite3";
+const LOCK_FILE_NAME: &str = ".syntrakey.writer.lock";
+const WAL_SUFFIX: &str = "-wal";
+const SHM_SUFFIX: &str = "-shm";
+const JOURNAL_SUFFIX: &str = "-journal";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ReadOnlyInspectionError {
+    WriterLeaseRequired,
+    AtimePolicyUnavailable,
+    ProcfsUnavailable,
+    DatabaseNotFound,
+    UnsafeStoreFile,
+    RollbackJournalPresent,
+    NonWalDatabase,
+    ExclusiveLockingUnavailable,
+    NotReadOnly,
+    MigrationTableMissing,
+    IntegrityFailure,
+    MetadataChanged,
+    Io(Errno),
+    Sqlite,
+}
+
+impl Display for ReadOnlyInspectionError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::WriterLeaseRequired => formatter.write_str(
+                "read-only inspection requires the matching exclusive writer lease",
+            ),
+            Self::AtimePolicyUnavailable => {
+                formatter.write_str("state directory is not on a verified noatime mount")
+            }
+            Self::ProcfsUnavailable => {
+                formatter.write_str("procfs directory-descriptor resolution is unavailable")
+            }
+            Self::DatabaseNotFound => formatter.write_str("durable database does not exist"),
+            Self::UnsafeStoreFile => formatter.write_str(
+                "database or sidecar type, owner, mode, link count, or device is unsafe",
+            ),
+            Self::RollbackJournalPresent => formatter.write_str(
+                "rollback journal is present; inspection requires recovery handling",
+            ),
+            Self::NonWalDatabase => {
+                formatter.write_str("durable database is not in WAL journal mode")
+            }
+            Self::ExclusiveLockingUnavailable => formatter.write_str(
+                "SQLite could not select exclusive locking before WAL access",
+            ),
+            Self::NotReadOnly => {
+                formatter.write_str("SQLite did not open the main database read-only")
+            }
+            Self::MigrationTableMissing => {
+                formatter.write_str("durable schema migration metadata is unavailable")
+            }
+            Self::IntegrityFailure => {
+                formatter.write_str("SQLite integrity or foreign-key verification failed")
+            }
+            Self::MetadataChanged => formatter.write_str(
+                "read-only inspection changed protected file or directory state",
+            ),
+            Self::Io(error) => write!(
+                formatter,
+                "read-only inspection system call failed with errno {}",
+                error.raw_os_error()
+            ),
+            Self::Sqlite => formatter.write_str("read-only SQLite inspection failed"),
+        }
+    }
+}
+
+impl Error for ReadOnlyInspectionError {}
+
+/// Immutable local observations. This is not a rollback or freshness proof.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ObservedStoreState {
+    pub(crate) sqlite_version: String,
+    pub(crate) journal_mode: String,
+    pub(crate) schema_version: i64,
+    pub(crate) migration_version: i64,
+    pub(crate) user_version: i64,
+    pub(crate) application_id: i64,
+    pub(crate) integrity_verified: bool,
+    pub(crate) foreign_keys_verified: bool,
+}
+
+/// Production entry point. Fail closed unless the state directory's active
+/// mount explicitly reports noatime in /proc/self/mountinfo.
+#[allow(dead_code)]
+pub(crate) fn inspect_read_only(
+    directory: &StateDirectory,
+    lease: &WriterLeaseGuard,
+) -> Result<ObservedStoreState, ReadOnlyInspectionError> {
+    if !lease.belongs_to(directory) {
+        return Err(ReadOnlyInspectionError::WriterLeaseRequired);
+    }
+    require_noatime_mount(directory)?;
+    inspect_inner(directory, lease, true)
+}
+
+fn require_noatime_mount(
+    directory: &StateDirectory,
+) -> Result<(), ReadOnlyInspectionError> {
+    let path = proc_fd_path(directory)?;
+    let mountinfo = std::fs::read_to_string("/proc/self/mountinfo")
+        .map_err(|_| ReadOnlyInspectionError::AtimePolicyUnavailable)?;
+    if mount_has_noatime(&path, &mountinfo) == Some(true) {
+        Ok(())
+    } else {
+        Err(ReadOnlyInspectionError::AtimePolicyUnavailable)
+    }
+}
+
+fn proc_fd_path(
+    directory: &StateDirectory,
+) -> Result<PathBuf, ReadOnlyInspectionError> {
+    let link = format!(
+        "/proc/self/fd/{}",
+        directory.directory_fd().as_raw_fd()
+    );
+    let path =
+        std::fs::read_link(link).map_err(|_| ReadOnlyInspectionError::ProcfsUnavailable)?;
+    if !path.is_absolute() || path.to_string_lossy().ends_with(" (deleted)") {
+        return Err(ReadOnlyInspectionError::ProcfsUnavailable);
+    }
+    Ok(path)
+}
+
+/// Select the most-specific mountpoint containing path. Ambiguous stacked
+/// mountpoint records fail closed instead of guessing which policy is active.
+fn mount_has_noatime(path: &Path, mountinfo: &str) -> Option<bool> {
+    let mut best_depth = 0usize;
+    let mut best_value: Option<bool> = None;
+    let mut ambiguous = false;
+
+    for line in mountinfo.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 6 {
+            continue;
+        }
+        let mountpoint = PathBuf::from(decode_mountinfo_path(fields[4])?);
+        if !path.starts_with(&mountpoint) {
+            continue;
+        }
+        let depth = mountpoint.components().count();
+        let noatime = fields[5].split(',').any(|option| option == "noatime");
+        if depth > best_depth {
+            best_depth = depth;
+            best_value = Some(noatime);
+            ambiguous = false;
+        } else if depth == best_depth && best_value != Some(noatime) {
+            ambiguous = true;
+        }
+    }
+
+    if ambiguous {
+        None
+    } else {
+        best_value
+    }
+}
+
+fn decode_mountinfo_path(raw: &str) -> Option<String> {
+    let input = raw.as_bytes();
+    let mut output = Vec::with_capacity(input.len());
+    let mut index = 0usize;
+    while index < input.len() {
+        if input[index] == b'\\' {
+            let digits = input.get(index + 1..index + 4)?;
+            if digits.len() != 3 || digits.iter().any(|digit| !(b'0'..=b'7').contains(digit)) {
+                return None;
+            }
+            let value =
+                (digits[0] - b'0') * 64 + (digits[1] - b'0') * 8 + (digits[2] - b'0');
+            output.push(value);
+            index += 4;
+        } else {
+            output.push(input[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(output).ok()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MetadataSnapshot {
+    device: u64,
+    inode: u64,
+    mode: u32,
+    owner: u32,
+    links: u64,
+    size: i64,
+    atime: i64,
+    atime_nsec: i64,
+    mtime: i64,
+    mtime_nsec: i64,
+    ctime: i64,
+    ctime_nsec: i64,
+}
+
+impl MetadataSnapshot {
+    fn from_stat(stat: &rustix::fs::Stat) -> Self {
+        Self {
+            device: stat.st_dev,
+            inode: stat.st_ino,
+            mode: stat.st_mode,
+            owner: stat.st_uid,
+            links: stat.st_nlink,
+            size: stat.st_size,
+            atime: stat.st_atime,
+            atime_nsec: stat.st_atime_nsec,
+            mtime: stat.st_mtime,
+            mtime_nsec: stat.st_mtime_nsec,
+            ctime: stat.st_ctime,
+            ctime_nsec: stat.st_ctime_nsec,
+        }
+    }
+
+    fn same_except_atime(self, other: Self) -> bool {
+        self.device == other.device
+            && self.inode == other.inode
+            && self.mode == other.mode
+            && self.owner == other.owner
+            && self.links == other.links
+            && self.size == other.size
+            && self.mtime == other.mtime
+            && self.mtime_nsec == other.mtime_nsec
+            && self.ctime == other.ctime
+            && self.ctime_nsec == other.ctime_nsec
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileSnapshot {
+    metadata: MetadataSnapshot,
+    sha256: [u8; 32],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StoreSnapshot {
+    directory: MetadataSnapshot,
+    database: FileSnapshot,
+    wal: Option<FileSnapshot>,
+    shm: Option<FileSnapshot>,
+    journal: Option<FileSnapshot>,
+    lock: FileSnapshot,
+}
+
+fn hash_child(
+    directory: &StateDirectory,
+    name: &str,
+    directory_device: u64,
+    expected_owner: u32,
+    required: bool,
+) -> Result<Option<FileSnapshot>, ReadOnlyInspectionError> {
+    let before = match statat(
+        directory.directory_fd(),
+        name,
+        AtFlags::SYMLINK_NOFOLLOW,
+    ) {
+        Ok(stat) => MetadataSnapshot::from_stat(&stat),
+        Err(error) if error == Errno::NOENT && !required => return Ok(None),
+        Err(error) if error == Errno::NOENT => {
+            return Err(ReadOnlyInspectionError::DatabaseNotFound);
+        }
+        Err(error) => return Err(ReadOnlyInspectionError::Io(error)),
+    };
+
+    let mode = Mode::from_raw_mode(before.mode);
+    if FileType::from_raw_mode(before.mode) != FileType::RegularFile
+        || before.owner != expected_owner
+        || before.links != 1
+        || before.device != directory_device
+        || mode.as_raw_mode() & 0o077 != 0
+        || mode.as_raw_mode() & 0o600 != 0o600
+    {
+        return Err(ReadOnlyInspectionError::UnsafeStoreFile);
+    }
+
+    let fd = openat(
+        directory.directory_fd(),
+        name,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NOATIME,
+        Mode::empty(),
+    )
+    .map_err(ReadOnlyInspectionError::Io)?;
+    let opened = MetadataSnapshot::from_stat(
+        &fstat(&fd).map_err(ReadOnlyInspectionError::Io)?,
+    );
+    if opened != before {
+        return Err(ReadOnlyInspectionError::MetadataChanged);
+    }
+
+    let mut file = File::from(fd);
+    let mut context = Context::new(&SHA256);
+    let mut buffer = [0u8; 8192];
+    loop {
+        let count = file
+            .read(&mut buffer)
+            .map_err(|_| ReadOnlyInspectionError::Io(Errno::IO))?;
+        if count == 0 {
+            break;
+        }
+        context.update(&buffer[..count]);
+    }
+    let digest = context.finish();
+    let mut sha256 = [0u8; 32];
+    sha256.copy_from_slice(digest.as_ref());
+
+    let after = statat(
+        directory.directory_fd(),
+        name,
+        AtFlags::SYMLINK_NOFOLLOW,
+    )
+    .map_err(ReadOnlyInspectionError::Io)?;
+    let after = MetadataSnapshot::from_stat(&after);
+    if after != before {
+        return Err(ReadOnlyInspectionError::MetadataChanged);
+    }
+
+    Ok(Some(FileSnapshot {
+        metadata: before,
+        sha256,
+    }))
+}
+
+fn capture_snapshot(
+    directory: &StateDirectory,
+) -> Result<StoreSnapshot, ReadOnlyInspectionError> {
+    let directory_stat =
+        fstat(directory.directory_fd()).map_err(ReadOnlyInspectionError::Io)?;
+    let directory_snapshot = MetadataSnapshot::from_stat(&directory_stat);
+    let expected_owner = rustix::process::geteuid().as_raw();
+
+    let database = hash_child(
+        directory,
+        DATABASE_FILE,
+        directory_snapshot.device,
+        expected_owner,
+        true,
+    )?
+    .ok_or(ReadOnlyInspectionError::DatabaseNotFound)?;
+    let wal = hash_child(
+        directory,
+        &format!("{DATABASE_FILE}{WAL_SUFFIX}"),
+        directory_snapshot.device,
+        expected_owner,
+        false,
+    )?;
+    let shm = hash_child(
+        directory,
+        &format!("{DATABASE_FILE}{SHM_SUFFIX}"),
+        directory_snapshot.device,
+        expected_owner,
+        false,
+    )?;
+    let journal = hash_child(
+        directory,
+        &format!("{DATABASE_FILE}{JOURNAL_SUFFIX}"),
+        directory_snapshot.device,
+        expected_owner,
+        false,
+    )?;
+    let lock = hash_child(
+        directory,
+        LOCK_FILE_NAME,
+        directory_snapshot.device,
+        expected_owner,
+        true,
+    )?
+    .ok_or(ReadOnlyInspectionError::WriterLeaseRequired)?;
+
+    if journal.is_some() {
+        return Err(ReadOnlyInspectionError::RollbackJournalPresent);
+    }
+
+    Ok(StoreSnapshot {
+        directory: directory_snapshot,
+        database,
+        wal,
+        shm,
+        journal,
+        lock,
+    })
+}
+
+fn same_file_except_atime(left: &FileSnapshot, right: &FileSnapshot) -> bool {
+    left.sha256 == right.sha256
+        && left.metadata.same_except_atime(right.metadata)
+}
+
+fn snapshots_equal(
+    before: &StoreSnapshot,
+    after: &StoreSnapshot,
+    require_atime: bool,
+) -> bool {
+    let metadata_equal = |left: MetadataSnapshot, right: MetadataSnapshot| {
+        if require_atime {
+            left == right
+        } else {
+            left.same_except_atime(right)
+        }
+    };
+    let file_equal = |left: &FileSnapshot, right: &FileSnapshot| {
+        if require_atime {
+            left == right
+        } else {
+            same_file_except_atime(left, right)
+        }
+    };
+    let option_equal = |left: &Option<FileSnapshot>, right: &Option<FileSnapshot>| {
+        match (left, right) {
+            (None, None) => true,
+            (Some(left), Some(right)) => file_equal(left, right),
+            _ => false,
+        }
+    };
+
+    metadata_equal(before.directory, after.directory)
+        && file_equal(&before.database, &after.database)
+        && option_equal(&before.wal, &after.wal)
+        && option_equal(&before.shm, &after.shm)
+        && option_equal(&before.journal, &after.journal)
+        && file_equal(&before.lock, &after.lock)
+}
+
+fn inspect_inner(
+    directory: &StateDirectory,
+    lease: &WriterLeaseGuard,
+    require_atime: bool,
+) -> Result<ObservedStoreState, ReadOnlyInspectionError> {
+    if !lease.belongs_to(directory) {
+        return Err(ReadOnlyInspectionError::WriterLeaseRequired);
+    }
+
+    let before = capture_snapshot(directory)?;
+    let database_path = proc_fd_path(directory)?.join(DATABASE_FILE);
+    let opened = Connection::open_with_flags(
+        database_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    );
+
+    let result = match opened {
+        Err(_) => Err(ReadOnlyInspectionError::Sqlite),
+        Ok(connection) => {
+            let observed = inspect_connection(&connection);
+            drop(connection);
+            observed
+        }
+    };
+
+    let after = capture_snapshot(directory)?;
+    if !snapshots_equal(&before, &after, require_atime) {
+        return Err(ReadOnlyInspectionError::MetadataChanged);
+    }
+    result
+}
+
+fn inspect_connection(
+    connection: &Connection,
+) -> Result<ObservedStoreState, ReadOnlyInspectionError> {
+    if !connection
+        .is_readonly(DatabaseName::Main)
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?
+    {
+        return Err(ReadOnlyInspectionError::NotReadOnly);
+    }
+
+    // This must be the first database pragma: in WAL mode, EXCLUSIVE locking
+    // before first WAL access tells SQLite not to create or use the SHM index.
+    let locking_mode: String = connection
+        .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |row| row.get(0))
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    if !locking_mode.eq_ignore_ascii_case("exclusive") {
+        return Err(ReadOnlyInspectionError::ExclusiveLockingUnavailable);
+    }
+
+    let query_only: i64 = connection
+        .query_row("PRAGMA query_only=ON", [], |row| row.get(0))
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    if query_only != 1 {
+        return Err(ReadOnlyInspectionError::NotReadOnly);
+    }
+
+    let journal_mode: String = connection
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    if !journal_mode.eq_ignore_ascii_case("wal") {
+        return Err(ReadOnlyInspectionError::NonWalDatabase);
+    }
+
+    let sqlite_version: String = connection
+        .query_row("SELECT sqlite_version()", [], |row| row.get(0))
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    let schema_version: i64 = connection
+        .query_row("PRAGMA schema_version", [], |row| row.get(0))
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    let user_version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    let application_id: i64 = connection
+        .query_row("PRAGMA application_id", [], |row| row.get(0))
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+
+    let migration_table: Option<i64> = connection
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    if migration_table.is_none() {
+        return Err(ReadOnlyInspectionError::MigrationTableMissing);
+    }
+    let migration_version: i64 = connection
+        .query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+
+    let mut integrity_statement = connection
+        .prepare("PRAGMA integrity_check")
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    let integrity_rows = integrity_statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    drop(integrity_statement);
+    if integrity_rows.as_slice() != ["ok"] {
+        return Err(ReadOnlyInspectionError::IntegrityFailure);
+    }
+
+    let mut foreign_key_statement = connection
+        .prepare("PRAGMA foreign_key_check")
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    let mut foreign_key_rows = foreign_key_statement
+        .query([])
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?;
+    let has_foreign_key_violation = foreign_key_rows
+        .next()
+        .map_err(|_| ReadOnlyInspectionError::Sqlite)?
+        .is_some();
+    drop(foreign_key_rows);
+    drop(foreign_key_statement);
+    if has_foreign_key_violation {
+        return Err(ReadOnlyInspectionError::IntegrityFailure);
+    }
+
+    Ok(ObservedStoreState {
+        sqlite_version,
+        journal_mode,
+        schema_version,
+        migration_version,
+        user_version,
+        application_id,
+        integrity_verified: true,
+        foreign_keys_verified: true,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::writer_lease::{
+        StateDirectory, WriterLeaseGuard, acquire_writer_lease, provision_lock_file,
+    };
+    use rusqlite::{Connection, OpenFlags};
+    use std::fs::{self, File, OpenOptions};
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(1);
+
+    struct TestStore {
+        root: PathBuf,
+        directory: StateDirectory,
+    }
+
+    impl TestStore {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "syntrakey-read-only-inspection-{}-{}",
+                std::process::id(),
+                NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&root).expect("create root");
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
+                .expect("restrict root");
+            let state_path = root.join("state");
+            fs::create_dir(&state_path).expect("create state directory");
+            fs::set_permissions(&state_path, fs::Permissions::from_mode(0o700))
+                .expect("restrict state directory");
+            let root_file = File::open(&root).expect("open root descriptor");
+            let directory = StateDirectory::open(&root_file, "state")
+                .expect("open validated state directory");
+
+            let database_path = state_path.join(DATABASE_FILE);
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&database_path)
+                .expect("create private database");
+            let connection = Connection::open_with_flags(
+                &database_path,
+                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .expect("open fixture database");
+            connection
+                .execute_batch(
+                    "PRAGMA journal_mode=WAL;
+                     CREATE TABLE schema_migrations (
+                         version INTEGER PRIMARY KEY NOT NULL
+                     );
+                     INSERT INTO schema_migrations(version) VALUES (4);
+                     CREATE TABLE inspection_fixture (
+                         value TEXT NOT NULL
+                     );
+                     INSERT INTO inspection_fixture(value) VALUES ('read-only');",
+                )
+                .expect("initialize fixture");
+            connection.close().expect("close fixture database");
+            provision_lock_file(&directory).expect("provision writer lock");
+
+            Self { root, directory }
+        }
+
+        fn lease(&self) -> WriterLeaseGuard {
+            acquire_writer_lease(&self.directory).expect("acquire writer lease")
+        }
+
+        fn state_path(&self) -> PathBuf {
+            self.root.join("state")
+        }
+    }
+
+    impl Drop for TestStore {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn mountinfo_parser_selects_the_most_specific_noatime_mount() {
+        let mountinfo = concat!(
+            "36 25 0:32 / / rw,relatime - ext4 /dev/root rw\n",
+            "41 36 0:45 / /var/lib/syntra\\040state rw,noatime - ext4 /dev/data rw\n",
+        );
+        assert_eq!(
+            mount_has_noatime(Path::new("/var/lib/syntra state/rp"), mountinfo),
+            Some(true)
+        );
+        assert_eq!(
+            mount_has_noatime(Path::new("/var/lib/other"), mountinfo),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn mountinfo_parser_rejects_ambiguous_stacked_mounts() {
+        let mountinfo = concat!(
+            "36 25 0:32 / /var/lib/data rw,noatime - ext4 /dev/a rw\n",
+            "41 36 0:33 / /var/lib/data rw,relatime - ext4 /dev/b rw\n",
+        );
+        assert_eq!(
+            mount_has_noatime(Path::new("/var/lib/data/store"), mountinfo),
+            None
+        );
+    }
+
+    #[test]
+    fn inspection_requires_the_matching_lease_and_noatime_mount() {
+        let store = TestStore::new();
+        let lease = store.lease();
+        let other = TestStore::new();
+        assert_eq!(
+            inspect_read_only(&other.directory, &lease),
+            Err(ReadOnlyInspectionError::WriterLeaseRequired)
+        );
+
+        // The actual runner mount decides whether production inspection is available.
+        let result = inspect_read_only(&store.directory, &lease);
+        if let Err(error) = result {
+            assert_eq!(error, ReadOnlyInspectionError::AtimePolicyUnavailable);
+        }
+    }
+
+    #[test]
+    fn exclusive_read_only_inspection_preserves_database_and_sidecar_metadata() {
+        let store = TestStore::new();
+        let lease = store.lease();
+        let before = capture_snapshot(&store.directory).expect("capture before");
+        let observed = inspect_inner(&store.directory, &lease, false)
+            .expect("inspect through the exclusive no-SHM SQLite path");
+        let after = capture_snapshot(&store.directory).expect("capture after");
+
+        assert_eq!(observed.journal_mode.to_ascii_lowercase(), "wal");
+        assert_eq!(observed.migration_version, 4);
+        assert!(observed.integrity_verified);
+        assert!(observed.foreign_keys_verified);
+        assert!(snapshots_equal(&before, &after, false));
+        assert_eq!(before.shm, None, "exclusive mode must not create -shm");
+    }
+
+    #[test]
+    fn existing_shm_and_wal_sidecars_are_preserved() {
+        let store = TestStore::new();
+        let state_path = store.state_path();
+        fs::write(
+            state_path.join(format!("{DATABASE_FILE}{WAL_SUFFIX}")),
+            b"invalid fixture",
+        )
+        .expect("create WAL sidecar fixture");
+        fs::set_permissions(
+            state_path.join(format!("{DATABASE_FILE}{WAL_SUFFIX}")),
+            fs::Permissions::from_mode(0o600),
+        )
+        .expect("restrict WAL sidecar");
+        fs::write(
+            state_path.join(format!("{DATABASE_FILE}{SHM_SUFFIX}")),
+            b"existing shared memory fixture",
+        )
+        .expect("create SHM sidecar fixture");
+        fs::set_permissions(
+            state_path.join(format!("{DATABASE_FILE}{SHM_SUFFIX}")),
+            fs::Permissions::from_mode(0o600),
+        )
+        .expect("restrict SHM sidecar");
+        let lease = store.lease();
+        let before = capture_snapshot(&store.directory);
+        let _ = inspect_inner(&store.directory, &lease, false);
+        let after = capture_snapshot(&store.directory);
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn rollback_journal_fails_closed_without_opening_sqlite() {
+        let store = TestStore::new();
+        let state_path = store.state_path();
+        let journal_path = state_path.join(format!("{DATABASE_FILE}{JOURNAL_SUFFIX}"));
+        fs::write(&journal_path, b"journal").expect("create rollback journal");
+        fs::set_permissions(&journal_path, fs::Permissions::from_mode(0o600))
+            .expect("restrict rollback journal");
+        let lease = store.lease();
+        let before = stat_child(
+            &store.directory,
+            &format!("{DATABASE_FILE}{JOURNAL_SUFFIX}"),
+        )
+        .expect("stat journal");
+        assert_eq!(
+            inspect_inner(&store.directory, &lease, false),
+            Err(ReadOnlyInspectionError::RollbackJournalPresent)
+        );
+        assert_eq!(
+            before,
+            stat_child(
+                &store.directory,
+                &format!("{DATABASE_FILE}{JOURNAL_SUFFIX}"),
+            )
+            .expect("stat journal after")
+        );
+    }
+}
