@@ -10,6 +10,7 @@ use std::fmt::{Display, Formatter};
 use std::fs::File;
 use std::io::Read;
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use ring::digest::{Context, SHA256};
@@ -30,6 +31,7 @@ pub(crate) enum ReadOnlyInspectionError {
     WriterLeaseRequired,
     AtimePolicyUnavailable,
     ProcfsUnavailable,
+    DirectoryPathMismatch,
     DatabaseNotFound,
     UnsafeStoreFile,
     RollbackJournalPresent,
@@ -54,6 +56,9 @@ impl Display for ReadOnlyInspectionError {
             Self::ProcfsUnavailable => {
                 formatter.write_str("procfs directory-descriptor resolution is unavailable")
             }
+            Self::DirectoryPathMismatch => formatter.write_str(
+                "resolved directory path no longer identifies the retained directory descriptor",
+            ),
             Self::DatabaseNotFound => formatter.write_str("durable database does not exist"),
             Self::UnsafeStoreFile => formatter.write_str(
                 "database or sidecar type, owner, mode, link count, or device is unsafe",
@@ -129,22 +134,37 @@ fn require_noatime_mount(directory: &StateDirectory) -> Result<(), ReadOnlyInspe
     }
 }
 
+fn validate_directory_path(
+    directory: &StateDirectory,
+    path: &Path,
+) -> Result<(), ReadOnlyInspectionError> {
+    let descriptor = fstat(directory.directory_fd()).map_err(ReadOnlyInspectionError::Io)?;
+    let metadata =
+        std::fs::metadata(path).map_err(|_| ReadOnlyInspectionError::DirectoryPathMismatch)?;
+    if !metadata.is_dir()
+        || metadata.dev() != descriptor.st_dev
+        || metadata.ino() != descriptor.st_ino
+        || metadata.uid() != descriptor.st_uid
+        || metadata.mode() != descriptor.st_mode
+    {
+        return Err(ReadOnlyInspectionError::DirectoryPathMismatch);
+    }
+    Ok(())
+}
+
+/// Resolve the retained directory descriptor to a canonical filesystem path.
+/// SQLite's SQLITE_OPEN_NOFOLLOW rejects the /proc/self/fd magic link itself,
+/// so use the resolved path but verify it still identifies the held directory
+/// descriptor before and after inspection. Ancestors were validated as
+/// root/service-owned and not group/other-writable when StateDirectory opened.
 fn proc_fd_path(directory: &StateDirectory) -> Result<PathBuf, ReadOnlyInspectionError> {
     let link = format!("/proc/self/fd/{}", directory.directory_fd().as_raw_fd());
     let path = std::fs::read_link(&link).map_err(|_| ReadOnlyInspectionError::ProcfsUnavailable)?;
     if !path.is_absolute() || path.to_string_lossy().ends_with(" (deleted)") {
         return Err(ReadOnlyInspectionError::ProcfsUnavailable);
     }
+    validate_directory_path(directory, &path)?;
     Ok(path)
-}
-
-/// Keep SQLite's filename rooted at the already-open directory descriptor.
-/// Unlike proc_fd_path(), this intentionally preserves the /proc/self/fd
-/// magic link instead of converting it to a path that can be renamed.
-fn proc_fd_open_path(directory: &StateDirectory) -> Result<PathBuf, ReadOnlyInspectionError> {
-    let link = format!("/proc/self/fd/{}", directory.directory_fd().as_raw_fd());
-    std::fs::read_link(&link).map_err(|_| ReadOnlyInspectionError::ProcfsUnavailable)?;
-    Ok(PathBuf::from(link))
 }
 
 /// Select the most-specific mountpoint containing path. Ambiguous stacked
@@ -437,8 +457,9 @@ fn inspect_inner(
         return Err(ReadOnlyInspectionError::WriterLeaseRequired);
     }
 
+    let directory_path = proc_fd_path(directory)?;
     let before = capture_snapshot(directory)?;
-    let database_path = proc_fd_open_path(directory)?.join(DATABASE_FILE);
+    let database_path = directory_path.join(DATABASE_FILE);
     let opened = Connection::open_with_flags(
         database_path,
         OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -455,6 +476,10 @@ fn inspect_inner(
         }
     };
 
+    let current_directory_path = proc_fd_path(directory)?;
+    if current_directory_path != directory_path {
+        return Err(ReadOnlyInspectionError::DirectoryPathMismatch);
+    }
     let after = capture_snapshot(directory)?;
     if !snapshots_equal(&before, &after, require_atime) {
         return Err(ReadOnlyInspectionError::MetadataChanged);
@@ -701,6 +726,19 @@ mod tests {
             "child stdout: {}\nchild stderr: {}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn resolved_database_directory_path_matches_retained_descriptor() {
+        let store = TestStore::new();
+        let resolved = proc_fd_path(&store.directory).expect("resolve retained directory");
+        assert_eq!(resolved, store.state_path());
+        validate_directory_path(&store.directory, &resolved)
+            .expect("resolved path must identify retained directory");
+        assert_eq!(
+            validate_directory_path(&store.directory, &store.root),
+            Err(ReadOnlyInspectionError::DirectoryPathMismatch)
         );
     }
 
