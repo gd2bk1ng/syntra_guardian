@@ -37,6 +37,10 @@ pub(crate) struct StateDirectory {
 }
 
 impl StateDirectory {
+    pub(crate) fn directory_fd(&self) -> &OwnedFd {
+        &self.fd
+    }
+
     pub(crate) fn open(
         trusted_root: &impl AsFd,
         relative_path: &str,
@@ -83,6 +87,13 @@ impl StateDirectory {
 /// fork duplicates the descriptor and the open-file description.
 pub(crate) struct WriterLeaseGuard {
     _lock_file: OwnedFd,
+    directory_identity: FileIdentity,
+}
+
+impl WriterLeaseGuard {
+    pub(crate) fn belongs_to(&self, directory: &StateDirectory) -> bool {
+        self.directory_identity == directory.identity
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -229,7 +240,10 @@ pub(crate) fn acquire_writer_lease(
         return Err(WriterLeaseError::LockFileReplaced);
     }
 
-    Ok(WriterLeaseGuard { _lock_file: fd })
+    Ok(WriterLeaseGuard {
+        _lock_file: fd,
+        directory_identity: directory.identity,
+    })
 }
 
 fn validate_relative_path(path: &str) -> Result<Vec<&str>, WriterLeaseError> {
