@@ -74,6 +74,64 @@ filesystem policy and cross-process behavior are explicitly enumerated and
 tested, and whole-coordinator integration is complete. This is not a
 production readiness or rollback-resistance claim.
 
+## Linux read-only SQLite inspection prototype (not integrated)
+
+The private `src/read_only_inspection.rs` module is an isolated experiment.
+It is not used by `DurableStore::open_existing`, RP-service startup, or a
+production coordinator.
+
+- It requires the matching writer-lease guard. It resolves the retained
+  state-directory descriptor through `/proc/self/fd` and verifies the
+  resolved path's device, inode, owner, and mode against the descriptor before
+  and after inspection. The path is used only to identify the store's mount;
+  SQLite never opens the original database path. Every traversed ancestor was
+  already checked as root/service-owned and not group/other-writable when the
+  state-directory descriptor was opened.
+- It requires the active store mount to explicitly report `noatime` in
+  `/proc/self/mountinfo`; unknown, missing, or ambiguous mount information
+  fails closed. Source database/WAL/SHM/lock reads use descriptor-relative
+  `openat` with `O_NOFOLLOW | O_NOATIME | O_NONBLOCK`.
+- It copies only the main database and WAL (when present) into a uniquely
+  named, private mode-`0700` workspace on a verified `tmpfs` mount at
+  `/dev/shm`. The combined copy is bounded to 256 MiB. On ordinary return and
+  unwinding paths, cleanup is explicit and required; a cleanup failure makes
+  inspection fail closed, with `Drop` providing a final best-effort fallback.
+  The copy operation verifies each source file's identity and SHA-256 against
+  the pre-inspection snapshot. The original SHM file is not copied; SQLite
+  rebuilds its transient WAL index in the private workspace, where WAL-index
+  and temporary-sidecar writes cannot affect the source store.
+- SQLite opens only the private snapshot with
+  `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NO_MUTEX | SQLITE_OPEN_NOFOLLOW`.
+  It verifies `sqlite3_db_readonly` and sets `query_only` as defense in depth.
+  It does not use `immutable=1` or force exclusive locking: the bundled SQLite
+  read-only connection returned a disk-I/O failure when switching an existing
+  WAL database to exclusive locking. Normal SQLite WAL coordination now occurs
+  only against the private tmpfs snapshot.
+- It runs read-only schema, migration-version, integrity, and foreign-key
+  observations. It does not run migrations, bootstrap, checkpoint, or change
+  journal/synchronous settings.
+- It hashes the database, WAL, SHM, and lock file before/after, and checks file
+  and directory identity, owner, mode, link count, size, atime, mtime, and
+  ctime. A rollback journal causes an explicit recovery-required failure.
+  Any persistent source-file or metadata change fails closed.
+
+The tmpfs snapshot path must pass the bundled-SQLite CI tests for a clean
+checkpointed database, uncheckpointed/crash-left WAL, valid/invalid sidecars,
+crash recovery, corruption, and lock contention. The CI tests bypass only the
+production noatime-mount gate; source copies still use `O_NOATIME` and assert
+exact source metadata preservation. The production entry point remains
+unavailable on non-`noatime` mounts, where `/dev/shm` is not a verified
+`tmpfs`, or where the 256 MiB snapshot bound/tmpfs capacity is insufficient.
+Abrupt termination (for example, forced process kill or power loss) can bypass
+Rust cleanup and leave a stale private directory in tmpfs. A production
+integrator must provide a safe, race-resistant stale-workspace cleanup policy
+that distinguishes active inspections from abandoned snapshots. Tmpfs pages
+may also be swapped by the host; production requires an explicit encrypted-
+swap/no-swap confidentiality policy. Neither requirement is implemented here.
+The module is not integrated with the full evidence/anchor comparison, and
+its observations do not establish rollback resistance. Do not use it in
+production.
+
 ## Build
 
 Run from this directory:
