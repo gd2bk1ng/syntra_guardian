@@ -82,43 +82,48 @@ production coordinator.
 
 - It requires the matching writer-lease guard. It resolves the retained
   state-directory descriptor through `/proc/self/fd` and verifies the
-  resolved path's device, inode, owner, and mode against the descriptor. Every
-  traversed ancestor was already checked as root/service-owned and not
-  group/other-writable when the state-directory descriptor was opened.
+  resolved path's device, inode, owner, and mode against the descriptor before
+  and after inspection. The path is used only to identify the store's mount;
+  SQLite never opens the original database path. Every traversed ancestor was
+  already checked as root/service-owned and not group/other-writable when the
+  state-directory descriptor was opened.
 - It requires the active store mount to explicitly report `noatime` in
   `/proc/self/mountinfo`; unknown, missing, or ambiguous mount information
-  fails closed. Source files are opened relative to the held directory
-  descriptor with `O_NOFOLLOW | O_NOATIME | O_NONBLOCK`.
-- It copies the main database and WAL (if present) into a uniquely named,
-  mode-`0700` workspace on a verified `tmpfs` mount at `/dev/shm`. The
-  workspace is bounded to 256 MiB and is removed on every exit path. Copying
-  uses descriptor-relative opens, hashes the bytes, and verifies the source
-  inode/metadata again after the copy. The original SHM file is deliberately
-  not copied: SQLite can rebuild its transient WAL index in the private
-  workspace, where any temporary sidecar writes cannot affect the store.
-- SQLite opens only the private snapshot using
+  fails closed. Source database/WAL/SHM/lock reads use descriptor-relative
+  `openat` with `O_NOFOLLOW | O_NOATIME | O_NONBLOCK`.
+- It copies only the main database and WAL (when present) into a uniquely
+  named, private mode-`0700` workspace on a verified `tmpfs` mount at
+  `/dev/shm`. The combined copy is bounded to 256 MiB and the workspace is
+  removed on every exit path. The copy operation verifies each source file's
+  identity and SHA-256 against the pre-inspection snapshot. The original SHM
+  file is not copied; SQLite rebuilds its transient WAL index in the private
+  workspace, where WAL-index and temporary-sidecar writes cannot affect the
+  source store.
+- SQLite opens only the private snapshot with
   `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NO_MUTEX | SQLITE_OPEN_NOFOLLOW`.
-  It verifies `sqlite3_db_readonly` and uses `query_only` as defense in depth.
-  It does not use `immutable=1` or force exclusive locking; the latter failed
-  with a read-only connection in the bundled-SQLite tests. SQLite's normal
-  WAL/SHM operations are confined to the private tmpfs snapshot.
+  It verifies `sqlite3_db_readonly` and sets `query_only` as defense in depth.
+  It does not use `immutable=1` or force exclusive locking: the bundled SQLite
+  read-only connection returned a disk-I/O failure when switching an existing
+  WAL database to exclusive locking. Normal SQLite WAL coordination now occurs
+  only against the private tmpfs snapshot.
 - It runs read-only schema, migration-version, integrity, and foreign-key
   observations. It does not run migrations, bootstrap, checkpoint, or change
   journal/synchronous settings.
 - It hashes the database, WAL, SHM, and lock file before/after, and checks file
   and directory identity, owner, mode, link count, size, atime, mtime, and
-  ctime. Any persistent source change fails closed. A rollback journal causes
-  an explicit recovery-required failure.
+  ctime. A rollback journal causes an explicit recovery-required failure.
+  Any persistent source-file or metadata change fails closed.
 
-The snapshot strategy must pass the bundled-SQLite CI tests for checkpointed
-and uncheckpointed WAL states, absent or existing source sidecars, crash
-recovery, corruption, and lock contention. The CI unit tests bypass only the
-production noatime-mount gate; the descriptor-relative source copies still use
-`O_NOATIME` and assert exact source metadata preservation. The production
-entry point remains unavailable on non-`noatime` mounts or when a private
-tmpfs workspace is unavailable/too small. The module is not integrated with
-the full evidence/anchor comparison, and its observations do not establish
-rollback resistance. Do not use it in production.
+The tmpfs snapshot path must pass the bundled-SQLite CI tests for a clean
+checkpointed database, uncheckpointed/crash-left WAL, valid/invalid sidecars,
+crash recovery, corruption, and lock contention. The CI tests bypass only the
+production noatime-mount gate; source copies still use `O_NOATIME` and assert
+exact source metadata preservation. The production entry point remains
+unavailable on non-`noatime` mounts, where `/dev/shm` is not a verified
+`tmpfs`, or where the 256 MiB snapshot bound/tmpfs capacity is insufficient.
+The module is not integrated with the full evidence/anchor comparison, and
+its observations do not establish rollback resistance. Do not use it in
+production.
 
 ## Build
 
