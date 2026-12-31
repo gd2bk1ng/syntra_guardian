@@ -60,6 +60,8 @@ The candidate RP service is also not a production coordinator: its current wire 
 
 ## 3. Required coordinator contract
 
+The Linux-specific writer-lease and non-mutating store-inspection design is detailed in [SyntraKey Writer Lease and Read-Only Store Inspection Design](SYNTRAKEY_WRITER_LEASE_AND_READONLY_INSPECTION_DESIGN.md). Its `flock` choice is provisional pending supported-filesystem and multi-process tests; the WAL-mode read-only inspection strategy is explicitly unverified until it demonstrates zero side effects with the exact bundled SQLite build.
+
 The production coordinator should own the operation lifecycle, not merely expose helper functions that callers can choose to invoke. The following sequence is the target contract; names are descriptive, not an approved public API.
 
 ### Phase 0 — acquire an enforceable writer lease
