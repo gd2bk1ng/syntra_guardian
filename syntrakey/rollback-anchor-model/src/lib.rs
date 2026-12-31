@@ -428,6 +428,10 @@ pub enum ReconcileError {
     CommittedIntentMismatch,
     /// Local pending marker has no committed-anchor receipt.
     MissingCommitReceipt,
+    /// Active checkpoint generation/evidence fields do not represent a valid state.
+    MalformedActiveCheckpoint,
+    /// The retained committed receipt is invalid or does not end at the active checkpoint.
+    MalformedCommittedReceipt,
 }
 
 /// Reconcile the full anchor and local observations without mutating either.
@@ -477,6 +481,30 @@ fn validate_observations(
         || local.evidence_head.schema_version == 0
     {
         return Err(ReconcileError::LocalCheckpointMalformed);
+    }
+
+    // Every valid generation starts from the empty genesis (0, 0, zero digest)
+    // and each subsequent transition advances the evidence sequence at least once.
+    if (anchor.active.generation == 0
+        && (anchor.active.evidence_sequence != 0 || anchor.active.evidence_digest != [0; 32]))
+        || (anchor.active.generation > 0
+            && anchor.active.evidence_sequence < anchor.active.generation)
+    {
+        return Err(ReconcileError::MalformedActiveCheckpoint);
+    }
+
+    if let Some(receipt) = anchor.last_committed {
+        validate_transition(receipt.transition.previous, receipt.transition)
+            .map_err(|_| ReconcileError::MalformedCommittedReceipt)?;
+        if receipt.transition.candidate != anchor.active {
+            return Err(ReconcileError::MalformedCommittedReceipt);
+        }
+
+        if let Some(pending) = anchor.pending {
+            if receipt.transition.transaction_id == pending.transaction_id {
+                return Err(ReconcileError::MalformedCommittedReceipt);
+            }
+        }
     }
 
     Ok(())
@@ -1451,6 +1479,159 @@ mod tests {
         assert_eq!(
             reconcile(BACKEND_ID, ANCHOR_ID, &snapshot, &local),
             Err(ReconcileError::UnsupportedProtocolVersion)
+        );
+    }
+
+    #[test]
+    fn malformed_genesis_shape_fails_closed() {
+        let anchor = provisioned();
+        let mut snapshot = anchor.read_state();
+        snapshot.active.evidence_sequence = 1;
+        snapshot.active.evidence_digest = [9; 32];
+        let local = local_at(snapshot.active);
+
+        assert_eq!(
+            reconcile(BACKEND_ID, ANCHOR_ID, &snapshot, &local),
+            Err(ReconcileError::MalformedActiveCheckpoint)
+        );
+
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &snapshot,
+                &local,
+                &transition(snapshot.active, 4)
+            ),
+            Err(LivePrepareError::InvalidObservation(
+                ReconcileError::MalformedActiveCheckpoint
+            ))
+        );
+    }
+
+    #[test]
+    fn non_genesis_checkpoint_requires_at_least_one_event_per_generation() {
+        let mut anchor = provisioned();
+        anchor.snapshot.active.generation = 2;
+        anchor.snapshot.active.evidence_sequence = 1;
+        anchor.snapshot.active.evidence_digest = [7; 32];
+        let snapshot = anchor.read_state();
+        let local = local_at(snapshot.active);
+
+        assert_eq!(
+            reconcile_model(&anchor, &local),
+            Err(ReconcileError::MalformedActiveCheckpoint)
+        );
+    }
+
+    #[test]
+    fn malformed_committed_receipt_fails_closed_for_normal_open() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        anchor.prepare(&previous, pending).expect("prepare");
+        anchor
+            .commit_pending(pending.transaction_id)
+            .expect("commit");
+
+        let mut snapshot = anchor.read_state();
+        let mut receipt = snapshot.last_committed.expect("receipt");
+        receipt.transition.candidate.evidence_digest[0] ^= 1;
+        snapshot.last_committed = Some(receipt);
+        let local = local_at(snapshot.active);
+
+        assert_eq!(
+            reconcile(BACKEND_ID, ANCHOR_ID, &snapshot, &local),
+            Err(ReconcileError::MalformedCommittedReceipt)
+        );
+    }
+
+    #[test]
+    fn prior_receipt_and_next_pending_must_form_one_consistent_chain() {
+        let mut anchor = provisioned();
+        let first_previous = genesis(&anchor);
+        let first = transition(first_previous, 4);
+        anchor.prepare(&first_previous, first).expect("prepare first");
+        anchor
+            .commit_pending(first.transaction_id)
+            .expect("commit first");
+
+        let active = anchor.read_state().active;
+        let second = transition(active, 5);
+        anchor.prepare(&active, second).expect("prepare second");
+        let local = local_at(active);
+
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local,
+                &second
+            ),
+            Ok(LivePrepareResolution::ContinueLocalCommit)
+        );
+
+        let mut contradictory = anchor.read_state();
+        let mut receipt = contradictory.last_committed.expect("prior receipt");
+        receipt.transition.candidate.evidence_digest[0] ^= 1;
+        contradictory.last_committed = Some(receipt);
+
+        assert_eq!(
+            reconcile(BACKEND_ID, ANCHOR_ID, &contradictory, &local),
+            Err(ReconcileError::MalformedCommittedReceipt)
+        );
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &contradictory,
+                &local,
+                &second
+            ),
+            Err(LivePrepareError::InvalidObservation(
+                ReconcileError::MalformedCommittedReceipt
+            ))
+        );
+    }
+
+    #[test]
+    fn pending_and_committed_receipt_cannot_reuse_transaction_id() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let first = transition(previous, 4);
+        anchor.prepare(&previous, first).expect("prepare first");
+        anchor
+            .commit_pending(first.transaction_id)
+            .expect("commit first");
+
+        let active = anchor.read_state().active;
+        let second = transition(active, 5);
+        anchor.prepare(&active, second).expect("prepare second");
+
+        let mut contradictory = anchor.read_state();
+        contradictory
+            .pending
+            .as_mut()
+            .expect("pending")
+            .transaction_id = first.transaction_id;
+        let local = local_at(active);
+
+        assert_eq!(
+            reconcile(BACKEND_ID, ANCHOR_ID, &contradictory, &local),
+            Err(ReconcileError::MalformedCommittedReceipt)
+        );
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &contradictory,
+                &local,
+                &second
+            ),
+            Err(LivePrepareError::InvalidObservation(
+                ReconcileError::MalformedCommittedReceipt
+            ))
         );
     }
 
