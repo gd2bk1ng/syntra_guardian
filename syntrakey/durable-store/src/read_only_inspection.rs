@@ -1,9 +1,9 @@
 //! Linux-only, no-write SQLite inspection prototype.
 //!
 //! This path is separate from DurableStore::open_internal. It requires an
-//! already-held writer lease, opens SQLite READ_ONLY, selects EXCLUSIVE
-//! locking before the first WAL access, and verifies that protected file
-//! contents and metadata remain unchanged. It is not wired into startup.
+//! already-held writer lease, copies the database and WAL into a private tmpfs
+//! snapshot using O_NOATIME, and opens only that snapshot with SQLite READ_ONLY.
+//! The original database, WAL, SHM, lock, and directory must remain unchanged.
 
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -1019,8 +1019,8 @@ mod tests {
         assert_eq!(observed.migration_version, 4);
         assert!(observed.integrity_verified);
         assert!(observed.foreign_keys_verified);
-        assert!(snapshots_equal(&before, &after, false));
-        assert_eq!(before.shm, None, "exclusive mode must not create -shm");
+        assert!(snapshots_equal(&before, &after, true));
+        assert_eq!(before.shm, None, "inspection must not create a source -shm file");
     }
 
     #[test]
@@ -1046,7 +1046,7 @@ mod tests {
         assert_eq!(observed.user_version, 7);
         assert_eq!(before.wal, after.wal, "WAL contents and metadata unchanged");
         assert_eq!(before.shm, after.shm, "SHM contents and metadata unchanged");
-        assert!(snapshots_equal(&before, &after, false));
+        assert!(snapshots_equal(&before, &after, true));
     }
 
     #[test]
@@ -1083,8 +1083,8 @@ mod tests {
         );
         let after = capture_snapshot(&store.directory).expect("capture sidecars after inspection");
         assert!(
-            snapshots_equal(&before, &after, false),
-            "inspection must not alter sidecar content or non-atime metadata"
+            snapshots_equal(&before, &after, true),
+            "inspection must not alter sidecar content or metadata"
         );
     }
 
