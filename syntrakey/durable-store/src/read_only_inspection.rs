@@ -82,7 +82,9 @@ impl Display for ReadOnlyInspectionError {
                 "read-only inspection system call failed with errno {}",
                 error.raw_os_error()
             ),
-            Self::Sqlite(detail) => write!(formatter, "read-only SQLite inspection failed: {detail}"),
+            Self::Sqlite(detail) => {
+                write!(formatter, "read-only SQLite inspection failed: {detail}")
+            }
         }
     }
 }
