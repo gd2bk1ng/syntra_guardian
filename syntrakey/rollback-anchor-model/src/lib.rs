@@ -1483,30 +1483,38 @@ mod tests {
     }
 
     #[test]
-    fn malformed_genesis_shape_fails_closed() {
+    fn malformed_genesis_sequence_or_digest_fails_closed() {
         let anchor = provisioned();
-        let mut snapshot = anchor.read_state();
-        snapshot.active.evidence_sequence = 1;
-        snapshot.active.evidence_digest = [9; 32];
-        let local = local_at(snapshot.active);
 
-        assert_eq!(
-            reconcile(BACKEND_ID, ANCHOR_ID, &snapshot, &local),
-            Err(ReconcileError::MalformedActiveCheckpoint)
-        );
+        for malformed_case in 0..2 {
+            let mut snapshot = anchor.read_state();
+            match malformed_case {
+                0 => snapshot.active.evidence_sequence = 1,
+                1 => snapshot.active.evidence_digest = [9; 32],
+                _ => unreachable!(),
+            }
+            let local = local_at(snapshot.active);
 
-        assert_eq!(
-            resolve_live_prepare_response(
-                BACKEND_ID,
-                ANCHOR_ID,
-                &snapshot,
-                &local,
-                &transition(snapshot.active, 4)
-            ),
-            Err(LivePrepareError::InvalidObservation(
-                ReconcileError::MalformedActiveCheckpoint
-            ))
-        );
+            assert_eq!(
+                reconcile(BACKEND_ID, ANCHOR_ID, &snapshot, &local),
+                Err(ReconcileError::MalformedActiveCheckpoint),
+                "malformed genesis case {malformed_case}"
+            );
+
+            assert_eq!(
+                resolve_live_prepare_response(
+                    BACKEND_ID,
+                    ANCHOR_ID,
+                    &snapshot,
+                    &local,
+                    &transition(snapshot.active, 4)
+                ),
+                Err(LivePrepareError::InvalidObservation(
+                    ReconcileError::MalformedActiveCheckpoint
+                )),
+                "live resolver malformed genesis case {malformed_case}"
+            );
+        }
     }
 
     #[test]
@@ -1525,7 +1533,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_committed_receipt_fails_closed_for_normal_open() {
+    fn committed_receipt_candidate_mismatch_fails_closed_for_normal_open() {
         let mut anchor = provisioned();
         let previous = genesis(&anchor);
         let pending = transition(previous, 4);
@@ -1543,6 +1551,40 @@ mod tests {
         assert_eq!(
             reconcile(BACKEND_ID, ANCHOR_ID, &snapshot, &local),
             Err(ReconcileError::MalformedCommittedReceipt)
+        );
+    }
+
+    #[test]
+    fn malformed_committed_receipt_transition_fails_closed() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        anchor.prepare(&previous, pending).expect("prepare");
+        anchor
+            .commit_pending(pending.transaction_id)
+            .expect("commit");
+
+        let mut snapshot = anchor.read_state();
+        let mut receipt = snapshot.last_committed.expect("receipt");
+        receipt.transition.previous = receipt.transition.candidate;
+        snapshot.last_committed = Some(receipt);
+        let local = local_at(snapshot.active);
+
+        assert_eq!(
+            reconcile(BACKEND_ID, ANCHOR_ID, &snapshot, &local),
+            Err(ReconcileError::MalformedCommittedReceipt)
+        );
+        assert_eq!(
+            resolve_live_prepare_response(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &snapshot,
+                &local,
+                &transition(snapshot.active, 5)
+            ),
+            Err(LivePrepareError::InvalidObservation(
+                ReconcileError::MalformedCommittedReceipt
+            ))
         );
     }
 
