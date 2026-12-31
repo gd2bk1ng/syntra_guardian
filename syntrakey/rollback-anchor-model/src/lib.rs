@@ -871,7 +871,10 @@ impl CoordinatorLifecycleModel {
         error
     }
 
-    fn fail<T>(&mut self, error: CoordinatorLifecycleError) -> Result<T, CoordinatorLifecycleError> {
+    fn fail<T>(
+        &mut self,
+        error: CoordinatorLifecycleError,
+    ) -> Result<T, CoordinatorLifecycleError> {
         Err(self.lock_error(error))
     }
 
@@ -935,17 +938,18 @@ impl CoordinatorLifecycleModel {
             Err(error) => return self.fail(CoordinatorLifecycleError::ReconciliationFailed(error)),
         }
 
-        validate_transition(intent.previous, intent)
-            .map_err(|error| self.lock_error(CoordinatorLifecycleError::InvalidExpectedIntent(error)))?;
+        validate_transition(intent.previous, intent).map_err(|error| {
+            self.lock_error(CoordinatorLifecycleError::InvalidExpectedIntent(error))
+        })?;
 
         // Retain the exact intent before the external anchor operation. A real
         // implementation must keep this state protected by its actual lease.
         self.in_flight = Some(intent);
         self.phase = CoordinatorLifecyclePhase::AnchorPrepared;
 
-        anchor
-            .prepare(&intent.previous, intent)
-            .map_err(|error| self.lock_error(CoordinatorLifecycleError::BackendPrepareFailed(error)))
+        anchor.prepare(&intent.previous, intent).map_err(|error| {
+            self.lock_error(CoordinatorLifecycleError::BackendPrepareFailed(error))
+        })
     }
 
     /// Resolve a possibly lost prepare response while the same live operation
@@ -966,12 +970,16 @@ impl CoordinatorLifecycleModel {
             local,
             &intent,
         )
-        .map_err(|error| self.lock_error(CoordinatorLifecycleError::LivePrepareResolutionFailed(error)))?;
+        .map_err(|error| {
+            self.lock_error(CoordinatorLifecycleError::LivePrepareResolutionFailed(
+                error,
+            ))
+        })?;
 
         if resolution == LivePrepareResolution::RetrySameIntent {
-            anchor
-                .prepare(&intent.previous, intent)
-                .map_err(|error| self.lock_error(CoordinatorLifecycleError::BackendPrepareFailed(error)))?;
+            anchor.prepare(&intent.previous, intent).map_err(|error| {
+                self.lock_error(CoordinatorLifecycleError::BackendPrepareFailed(error))
+            })?;
         }
 
         Ok(resolution)
@@ -1034,7 +1042,9 @@ impl CoordinatorLifecycleModel {
             {
                 anchor
                     .commit_pending(intent.transaction_id)
-                    .map_err(|error| self.lock_error(CoordinatorLifecycleError::BackendCommitFailed(error)))?;
+                    .map_err(|error| {
+                        self.lock_error(CoordinatorLifecycleError::BackendCommitFailed(error))
+                    })?;
             }
             RecoveryAction::FinalizeLocalCheckpoint { transaction_id }
                 if transaction_id == intent.transaction_id =>
@@ -1081,7 +1091,9 @@ impl CoordinatorLifecycleModel {
             local_finalized,
             &intent,
         )
-        .map_err(|error| self.lock_error(CoordinatorLifecycleError::OperationCompletionFailed(error)))?;
+        .map_err(|error| {
+            self.lock_error(CoordinatorLifecycleError::OperationCompletionFailed(error))
+        })?;
 
         self.phase = CoordinatorLifecyclePhase::LocalFinalized;
         Ok(())
@@ -2652,11 +2664,7 @@ mod tests {
 
         let candidate = local_candidate(previous, intent);
         assert_eq!(
-            coordinator.record_local_candidate_commit(
-                &anchor,
-                &candidate,
-                Some(WRITER_LEASE)
-            ),
+            coordinator.record_local_candidate_commit(&anchor, &candidate, Some(WRITER_LEASE)),
             Ok(())
         );
         assert_eq!(
@@ -2857,16 +2865,14 @@ mod tests {
 
             let candidate = local_candidate(previous, intent);
             assert_eq!(
-                coordinator.record_local_candidate_commit(
-                    &anchor,
-                    &candidate,
-                    Some(WRITER_LEASE)
-                ),
-                Err(CoordinatorLifecycleError::ReconciliationFailed(match health {
-                    BackendHealth::Unavailable => ReconcileError::BackendUnavailable,
-                    BackendHealth::Untrusted => ReconcileError::BackendUntrusted,
-                    BackendHealth::Healthy => unreachable!(),
-                }))
+                coordinator.record_local_candidate_commit(&anchor, &candidate, Some(WRITER_LEASE)),
+                Err(CoordinatorLifecycleError::ReconciliationFailed(
+                    match health {
+                        BackendHealth::Unavailable => ReconcileError::BackendUnavailable,
+                        BackendHealth::Untrusted => ReconcileError::BackendUntrusted,
+                        BackendHealth::Healthy => unreachable!(),
+                    }
+                ))
             );
             assert_eq!(coordinator.phase(), CoordinatorLifecyclePhase::Locked);
             assert_eq!(coordinator.in_flight_intent(), Some(intent));
@@ -2887,11 +2893,7 @@ mod tests {
         let mut altered = local_candidate(previous, intent);
         altered.evidence_head.digest[0] ^= 1;
         assert_eq!(
-            coordinator.record_local_candidate_commit(
-                &anchor,
-                &altered,
-                Some(WRITER_LEASE)
-            ),
+            coordinator.record_local_candidate_commit(&anchor, &altered, Some(WRITER_LEASE)),
             Err(CoordinatorLifecycleError::ReconciliationFailed(
                 ReconcileError::PendingCandidateHeadMismatch
             ))
@@ -3005,5 +3007,4 @@ mod tests {
             Err(CoordinatorLifecycleError::InvalidLeaseToken)
         );
     }
-
 }
