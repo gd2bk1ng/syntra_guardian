@@ -238,7 +238,7 @@ fn open_directory_beneath(
             // directory descriptors. No unchecked absolute-path fallback.
             let mut current = openat(root, components[0], flags, Mode::empty())?;
             for component in &components[1..] {
-                current = openat(&current, component, flags, Mode::empty())?;
+                current = openat(&current, *component, flags, Mode::empty())?;
             }
             Ok(current)
         }
