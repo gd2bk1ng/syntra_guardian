@@ -81,35 +81,44 @@ It is not used by `DurableStore::open_existing`, RP-service startup, or a
 production coordinator.
 
 - It requires the matching writer-lease guard. It resolves the retained
-  state-directory descriptor through `/proc/self/fd`, then verifies the
-  resolved path's device, inode, owner, and mode against the descriptor before
-  opening SQLite and again after inspection. The resolved path is used because
-  SQLite's `SQLITE_OPEN_NOFOLLOW` rejects the procfs magic-link path itself.
-  Every traversed ancestor was already checked as root/service-owned and not
+  state-directory descriptor through `/proc/self/fd` and verifies the
+  resolved path's device, inode, owner, and mode against the descriptor. Every
+  traversed ancestor was already checked as root/service-owned and not
   group/other-writable when the state-directory descriptor was opened.
-- It requires the active mount to explicitly report `noatime` in
+- It requires the active store mount to explicitly report `noatime` in
   `/proc/self/mountinfo`; unknown, missing, or ambiguous mount information
-  fails closed. The metadata/hash preflight also uses `O_NOATIME`.
-- It opens with `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NO_MUTEX |
-  SQLITE_OPEN_NOFOLLOW`, verifies `sqlite3_db_readonly`, and selects
-  `PRAGMA locking_mode=EXCLUSIVE` before the first WAL access so SQLite does
-  not create or use the WAL shared-memory index. `query_only` is defense in
-  depth, not the read-only guarantee.
+  fails closed. Source files are opened relative to the held directory
+  descriptor with `O_NOFOLLOW | O_NOATIME | O_NONBLOCK`.
+- It copies the main database and WAL (if present) into a uniquely named,
+  mode-`0700` workspace on a verified `tmpfs` mount at `/dev/shm`. The
+  workspace is bounded to 256 MiB and is removed on every exit path. Copying
+  uses descriptor-relative opens, hashes the bytes, and verifies the source
+  inode/metadata again after the copy. The original SHM file is deliberately
+  not copied: SQLite can rebuild its transient WAL index in the private
+  workspace, where any temporary sidecar writes cannot affect the store.
+- SQLite opens only the private snapshot using
+  `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NO_MUTEX | SQLITE_OPEN_NOFOLLOW`.
+  It verifies `sqlite3_db_readonly` and uses `query_only` as defense in depth.
+  It does not use `immutable=1` or force exclusive locking; the latter failed
+  with a read-only connection in the bundled-SQLite tests. SQLite's normal
+  WAL/SHM operations are confined to the private tmpfs snapshot.
 - It runs read-only schema, migration-version, integrity, and foreign-key
   observations. It does not run migrations, bootstrap, checkpoint, or change
   journal/synchronous settings.
 - It hashes the database, WAL, SHM, and lock file before/after, and checks file
   and directory identity, owner, mode, link count, size, atime, mtime, and
-  ctime. A rollback journal causes an explicit recovery-required failure.
+  ctime. Any persistent source change fails closed. A rollback journal causes
+  an explicit recovery-required failure.
 
-The exact read-only/WAL/exclusive-lock interaction is still experimental and
-must pass the bundled-SQLite CI tests for checkpointed and uncheckpointed WAL
-states, existing or absent sidecars, crash recovery, corruption, and lock
-contention. The CI unit test bypasses only the production noatime-mount gate
-to exercise SQLite on the runner filesystem; it does not prove atime neutrality.
-The production entry point remains unavailable on non-`noatime` mounts. The
-module is not integrated with the full evidence/anchor comparison, and its
-observations do not establish rollback resistance. Do not use it in production.
+The snapshot strategy must pass the bundled-SQLite CI tests for checkpointed
+and uncheckpointed WAL states, absent or existing source sidecars, crash
+recovery, corruption, and lock contention. The CI unit tests bypass only the
+production noatime-mount gate; the descriptor-relative source copies still use
+`O_NOATIME` and assert exact source metadata preservation. The production
+entry point remains unavailable on non-`noatime` mounts or when a private
+tmpfs workspace is unavailable/too small. The module is not integrated with
+the full evidence/anchor comparison, and its observations do not establish
+rollback resistance. Do not use it in production.
 
 ## Build
 
