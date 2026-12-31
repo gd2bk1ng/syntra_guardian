@@ -150,6 +150,8 @@ pub enum ModelError {
     InvalidProvisioningIdentity,
     /// Schema version zero is reserved and cannot be provisioned.
     InvalidProvisioningSchema,
+    /// A prior checkpoint has an impossible generation/evidence or zero-schema shape.
+    InvalidCheckpointShape,
 }
 
 /// In-memory model of the backend compare/prepare/commit behavior.
@@ -284,7 +286,22 @@ impl MemoryAnchor {
     }
 }
 
+fn checkpoint_shape_is_valid(checkpoint: Checkpoint) -> bool {
+    if checkpoint.schema_version == 0 {
+        return false;
+    }
+
+    if checkpoint.generation == 0 {
+        checkpoint.evidence_sequence == 0 && checkpoint.evidence_digest == [0; 32]
+    } else {
+        checkpoint.evidence_sequence >= checkpoint.generation
+    }
+}
+
 fn validate_transition(active: Checkpoint, pending: PendingTransition) -> Result<(), ModelError> {
+    if !checkpoint_shape_is_valid(active) {
+        return Err(ModelError::InvalidCheckpointShape);
+    }
     if pending.transaction_id.0 == [0; 16] {
         return Err(ModelError::ZeroTransactionId);
     }
@@ -483,13 +500,9 @@ fn validate_observations(
         return Err(ReconcileError::LocalCheckpointMalformed);
     }
 
-    // Every valid generation starts from the empty genesis (0, 0, zero digest)
-    // and each subsequent transition advances the evidence sequence at least once.
-    if (anchor.active.generation == 0
-        && (anchor.active.evidence_sequence != 0 || anchor.active.evidence_digest != [0; 32]))
-        || (anchor.active.generation > 0
-            && anchor.active.evidence_sequence < anchor.active.generation)
-    {
+    // Validate the active checkpoint and every previous checkpoint embedded in
+    // receipts/markers through the same generation/evidence invariant.
+    if !checkpoint_shape_is_valid(anchor.active) {
         return Err(ReconcileError::MalformedActiveCheckpoint);
     }
 
@@ -1577,6 +1590,84 @@ mod tests {
         assert_eq!(
             reconcile_model(&anchor, &local),
             Err(ReconcileError::MalformedActiveCheckpoint)
+        );
+    }
+
+    #[test]
+    fn committed_receipt_rejects_invalid_previous_checkpoint_shape() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        anchor.prepare(&previous, pending).expect("prepare");
+        anchor
+            .commit_pending(pending.transaction_id)
+            .expect("commit");
+
+        for malformed_case in 0..2 {
+            let mut snapshot = anchor.read_state();
+            let mut receipt = snapshot.last_committed.expect("receipt");
+            match malformed_case {
+                0 => receipt.transition.previous.evidence_digest = [9; 32],
+                1 => receipt.transition.previous.schema_version = 0,
+                _ => unreachable!(),
+            }
+            snapshot.last_committed = Some(receipt);
+            let local = local_at(snapshot.active);
+            let next_intent = transition(snapshot.active, 5);
+
+            assert_eq!(
+                reconcile(BACKEND_ID, ANCHOR_ID, &snapshot, &local),
+                Err(ReconcileError::MalformedCommittedReceipt),
+                "malformed previous checkpoint case {malformed_case}"
+            );
+            assert_eq!(
+                resolve_live_prepare_response(
+                    BACKEND_ID,
+                    ANCHOR_ID,
+                    &snapshot,
+                    &local,
+                    &next_intent
+                ),
+                Err(LivePrepareError::InvalidObservation(
+                    ReconcileError::MalformedCommittedReceipt
+                )),
+                "live resolver malformed previous checkpoint case {malformed_case}"
+            );
+            assert_eq!(
+                verify_operation_complete_for_success(
+                    BACKEND_ID,
+                    ANCHOR_ID,
+                    &snapshot,
+                    &local,
+                    &pending
+                ),
+                Err(OperationCompletionError::ReconciliationFailed(
+                    ReconcileError::MalformedCommittedReceipt
+                )),
+                "completion gate malformed previous checkpoint case {malformed_case}"
+            );
+        }
+    }
+
+    #[test]
+    fn local_pending_marker_rejects_invalid_previous_checkpoint_shape() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        anchor.prepare(&previous, pending).expect("prepare");
+        anchor
+            .commit_pending(pending.transaction_id)
+            .expect("commit");
+
+        let mut local = local_at(previous);
+        local.evidence_head = EvidenceHead::from_checkpoint(pending.candidate);
+        let mut malformed_marker = pending;
+        malformed_marker.previous.evidence_digest[0] ^= 1;
+        local.pending_marker = Some(malformed_marker);
+
+        assert_eq!(
+            reconcile_model(&anchor, &local),
+            Err(ReconcileError::MalformedLocalPendingMarker)
         );
     }
 
