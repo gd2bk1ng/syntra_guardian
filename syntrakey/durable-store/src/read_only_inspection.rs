@@ -643,8 +643,9 @@ fn read_be_u32(bytes: &[u8]) -> u32 {
 }
 
 fn checksum_words(bytes: &[u8], little_endian: bool, mut sum0: u32, mut sum1: u32) -> (u32, u32) {
-    debug_assert_eq!(bytes.len() % 8, 0);
-    for pair in bytes.chunks_exact(8) {
+    let (pairs, remainder) = bytes.as_chunks::<8>();
+    debug_assert!(remainder.is_empty());
+    for pair in pairs {
         let a = [pair[0], pair[1], pair[2], pair[3]];
         let b = [pair[4], pair[5], pair[6], pair[7]];
         let word0 = if little_endian {
