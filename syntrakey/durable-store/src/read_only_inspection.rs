@@ -96,10 +96,7 @@ impl Display for ReadOnlyInspectionError {
 
 impl Error for ReadOnlyInspectionError {}
 
-fn sqlite_failure(
-    operation: &'static str,
-    error: rusqlite::Error,
-) -> ReadOnlyInspectionError {
+fn sqlite_failure(operation: &'static str, error: rusqlite::Error) -> ReadOnlyInspectionError {
     ReadOnlyInspectionError::Sqlite(format!("{operation}: {error}"))
 }
 
@@ -863,13 +860,15 @@ mod tests {
         )
         .expect("restrict SHM sidecar");
         let lease = store.lease();
-        let before = capture_snapshot(&store.directory).expect("capture sidecars before inspection");
+        let before =
+            capture_snapshot(&store.directory).expect("capture sidecars before inspection");
         let result = inspect_inner(&store.directory, &lease, false);
         assert!(
             result.is_err(),
             "the intentionally invalid WAL fixture must fail closed"
         );
-        let after = capture_snapshot(&store.directory).expect("capture sidecars after inspection");
+        let after =
+            capture_snapshot(&store.directory).expect("capture sidecars after inspection");
         assert!(
             snapshots_equal(&before, &after, false),
             "inspection must not alter sidecar content or non-atime metadata"
