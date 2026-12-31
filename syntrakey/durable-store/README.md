@@ -93,12 +93,13 @@ production coordinator.
   `openat` with `O_NOFOLLOW | O_NOATIME | O_NONBLOCK`.
 - It copies only the main database and WAL (when present) into a uniquely
   named, private mode-`0700` workspace on a verified `tmpfs` mount at
-  `/dev/shm`. The combined copy is bounded to 256 MiB and the workspace is
-  removed on every exit path. The copy operation verifies each source file's
-  identity and SHA-256 against the pre-inspection snapshot. The original SHM
-  file is not copied; SQLite rebuilds its transient WAL index in the private
-  workspace, where WAL-index and temporary-sidecar writes cannot affect the
-  source store.
+  `/dev/shm`. The combined copy is bounded to 256 MiB. On ordinary return and
+  unwinding paths, cleanup is explicit and required; a cleanup failure makes
+  inspection fail closed, with `Drop` providing a final best-effort fallback.
+  The copy operation verifies each source file's identity and SHA-256 against
+  the pre-inspection snapshot. The original SHM file is not copied; SQLite
+  rebuilds its transient WAL index in the private workspace, where WAL-index
+  and temporary-sidecar writes cannot affect the source store.
 - SQLite opens only the private snapshot with
   `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_NO_MUTEX | SQLITE_OPEN_NOFOLLOW`.
   It verifies `sqlite3_db_readonly` and sets `query_only` as defense in depth.
@@ -121,6 +122,12 @@ production noatime-mount gate; source copies still use `O_NOATIME` and assert
 exact source metadata preservation. The production entry point remains
 unavailable on non-`noatime` mounts, where `/dev/shm` is not a verified
 `tmpfs`, or where the 256 MiB snapshot bound/tmpfs capacity is insufficient.
+Abrupt termination (for example, forced process kill or power loss) can bypass
+Rust cleanup and leave a stale private directory in tmpfs. A production
+integrator must provide a safe, race-resistant stale-workspace cleanup policy
+that distinguishes active inspections from abandoned snapshots. Tmpfs pages
+may also be swapped by the host; production requires an explicit encrypted-
+swap/no-swap confidentiality policy. Neither requirement is implemented here.
 The module is not integrated with the full evidence/anchor comparison, and
 its observations do not establish rollback resistance. Do not use it in
 production.
