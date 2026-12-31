@@ -867,8 +867,7 @@ mod tests {
             result.is_err(),
             "the intentionally invalid WAL fixture must fail closed"
         );
-        let after =
-            capture_snapshot(&store.directory).expect("capture sidecars after inspection");
+        let after = capture_snapshot(&store.directory).expect("capture sidecars after inspection");
         assert!(
             snapshots_equal(&before, &after, false),
             "inspection must not alter sidecar content or non-atime metadata"
