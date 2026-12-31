@@ -1635,11 +1635,7 @@ mod tests {
             );
             assert_eq!(
                 verify_operation_complete_for_success(
-                    BACKEND_ID,
-                    ANCHOR_ID,
-                    &snapshot,
-                    &local,
-                    &pending
+                    BACKEND_ID, ANCHOR_ID, &snapshot, &local, &pending
                 ),
                 Err(OperationCompletionError::ReconciliationFailed(
                     ReconcileError::MalformedCommittedReceipt
