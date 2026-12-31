@@ -4,7 +4,7 @@
 **Checkpoint:** 2026-12-30 (America/Toronto).
 **Current Guardian `main` baseline:** `1529f599f85a69f8d2807d1fe24ca4c9fee2b44c`.
 **Original reviewed model source blob:** `ec453d200c962af95e874b21febf42097c6bf20c` (PR #181).
-**Hardened model source blob:** `a56ca064182765a2e5719dab716b32fc8c89d405` (current `main`).
+**PR #186 hardened model source blob:** `a56ca064182765a2e5719dab716b32fc8c89d405`. **Latest main model source blob after PR #195:** `1da1e785ee237c6c772c0f0eb5ef9ed70e93e2b4`.
 **Corrective implementation:** PR #186 exact head `919d7e3d174ec3b9038f5cd1c6508aca9a21617a`, merged at `a08f311ab22d8189641b890f413abbdf3dffd302`.
 **Scope:** static source/protocol review and model-level follow-up. No local checkout, TPM command, counter/NV operation, service startup, package installation, or hardware mutation was performed.
 
