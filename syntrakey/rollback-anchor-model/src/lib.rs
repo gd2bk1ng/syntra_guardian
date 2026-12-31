@@ -695,6 +695,53 @@ pub fn resolve_live_prepare_response(
     }
 }
 
+/// Errors when proving that one exact mutation is fully committed and locally finalized.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OperationCompletionError {
+    /// The expected mutation is not a valid next transition.
+    InvalidExpectedIntent(ModelError),
+    /// Anchor/local readback failed reconciliation.
+    ReconciliationFailed(ReconcileError),
+    /// Startup/recovery still requires an explicit step before completion.
+    RecoveryRequired(RecoveryAction),
+    /// No committed receipt exists for the expected exact intent.
+    MissingCommittedReceipt,
+    /// A committed receipt exists, but it is not the exact expected intent.
+    CommittedIntentMismatch,
+}
+
+/// Verify the exact operation is committed, read back, and locally finalized.
+///
+/// `OpenNormally` alone proves that the current store matches the active anchor;
+/// it does not prove that this particular request was the operation committed.
+/// This gate additionally requires the complete retained receipt to equal the
+/// exact expected intent. A real coordinator must call this while it still
+/// holds the exclusive writer lease and before returning success. It does not
+/// issue authorization or perform an external side effect.
+pub fn verify_operation_complete_for_success(
+    expected_backend_identity: BackendIdentity,
+    expected_anchor_id: AnchorId,
+    anchor: &AnchorSnapshot,
+    local: &LocalStoreSnapshot,
+    expected_intent: &PendingTransition,
+) -> Result<(), OperationCompletionError> {
+    validate_transition(expected_intent.previous, *expected_intent)
+        .map_err(OperationCompletionError::InvalidExpectedIntent)?;
+
+    match reconcile(expected_backend_identity, expected_anchor_id, anchor, local)
+        .map_err(OperationCompletionError::ReconciliationFailed)?
+    {
+        RecoveryAction::OpenNormally => {}
+        recovery => return Err(OperationCompletionError::RecoveryRequired(recovery)),
+    }
+
+    match anchor.last_committed {
+        Some(receipt) if receipt.transition == *expected_intent => Ok(()),
+        Some(_) => Err(OperationCompletionError::CommittedIntentMismatch),
+        None => Err(OperationCompletionError::MissingCommittedReceipt),
+    }
+}
+
 fn is_zero(bytes: &[u8]) -> bool {
     bytes.iter().all(|byte| *byte == 0)
 }
@@ -1665,6 +1712,178 @@ mod tests {
             Err(LivePrepareError::InvalidObservation(
                 ReconcileError::MalformedCommittedReceipt
             ))
+        );
+    }
+
+    #[test]
+    fn startup_recovery_matches_each_committed_crash_boundary() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        let local_initial = local_at(previous);
+
+        // Before prepare, the old store and active anchor are consistent.
+        assert_eq!(
+            reconcile_model(&anchor, &local_initial),
+            Ok(RecoveryAction::OpenNormally),
+            "before prepare"
+        );
+
+        // After durable prepare but before SQLite commits, uncommitted local
+        // domain/evidence changes are not visible in the recovered snapshot.
+        anchor.prepare(&previous, pending).expect("prepare");
+        assert_eq!(
+            reconcile_model(&anchor, &local_initial),
+            Ok(RecoveryAction::OfflineRecoveryRequired {
+                transaction_id: pending.transaction_id
+            }),
+            "after prepare / before local commit"
+        );
+
+        // A committed SQLite candidate is represented by both the exact local
+        // marker and candidate evidence head, while metadata remains at previous.
+        let mut local_candidate = local_at(previous);
+        local_candidate.evidence_head = EvidenceHead::from_checkpoint(pending.candidate);
+        local_candidate.pending_marker = Some(pending);
+        assert_eq!(
+            reconcile_model(&anchor, &local_candidate),
+            Ok(RecoveryAction::CommitAnchorPending {
+                transaction_id: pending.transaction_id
+            }),
+            "after SQLite commit / before anchor commit"
+        );
+
+        // Anchor commit may have succeeded even if its response was lost.
+        // Readback with the retained exact receipt requires local finalization.
+        anchor
+            .commit_pending(pending.transaction_id)
+            .expect("commit pending");
+        assert_eq!(
+            reconcile_model(&anchor, &local_candidate),
+            Ok(RecoveryAction::FinalizeLocalCheckpoint {
+                transaction_id: pending.transaction_id
+            }),
+            "after anchor commit / before local finalization"
+        );
+
+        // SQLite finalization is one atomic transaction. A mixed view is not a
+        // valid recovery state and must not be opened.
+        let mut partial_finalization = local_candidate;
+        partial_finalization.metadata_checkpoint = pending.candidate;
+        assert_eq!(
+            reconcile_model(&anchor, &partial_finalization),
+            Err(ReconcileError::PendingMarkerMismatch),
+            "inconsistent partial finalization"
+        );
+
+        // After atomic finalization and final readback, normal open is permitted.
+        let local_finalized = local_at(pending.candidate);
+        assert_eq!(
+            reconcile_model(&anchor, &local_finalized),
+            Ok(RecoveryAction::OpenNormally),
+            "after local finalization / before success return"
+        );
+    }
+
+    #[test]
+    fn success_gate_requires_exact_receipt_and_finalized_local_checkpoint() {
+        let mut anchor = provisioned();
+        let previous = genesis(&anchor);
+        let pending = transition(previous, 4);
+        let local_initial = local_at(previous);
+
+        assert_eq!(
+            verify_operation_complete_for_success(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local_initial,
+                &pending
+            ),
+            Err(OperationCompletionError::MissingCommittedReceipt),
+            "consistent old state is not proof this operation committed"
+        );
+
+        anchor.prepare(&previous, pending).expect("prepare");
+        assert_eq!(
+            verify_operation_complete_for_success(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local_initial,
+                &pending
+            ),
+            Err(OperationCompletionError::RecoveryRequired(
+                RecoveryAction::OfflineRecoveryRequired {
+                    transaction_id: pending.transaction_id
+                }
+            )),
+            "pending anchor is not success"
+        );
+
+        let mut local_candidate = local_at(previous);
+        local_candidate.evidence_head = EvidenceHead::from_checkpoint(pending.candidate);
+        local_candidate.pending_marker = Some(pending);
+        assert_eq!(
+            verify_operation_complete_for_success(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local_candidate,
+                &pending
+            ),
+            Err(OperationCompletionError::RecoveryRequired(
+                RecoveryAction::CommitAnchorPending {
+                    transaction_id: pending.transaction_id
+                }
+            )),
+            "local commit without anchor commit is not success"
+        );
+
+        anchor
+            .commit_pending(pending.transaction_id)
+            .expect("commit pending");
+        assert_eq!(
+            verify_operation_complete_for_success(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local_candidate,
+                &pending
+            ),
+            Err(OperationCompletionError::RecoveryRequired(
+                RecoveryAction::FinalizeLocalCheckpoint {
+                    transaction_id: pending.transaction_id
+                }
+            )),
+            "anchor commit without local finalization is not success"
+        );
+
+        let local_finalized = local_at(pending.candidate);
+        assert_eq!(
+            verify_operation_complete_for_success(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local_finalized,
+                &pending
+            ),
+            Ok(()),
+            "only the exact committed receipt plus finalized local checkpoint permits success"
+        );
+
+        let mut altered = pending;
+        altered.batch_digest[0] ^= 1;
+        assert_eq!(
+            verify_operation_complete_for_success(
+                BACKEND_ID,
+                ANCHOR_ID,
+                &anchor.read_state(),
+                &local_finalized,
+                &altered
+            ),
+            Err(OperationCompletionError::CommittedIntentMismatch),
+            "receipt must match the complete intent"
         );
     }
 
