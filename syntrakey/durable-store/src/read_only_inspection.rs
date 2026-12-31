@@ -642,12 +642,7 @@ fn read_be_u32(bytes: &[u8]) -> u32 {
     u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
 
-fn checksum_words(
-    bytes: &[u8],
-    little_endian: bool,
-    mut sum0: u32,
-    mut sum1: u32,
-) -> (u32, u32) {
+fn checksum_words(bytes: &[u8], little_endian: bool, mut sum0: u32, mut sum1: u32) -> (u32, u32) {
     debug_assert_eq!(bytes.len() % 8, 0);
     for pair in bytes.chunks_exact(8) {
         let a = [pair[0], pair[1], pair[2], pair[3]];
@@ -746,8 +741,7 @@ fn validate_wal_snapshot(
         wal.read_exact(&mut frame_header)
             .map_err(|_| ReadOnlyInspectionError::InvalidWalFile)?;
 
-        if read_be_u32(&frame_header[8..12]) != salt1
-            || read_be_u32(&frame_header[12..16]) != salt2
+        if read_be_u32(&frame_header[8..12]) != salt1 || read_be_u32(&frame_header[12..16]) != salt2
         {
             // Frames from an earlier WAL cycle may remain after a checkpoint.
             // SQLite stops at the first frame whose salts do not match.
@@ -761,8 +755,7 @@ fn validate_wal_snapshot(
             .map_err(|_| ReadOnlyInspectionError::InvalidWalFile)?;
         (sum0, sum1) = checksum_words(&frame_header[..8], little_endian, sum0, sum1);
         (sum0, sum1) = checksum_words(&page, little_endian, sum0, sum1);
-        if read_be_u32(&frame_header[16..20]) != sum0
-            || read_be_u32(&frame_header[20..24]) != sum1
+        if read_be_u32(&frame_header[16..20]) != sum0 || read_be_u32(&frame_header[20..24]) != sum1
         {
             return Err(ReadOnlyInspectionError::InvalidWalFile);
         }
@@ -1187,7 +1180,9 @@ mod tests {
             fs::set_permissions(&sidecar, fs::Permissions::from_mode(0o600))
                 .expect("restrict crash-left sidecar");
         }
-        let wal_path = store.state_path().join(format!("{DATABASE_FILE}{WAL_SUFFIX}"));
+        let wal_path = store
+            .state_path()
+            .join(format!("{DATABASE_FILE}{WAL_SUFFIX}"));
         let mut wal = OpenOptions::new()
             .write(true)
             .open(&wal_path)
@@ -1205,7 +1200,8 @@ mod tests {
             inspect_inner(&store.directory, &lease, true),
             Err(ReadOnlyInspectionError::InvalidWalFile)
         );
-        let after = capture_snapshot(&store.directory).expect("capture WAL after failed inspection");
+        let after =
+            capture_snapshot(&store.directory).expect("capture WAL after failed inspection");
         assert!(snapshots_equal(&before, &after, true));
     }
 
