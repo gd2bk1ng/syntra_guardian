@@ -142,7 +142,7 @@ The local pending marker is recovery metadata, not authorization evidence. It mu
 13. Read back the anchor. Require that its active checkpoint equals the candidate exactly and that no pending transition remains.
 14. In a new SQLite transaction, finalize local checkpoint metadata to the new active anchor generation and clear/close the local pending marker. This metadata-only finalization must be idempotent.
 15. Read back the local checkpoint and evidence head one final time. Require exact equality with the anchor.
-16. Only now return success to the coordinator. No grant or side effect is implied by this store result; separate authorization and approval gates still apply.
+16. Only now return success to the coordinator. The coordinator must verify that the exact retained committed receipt equals this operation's complete pending intent and that the local checkpoint/evidence head are finalized at the candidate; `OpenNormally` alone proves store consistency, not completion of this particular request. No grant or side effect is implied by this store result; separate authorization and approval gates still apply.
 
 If any step fails or has an ambiguous result, the service enters a locked state and performs only read-only reconciliation. It must not start another mutation or serve a security-sensitive read using unresolved state.
 
