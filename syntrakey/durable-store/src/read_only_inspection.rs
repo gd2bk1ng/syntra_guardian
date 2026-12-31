@@ -43,6 +43,7 @@ pub(crate) enum ReadOnlyInspectionError {
     InvalidWalFile,
     NonWalDatabase,
     ScratchUnavailable,
+    ScratchCleanupFailed,
     SnapshotTooLarge,
     NotReadOnly,
     MigrationTableMissing,
@@ -80,6 +81,9 @@ impl Display for ReadOnlyInspectionError {
             }
             Self::ScratchUnavailable => {
                 formatter.write_str("private tmpfs inspection workspace is unavailable")
+            }
+            Self::ScratchCleanupFailed => {
+                formatter.write_str("private tmpfs inspection workspace cleanup failed")
             }
             Self::SnapshotTooLarge => formatter
                 .write_str("database and WAL exceed the bounded tmpfs inspection snapshot limit"),
@@ -501,6 +505,7 @@ fn mount_fstype(path: &Path, mountinfo: &str) -> Option<String> {
 
 struct InspectionScratchDirectory {
     path: PathBuf,
+    cleanup_complete: bool,
 }
 
 impl InspectionScratchDirectory {
@@ -537,7 +542,10 @@ impl InspectionScratchDirectory {
                         let _ = fs::remove_dir_all(&path);
                         return Err(ReadOnlyInspectionError::ScratchUnavailable);
                     }
-                    return Ok(Self { path });
+                    return Ok(Self {
+                        path,
+                        cleanup_complete: false,
+                    });
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(_) => return Err(ReadOnlyInspectionError::ScratchUnavailable),
@@ -548,9 +556,30 @@ impl InspectionScratchDirectory {
     }
 }
 
+impl InspectionScratchDirectory {
+    fn cleanup(&mut self) -> Result<(), ReadOnlyInspectionError> {
+        if self.cleanup_complete {
+            return Ok(());
+        }
+        match fs::remove_dir_all(&self.path) {
+            Ok(()) => {
+                self.cleanup_complete = true;
+                Ok(())
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                self.cleanup_complete = true;
+                Ok(())
+            }
+            Err(_) => Err(ReadOnlyInspectionError::ScratchCleanupFailed),
+        }
+    }
+}
+
 impl Drop for InspectionScratchDirectory {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        if !self.cleanup_complete {
+            let _ = fs::remove_dir_all(&self.path);
+        }
     }
 }
 
@@ -776,47 +805,59 @@ fn inspect_inner(
     let directory_path = proc_fd_path(directory)?;
     let before = capture_snapshot(directory)?;
     let result = (|| {
-        let scratch = InspectionScratchDirectory::create()?;
-        let database_path = scratch.path.join(DATABASE_FILE);
-        let mut remaining = MAX_INSPECTION_SNAPSHOT_BYTES;
-        let database_size = u64::try_from(before.database.metadata.size)
-            .map_err(|_| ReadOnlyInspectionError::UnsafeStoreFile)?;
-        if database_size > remaining {
-            return Err(ReadOnlyInspectionError::SnapshotTooLarge);
-        }
-        remaining -= database_size;
-        copy_snapshot_file_to_scratch(directory, DATABASE_FILE, &before.database, &database_path)?;
-
-        if let Some(wal) = &before.wal {
-            let wal_size = u64::try_from(wal.metadata.size)
+        let mut scratch = InspectionScratchDirectory::create()?;
+        let inspection_result = (|| {
+            let database_path = scratch.path.join(DATABASE_FILE);
+            let mut remaining = MAX_INSPECTION_SNAPSHOT_BYTES;
+            let database_size = u64::try_from(before.database.metadata.size)
                 .map_err(|_| ReadOnlyInspectionError::UnsafeStoreFile)?;
-            if wal_size > remaining {
+            if database_size > remaining {
                 return Err(ReadOnlyInspectionError::SnapshotTooLarge);
             }
-            let wal_path = scratch.path.join(format!("{DATABASE_FILE}{WAL_SUFFIX}"));
+            remaining -= database_size;
             copy_snapshot_file_to_scratch(
                 directory,
-                &format!("{DATABASE_FILE}{WAL_SUFFIX}"),
-                wal,
-                &wal_path,
+                DATABASE_FILE,
+                &before.database,
+                &database_path,
             )?;
-            validate_wal_snapshot(&database_path, &wal_path)?;
-        }
 
-        let opened = Connection::open_with_flags(
-            database_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX
-                | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-        );
-        match opened {
-            Err(error) => Err(sqlite_failure("open read-only SQLite snapshot", error)),
-            Ok(connection) => {
-                let observed = inspect_connection(&connection);
-                drop(connection);
-                observed
+            if let Some(wal) = &before.wal {
+                let wal_size = u64::try_from(wal.metadata.size)
+                    .map_err(|_| ReadOnlyInspectionError::UnsafeStoreFile)?;
+                if wal_size > remaining {
+                    return Err(ReadOnlyInspectionError::SnapshotTooLarge);
+                }
+                let wal_path = scratch.path.join(format!("{DATABASE_FILE}{WAL_SUFFIX}"));
+                copy_snapshot_file_to_scratch(
+                    directory,
+                    &format!("{DATABASE_FILE}{WAL_SUFFIX}"),
+                    wal,
+                    &wal_path,
+                )?;
+                validate_wal_snapshot(&database_path, &wal_path)?;
             }
-        }
+
+            let opened = Connection::open_with_flags(
+                database_path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                    | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+            );
+            match opened {
+                Err(error) => Err(sqlite_failure("open read-only SQLite snapshot", error)),
+                Ok(connection) => {
+                    let observed = inspect_connection(&connection);
+                    drop(connection);
+                    observed
+                }
+            }
+        })();
+
+        // Do not report a successful observation (or a normal failure) while
+        // the private snapshot may still contain credential-bearing state.
+        scratch.cleanup()?;
+        inspection_result
     })();
 
     let current_directory_path = proc_fd_path(directory)?;
@@ -1064,6 +1105,29 @@ mod tests {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
+    }
+
+    #[test]
+    fn scratch_workspace_is_removed_by_explicit_cleanup() {
+        let mut scratch = InspectionScratchDirectory::create().expect("create scratch workspace");
+        let scratch_path = scratch.path.clone();
+        let secret_path = scratch_path.join("fixture");
+        fs::write(&secret_path, b"private fixture bytes").expect("write scratch fixture");
+
+        scratch.cleanup().expect("remove scratch workspace");
+        assert!(!scratch_path.exists(), "scratch workspace must be removed");
+        scratch.cleanup().expect("cleanup must be idempotent");
+    }
+
+    #[test]
+    fn scratch_workspace_drop_is_a_cleanup_fallback() {
+        let scratch = InspectionScratchDirectory::create().expect("create scratch workspace");
+        let scratch_path = scratch.path.clone();
+        fs::write(scratch_path.join("fixture"), b"private fixture bytes")
+            .expect("write scratch fixture");
+        drop(scratch);
+
+        assert!(!scratch_path.exists(), "drop must attempt scratch cleanup");
     }
 
     #[test]
