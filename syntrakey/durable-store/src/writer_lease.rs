@@ -301,7 +301,7 @@ fn validate_lock_file(
         || stat.st_uid != geteuid().as_raw()
         || stat.st_nlink != 1
         || stat.st_size != 0
-        || stat.st_dev as u64 != directory_identity.device
+        || stat.st_dev != directory_identity.device
         || mode.as_raw_mode() != LOCK_FILE_MODE
     {
         return Err(WriterLeaseError::UnsafeLockFile);
@@ -311,8 +311,8 @@ fn validate_lock_file(
 
 fn identity(stat: &rustix::fs::Stat) -> FileIdentity {
     FileIdentity {
-        device: stat.st_dev as u64,
-        inode: stat.st_ino as u64,
+        device: stat.st_dev,
+        inode: stat.st_ino,
     }
 }
 
