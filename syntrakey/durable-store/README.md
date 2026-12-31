@@ -32,6 +32,36 @@ This is not yet a production authorization store. The authentication commit does
 
 A successful SQLite integrity check and the unkeyed evidence/snapshot checks do not prove freshness or anti-rollback. Migration v4's first snapshot for a pre-v4 credential is a baseline of the state present at migration time; it does not retroactively prove that the legacy BLOB was authentic before upgrade. Existing credentials should be validated through an independently trusted process before being treated as trusted after migration when tampering is plausible. A database writer able to replace the full database and recompute its unkeyed chain remains outside this protection. WAL/FULL settings do not by themselves prove power-loss durability on every filesystem or storage device. Supported filesystem validation and crash/power-loss testing remain separate gates.
 
+## Linux writer-lease prototype (not integrated)
+
+The private `src/writer_lease.rs` module is an isolated prototype for the first
+process-wide writer-lease slice. It is not used by `DurableStore`, the RP service,
+or a production coordinator.
+
+- It opens the service state directory beneath a caller-supplied trusted root
+  directory descriptor, preferring `openat2` with beneath/no-symlink resolution
+  and using a component-by-component `openat` fallback only when the syscall is
+  unavailable.
+- A separate provisioning function creates `.syntrakey.writer.lock` with
+  exclusive-create semantics. It never modifies an existing entry and syncs the
+  created file and containing directory.
+- Runtime acquisition never creates, truncates, chmods, repairs, or replaces the
+  lock file. It requires the existing regular-file inode to have the expected
+  owner, exact private mode, one link, zero length, and the same device as the
+  state directory. It opens with `O_NOATIME` and takes a nonblocking exclusive
+  `flock`.
+- The non-cloneable guard owns the only descriptor and releases the lock when
+  dropped. A process must not fork while a guard is alive; `CLOEXEC` prevents
+  inheritance across exec but does not change fork semantics.
+- Linux-only tests cover provisioning, non-replacement, same-process and
+  cross-process contention, process-death release, path/file tampering, and
+  lock-file timestamp stability.
+
+The caller-supplied root descriptor is a trust boundary and must already refer
+ to a trusted directory. The prototype does not yet integrate the guard into
+the SQLite open path or enforce whole-coordinator ownership. It is not a
+production readiness or rollback-resistance claim.
+
 ## Build
 
 Run from this directory:
