@@ -38,10 +38,14 @@ The private `src/writer_lease.rs` module is an isolated prototype for the first
 process-wide writer-lease slice. It is not used by `DurableStore`, the RP service,
 or a production coordinator.
 
-- It opens the service state directory beneath a caller-supplied trusted root
+- It opens each path component relative to the previously validated
   directory descriptor, preferring `openat2` with beneath/no-symlink resolution
   and using a component-by-component `openat` fallback only when the syscall is
-  unavailable.
+  unavailable. The trusted-root descriptor and every traversed directory must
+  be owned by root or the effective service UID and must not be group/other
+  writable. The final state directory must still be service-owned mode `0700`.
+  Writable or differently owned ancestors fail closed, preventing an
+  untrusted principal from replacing a path component after validation.
 - A separate provisioning function creates `.syntrakey.writer.lock` with
   exclusive-create semantics. It never modifies an existing entry and syncs the
   created file and containing directory.
