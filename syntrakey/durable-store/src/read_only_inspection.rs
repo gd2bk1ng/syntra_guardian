@@ -96,6 +96,13 @@ impl Display for ReadOnlyInspectionError {
 
 impl Error for ReadOnlyInspectionError {}
 
+fn sqlite_failure(
+    operation: &'static str,
+    error: rusqlite::Error,
+) -> ReadOnlyInspectionError {
+    ReadOnlyInspectionError::Sqlite(format!("{operation}: {error}"))
+}
+
 /// Immutable local observations. This is not a rollback or freshness proof.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ObservedStoreState {
@@ -468,7 +475,7 @@ fn inspect_inner(
     );
 
     let result = match opened {
-        Err(error) => Err(ReadOnlyInspectionError::Sqlite(error.to_string())),
+        Err(error) => Err(sqlite_failure("open read-only SQLite database", error)),
         Ok(connection) => {
             let observed = inspect_connection(&connection);
             drop(connection);
@@ -492,7 +499,7 @@ fn inspect_connection(
 ) -> Result<ObservedStoreState, ReadOnlyInspectionError> {
     if !connection
         .is_readonly("main")
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?
+        .map_err(|error| sqlite_failure("sqlite3_db_readonly", error))?
     {
         return Err(ReadOnlyInspectionError::NotReadOnly);
     }
@@ -501,40 +508,40 @@ fn inspect_connection(
     // before first WAL access tells SQLite not to create or use the SHM index.
     let locking_mode: String = connection
         .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |row| row.get(0))
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("PRAGMA locking_mode=EXCLUSIVE", error))?;
     if !locking_mode.eq_ignore_ascii_case("exclusive") {
         return Err(ReadOnlyInspectionError::ExclusiveLockingUnavailable);
     }
 
     connection
         .pragma_update(None, "query_only", true)
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("set PRAGMA query_only", error))?;
     let query_only: i64 = connection
         .query_row("PRAGMA query_only", [], |row| row.get(0))
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("read PRAGMA query_only", error))?;
     if query_only != 1 {
         return Err(ReadOnlyInspectionError::NotReadOnly);
     }
 
     let journal_mode: String = connection
         .query_row("PRAGMA journal_mode", [], |row| row.get(0))
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("read PRAGMA journal_mode", error))?;
     if !journal_mode.eq_ignore_ascii_case("wal") {
         return Err(ReadOnlyInspectionError::NonWalDatabase);
     }
 
     let sqlite_version: String = connection
         .query_row("SELECT sqlite_version()", [], |row| row.get(0))
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("read sqlite_version", error))?;
     let schema_version: i64 = connection
         .query_row("PRAGMA schema_version", [], |row| row.get(0))
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("read PRAGMA schema_version", error))?;
     let user_version: i64 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("read PRAGMA user_version", error))?;
     let application_id: i64 = connection
         .query_row("PRAGMA application_id", [], |row| row.get(0))
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("read PRAGMA application_id", error))?;
 
     let migration_table: Option<i64> = connection
         .query_row(
@@ -543,7 +550,7 @@ fn inspect_connection(
             |row| row.get(0),
         )
         .optional()
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("read schema_migrations table", error))?;
     if migration_table.is_none() {
         return Err(ReadOnlyInspectionError::MigrationTableMissing);
     }
@@ -553,16 +560,16 @@ fn inspect_connection(
             [],
             |row| row.get(0),
         )
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("read schema migration version", error))?;
 
     let mut integrity_statement = connection
         .prepare("PRAGMA integrity_check")
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("prepare PRAGMA integrity_check", error))?;
     let integrity_rows = integrity_statement
         .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?
+        .map_err(|error| sqlite_failure("query PRAGMA integrity_check", error))?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("read PRAGMA integrity_check rows", error))?;
     drop(integrity_statement);
     if integrity_rows.as_slice() != ["ok"] {
         return Err(ReadOnlyInspectionError::IntegrityFailure);
@@ -570,13 +577,13 @@ fn inspect_connection(
 
     let mut foreign_key_statement = connection
         .prepare("PRAGMA foreign_key_check")
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("prepare PRAGMA foreign_key_check", error))?;
     let mut foreign_key_rows = foreign_key_statement
         .query([])
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?;
+        .map_err(|error| sqlite_failure("query PRAGMA foreign_key_check", error))?;
     let has_foreign_key_violation = foreign_key_rows
         .next()
-        .map_err(|error| ReadOnlyInspectionError::Sqlite(error.to_string()))?
+        .map_err(|error| sqlite_failure("read PRAGMA foreign_key_check row", error))?
         .is_some();
     drop(foreign_key_rows);
     drop(foreign_key_statement);
@@ -856,10 +863,17 @@ mod tests {
         )
         .expect("restrict SHM sidecar");
         let lease = store.lease();
-        let before = capture_snapshot(&store.directory);
-        let _ = inspect_inner(&store.directory, &lease, false);
-        let after = capture_snapshot(&store.directory);
-        assert_eq!(before, after);
+        let before = capture_snapshot(&store.directory).expect("capture sidecars before inspection");
+        let result = inspect_inner(&store.directory, &lease, false);
+        assert!(
+            result.is_err(),
+            "the intentionally invalid WAL fixture must fail closed"
+        );
+        let after = capture_snapshot(&store.directory).expect("capture sidecars after inspection");
+        assert!(
+            snapshots_equal(&before, &after, false),
+            "inspection must not alter sidecar content or non-atime metadata"
+        );
     }
 
     #[test]
