@@ -619,11 +619,8 @@ mod tests {
     #[test]
     fn trusted_root_must_not_be_group_or_other_writable() {
         let directory = TestDirectory::new();
-        fs::set_permissions(
-            &directory.path,
-            fs::Permissions::from_mode(0o720),
-        )
-        .expect("make trusted root group-writable");
+        fs::set_permissions(&directory.path, fs::Permissions::from_mode(0o720))
+            .expect("make trusted root group-writable");
         let root = File::open(&directory.path).expect("open root");
         assert!(matches!(
             StateDirectory::open(&root, "state"),
