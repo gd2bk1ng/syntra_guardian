@@ -88,7 +88,11 @@ The model's `WriterLeaseToken` remains useful for deterministic lifecycle tests 
 8. Read the existing SQLite version, journal mode, schema version, store identity, schema migration checksums, pending marker, finalized checkpoint, operation-result records (if later implemented), and evidence/snapshot state. Run `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, and deterministic evidence/snapshot verification using SELECT-only code.
 9. Return an immutable `ObservedStoreState` value with the full checkpoint tuple and explicit limitations. It is not itself trusted freshness proof; compare it against the independently authenticated anchor while the same writer lease remains held.
 10. Do not return a writable `DurableStore` handle until the anchor/protocol layer has approved the exact next action. If migration is required, migration must be an anchored transition; normal startup inspection cannot run it.
-11. Close the inspection connection without changing any source file, sidecar, lock-file contents, permissions, timestamps, or directory entries.
+11. Close the inspection connection without changing any database/WAL/SHM/journal/lock-file contents, file or directory entries, inode identity, ownership, permissions, link count, size, modification time, or status-change time.
+
+
+
+Strict timestamp neutrality includes access time (`atime`), not only database contents or modification time. Ordinary read-only opens may still update atime depending on mount policy (for example, `relatime` or `strictatime`). To satisfy the no-atime-change requirement, the state directory and all SQLite sidecars must be on a verified `noatime` mount, or every relevant lock-file and SQLite VFS open must use a tested `O_NOATIME` path with the exact service UID and bundled SQLite build. The standard `SQLITE_OPEN_READONLY` flag alone is not evidence of atime neutrality. Do not attempt to restore timestamps after inspection; if the atime-preserving path is unavailable or cannot be verified, return `InspectionUnavailable` rather than silently weakening the non-mutation guarantee.
 
 SQLite's WAL documentation says a read-only WAL database can be opened when the `-wal` and `-shm` sidecars already exist and are readable, when SQLite can create them in a writable directory, or when the immutable URI option is used. The latter two conditions are not automatically acceptable for a non-mutating inspection: directory creation is a write, while immutable disables normal locking/change detection and carries a stronger immutability assumption. The documented exclusive-locking-mode path is a candidate because SQLite also documents WAL operation without shared memory when EXCLUSIVE mode is set before first WAL access. Its interaction with a read-only connection must be proven by tests; if it fails, inspection returns a specific fail-closed state instead of enabling writes or silently switching to immutable mode. References: [SQLite WAL, Read-Only Databases and WAL Without Shared Memory](https://www.sqlite.org/wal.html), [SQLite open_v2 flags](https://www.sqlite.org/c3ref/open.html).
 
@@ -144,7 +148,7 @@ The lease and inspection design is not implementation-complete until:
 - the lock inode cannot be swapped through the supported threat model;
 - all supported filesystems are enumerated and tested;
 - read-only inspection returns a correct consistent view of database plus committed WAL state;
-- no database, WAL, SHM, journal, lock-file content, directory entry, permission, or timestamp changes during inspection;
+- no database, WAL, SHM, journal, or lock-file content changes; no file/directory entry, inode identity, owner, mode, link count, size, atime, mtime, or ctime changes during inspection, with the atime-preserving mount/VFS strategy explicitly verified;
 - migrations/bootstrap do not execute during inspection;
 - failure, corruption, busy, recovery-required, and missing-store states are distinct and fail closed;
 - process-kill and restart tests cover every lock and inspection boundary.
