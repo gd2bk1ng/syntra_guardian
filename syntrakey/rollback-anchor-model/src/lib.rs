@@ -912,6 +912,8 @@ mod tests {
         let active = genesis(&anchor);
         let mut pending = transition(active, 4);
         pending.previous.generation = u64::MAX;
+        pending.previous.evidence_sequence = u64::MAX;
+        pending.previous.evidence_digest = [8; 32];
         pending.candidate.generation = 0;
         let expected_active = pending.previous;
         anchor.snapshot.active = expected_active;
