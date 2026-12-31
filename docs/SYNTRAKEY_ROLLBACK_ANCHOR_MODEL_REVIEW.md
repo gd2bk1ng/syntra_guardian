@@ -1,8 +1,8 @@
 # SyntraKey Rollback-Anchor Model — Adversarial Review
 
-**Status: IN PROGRESS — the three original model-level findings are addressed by merged PR #186. The live ambiguous-prepare-response path and production coordinator/backend remain unimplemented and unverified.**
+**Status: IN PROGRESS — model-level prepare resolution and coordinator lifecycle are merged; a real writer lease, SQLite coordinator, durable anchor backend, and production integration remain unimplemented.**
 **Checkpoint:** 2026-12-30 (America/Toronto).
-**Current Guardian `main` baseline:** `a08f311ab22d8189641b890f413abbdf3dffd302`.
+**Current Guardian `main` baseline:** `1529f599f85a69f8d2807d1fe24ca4c9fee2b44c`.
 **Original reviewed model source blob:** `ec453d200c962af95e874b21febf42097c6bf20c` (PR #181).
 **Hardened model source blob:** `a56ca064182765a2e5719dab716b32fc8c89d405` (current `main`).
 **Corrective implementation:** PR #186 exact head `919d7e3d174ec3b9038f5cd1c6508aca9a21617a`, merged at `a08f311ab22d8189641b890f413abbdf3dffd302`.
@@ -107,10 +107,32 @@ The reference model is a useful state-machine test oracle, but passing its tests
 
 ## Autosave / resume checkpoint
 
-- Current Guardian `main`: `a08f311ab22d8189641b890f413abbdf3dffd302`.
+- Current Guardian `main` at this checkpoint: `1529f599f85a69f8d2807d1fe24ca4c9fee2b44c`.
 - PR #181 original model: `a7d94ddab9f5359832f823cd4d3a76b0eb6e62ec`; original source blob `ec453d200c962af95e874b21febf42097c6bf20c`.
 - PR #186 hardening: exact head `919d7e3d174ec3b9038f5cd1c6508aca9a21617a`; merge commit `a08f311ab22d8189641b890f413abbdf3dffd302`.
 - PR #186 exact-head checks passed: model workflow #11 (stable and Rust 1.88), Guardian CI #1186, CodeQL #910, Third-party License Policy #759.
 - Next task: model the distinct live ambiguous-prepare-response path without relaxing startup fail-closed behavior.
 - Local worktree/branch alignment has not been inspected or synchronized in this checkpoint.
 - No TPM command, counter/NV operation, service startup, package installation, or hardware mutation occurred.
+
+
+## Update — coordinator lifecycle model on main (2026-12-30)
+
+This section supersedes the earlier “Remaining finding — ambiguous prepare response” status above. That section records the state of the model review before the live resolver was added to main; it is retained as historical reasoning.
+
+- The current mainline before PR #195 already contains a separate \`resolve_live_prepare_response\` path. It accepts the exact intent retained by the still-live coordinator, requires exact anchor/local previous-state readback and no local pending marker, permits continuation only for the exact pending intent, retries only the same intent when readback proves no prepare occurred, and keeps startup reconciliation fail-closed.
+- PR #195 then added an explicit \`CoordinatorLifecycleModel\` around that resolver and the existing reconciliation/success gates. It retains one exact \`PendingTransition\` through prepare, local-candidate observation, anchor commit/readback, local-finalization observation, and exact-operation success. A second transition is blocked while an operation is unresolved.
+- PR #195 models a caller-supplied owner/epoch assertion and locks on a missing or changed token. This is not a real lease: the token is copyable and caller supplied; no OS file lock, process-wide mutex, fencing service, SQLite transaction, or cross-process serialization is implemented.
+- Exact PR head \`08e06b97b3868f5960fbd9fbed76e1c6c69984fd\` passed Rust stable and Rust 1.88 model format/check/test/Clippy; Guardian CI, Rust 1.88 MSRV, third-party license policy, and CodeQL Rust/C++/Actions all passed. It merged as \`1529f599f85a69f8d2807d1fe24ca4c9fee2b44c\`. Post-merge main checks at the current readback have passed except Rust CodeQL, which remains in progress; do not overstate post-merge verification.
+- The next design step is documented in [Coordinator and Durable-Store Integration Plan](SYNTRAKEY_COORDINATOR_DURABLE_STORE_INTEGRATION_PLAN.md). It is design only and identifies the current PR #162 SQLite branch as a separate, unmerged candidate. The plan requires an enforceable whole-lifecycle writer lease, non-mutating inspection before migrations, typed mutation plans, one local candidate transaction with a matching pending marker, anchor commit/readback, local finalization, and the exact-operation success gate.
+- PR #162 remains OPEN / DRAFT, based on PR #161. Its stable RP-service MPL-2.0 license blocker remains unresolved; do not bypass its parent stack or weaken the license policy.
+- The in-memory model still has no durable backend, process-wide or cross-process lock, real SQLite transaction integration, child-process crash injection, filesystem/power-loss validation, TPM adapter, authorization boundary, or operation-result journal. The one-slot commit receipt remains a bounded recovery receipt, not a client-request idempotency ledger.
+
+### Revised recommended order
+
+1. Preserve the exact PR #162/#161 and upstream ancestry; resolve its license and base alignment gates independently.
+2. Review the coordinator/durable-store integration plan against the exact candidate source.
+3. Implement a real store-writer lease and non-mutating read-only inspection boundary before allowing writable open or migration.
+4. Integrate typed, operation-specific mutation plans and a single candidate transaction with an exact local pending marker; keep arbitrary SQL and generic caller callbacks out of the production API.
+5. Add SQLite/file-system/process-kill fault injection and durable operation-result semantics before promising cross-restart request idempotency.
+6. Only after the real store/coordinator passes its acceptance suite should a suitable external anchor backend be evaluated. Hardware access remains separately authorized and is not part of this design.
