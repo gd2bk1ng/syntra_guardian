@@ -40,6 +40,7 @@ pub(crate) enum ReadOnlyInspectionError {
     DatabaseNotFound,
     UnsafeStoreFile,
     RollbackJournalPresent,
+    InvalidWalFile,
     NonWalDatabase,
     ScratchUnavailable,
     SnapshotTooLarge,
@@ -71,6 +72,9 @@ impl Display for ReadOnlyInspectionError {
             ),
             Self::RollbackJournalPresent => formatter
                 .write_str("rollback journal is present; inspection requires recovery handling"),
+            Self::InvalidWalFile => {
+                formatter.write_str("WAL header, frame layout, salts, or checksums are invalid")
+            }
             Self::NonWalDatabase => {
                 formatter.write_str("durable database is not in WAL journal mode")
             }
@@ -634,6 +638,143 @@ fn copy_snapshot_file_to_scratch(
     Ok(())
 }
 
+fn read_be_u32(bytes: &[u8]) -> u32 {
+    u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+fn checksum_words(
+    bytes: &[u8],
+    little_endian: bool,
+    mut sum0: u32,
+    mut sum1: u32,
+) -> (u32, u32) {
+    debug_assert_eq!(bytes.len() % 8, 0);
+    for pair in bytes.chunks_exact(8) {
+        let a = [pair[0], pair[1], pair[2], pair[3]];
+        let b = [pair[4], pair[5], pair[6], pair[7]];
+        let word0 = if little_endian {
+            u32::from_le_bytes(a)
+        } else {
+            u32::from_be_bytes(a)
+        };
+        let word1 = if little_endian {
+            u32::from_le_bytes(b)
+        } else {
+            u32::from_be_bytes(b)
+        };
+        sum0 = sum0.wrapping_add(word0).wrapping_add(sum1);
+        sum1 = sum1.wrapping_add(word1).wrapping_add(sum0);
+    }
+    (sum0, sum1)
+}
+
+/// Validate enough of the SQLite WAL structure to prevent SQLite from silently
+/// ignoring a malformed WAL header/tail and returning a database-only view.
+/// SQLite remains responsible for parsing/querying the validated snapshot.
+fn validate_wal_snapshot(
+    database_path: &Path,
+    wal_path: &Path,
+) -> Result<(), ReadOnlyInspectionError> {
+    let mut wal = File::open(wal_path).map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?;
+    let wal_length = wal
+        .metadata()
+        .map_err(|_| ReadOnlyInspectionError::ScratchUnavailable)?
+        .len();
+    if wal_length == 0 {
+        return Ok(());
+    }
+    if wal_length < 32 {
+        return Err(ReadOnlyInspectionError::InvalidWalFile);
+    }
+
+    let mut database_header = [0u8; 18];
+    File::open(database_path)
+        .and_then(|mut file| file.read_exact(&mut database_header))
+        .map_err(|_| ReadOnlyInspectionError::InvalidWalFile)?;
+    if &database_header[..16] != b"SQLite format 3\0" {
+        return Err(ReadOnlyInspectionError::InvalidWalFile);
+    }
+    let database_page_size_raw =
+        u16::from_be_bytes([database_header[16], database_header[17]]) as u32;
+    let database_page_size = if database_page_size_raw == 1 {
+        65_536
+    } else {
+        database_page_size_raw
+    };
+
+    let mut header = [0u8; 32];
+    wal.read_exact(&mut header)
+        .map_err(|_| ReadOnlyInspectionError::InvalidWalFile)?;
+    let magic = read_be_u32(&header[0..4]);
+    let little_endian = match magic {
+        0x377f_0682 => true,
+        0x377f_0683 => false,
+        _ => return Err(ReadOnlyInspectionError::InvalidWalFile),
+    };
+    if read_be_u32(&header[4..8]) != 3_007_000 {
+        return Err(ReadOnlyInspectionError::InvalidWalFile);
+    }
+
+    let wal_page_size_raw = read_be_u32(&header[8..12]);
+    let wal_page_size = if wal_page_size_raw == 1 {
+        65_536
+    } else {
+        wal_page_size_raw
+    };
+    if !(512..=65_536).contains(&wal_page_size)
+        || !wal_page_size.is_power_of_two()
+        || wal_page_size != database_page_size
+        || wal_page_size % 8 != 0
+    {
+        return Err(ReadOnlyInspectionError::InvalidWalFile);
+    }
+
+    let (mut sum0, mut sum1) = checksum_words(&header[..24], little_endian, 0, 0);
+    if read_be_u32(&header[24..28]) != sum0 || read_be_u32(&header[28..32]) != sum1 {
+        return Err(ReadOnlyInspectionError::InvalidWalFile);
+    }
+
+    let salt1 = read_be_u32(&header[16..20]);
+    let salt2 = read_be_u32(&header[20..24]);
+    let frame_size = 24u64 + u64::from(wal_page_size);
+    let remaining = wal_length - 32;
+    if remaining % frame_size != 0 {
+        // A partial trailing frame is ambiguous after a crash. Do not ask
+        // SQLite to quietly discard it during a read-only observation.
+        return Err(ReadOnlyInspectionError::InvalidWalFile);
+    }
+
+    let mut frame_header = [0u8; 24];
+    let mut page = vec![0u8; wal_page_size as usize];
+    let frame_count = remaining / frame_size;
+    for _ in 0..frame_count {
+        wal.read_exact(&mut frame_header)
+            .map_err(|_| ReadOnlyInspectionError::InvalidWalFile)?;
+
+        if read_be_u32(&frame_header[8..12]) != salt1
+            || read_be_u32(&frame_header[12..16]) != salt2
+        {
+            // Frames from an earlier WAL cycle may remain after a checkpoint.
+            // SQLite stops at the first frame whose salts do not match.
+            break;
+        }
+        if read_be_u32(&frame_header[0..4]) == 0 {
+            return Err(ReadOnlyInspectionError::InvalidWalFile);
+        }
+
+        wal.read_exact(&mut page)
+            .map_err(|_| ReadOnlyInspectionError::InvalidWalFile)?;
+        (sum0, sum1) = checksum_words(&frame_header[..8], little_endian, sum0, sum1);
+        (sum0, sum1) = checksum_words(&page, little_endian, sum0, sum1);
+        if read_be_u32(&frame_header[16..20]) != sum0
+            || read_be_u32(&frame_header[20..24]) != sum1
+        {
+            return Err(ReadOnlyInspectionError::InvalidWalFile);
+        }
+    }
+    Ok(())
+}
+
 fn inspect_inner(
     directory: &StateDirectory,
     lease: &WriterLeaseGuard,
@@ -670,6 +811,7 @@ fn inspect_inner(
                 wal,
                 &wal_path,
             )?;
+            validate_wal_snapshot(&database_path, &wal_path)?;
         }
 
         let opened = Connection::open_with_flags(
@@ -1067,9 +1209,10 @@ mod tests {
         let before =
             capture_snapshot(&store.directory).expect("capture sidecars before inspection");
         let result = inspect_inner(&store.directory, &lease, true);
-        assert!(
-            result.is_err(),
-            "the intentionally invalid WAL fixture must fail closed"
+        assert_eq!(
+            result,
+            Err(ReadOnlyInspectionError::InvalidWalFile),
+            "a malformed WAL must fail closed before SQLite can ignore it"
         );
         let after = capture_snapshot(&store.directory).expect("capture sidecars after inspection");
         assert!(
