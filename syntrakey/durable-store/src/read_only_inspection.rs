@@ -598,7 +598,11 @@ mod tests {
     use std::fs::{self, File, OpenOptions};
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     use std::path::PathBuf;
+    use std::process::{Command, ExitStatus};
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    const CHILD_MODE: &str = "SYNTRAKEY_READONLY_INSPECTION_CHILD_MODE";
+    const CHILD_DATABASE: &str = "SYNTRAKEY_READONLY_INSPECTION_CHILD_DATABASE";
 
     static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(1);
 
@@ -660,6 +664,10 @@ mod tests {
             acquire_writer_lease(&self.directory).expect("acquire writer lease")
         }
 
+        fn database_path(&self) -> PathBuf {
+            self.state_path().join(DATABASE_FILE)
+        }
+
         fn state_path(&self) -> PathBuf {
             self.root.join("state")
         }
@@ -669,6 +677,50 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    #[test]
+    fn child_process_probe() {
+        let Ok(mode) = std::env::var(CHILD_MODE) else {
+            return;
+        };
+        assert_eq!(mode, "crash-after-wal-commit");
+        let database = std::env::var(CHILD_DATABASE).expect("database path");
+        let connection = Connection::open_with_flags(
+            database,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .expect("open existing database in child");
+        connection
+            .pragma_update(None, "user_version", 7i64)
+            .expect("write committed WAL user_version");
+        connection
+            .execute(
+                "INSERT INTO inspection_fixture(value) VALUES (?1)",
+                ["committed-in-wal"],
+            )
+            .expect("commit fixture row into WAL");
+        // Deliberately bypass Rust destructors and SQLite close/checkpoint so
+        // the parent observes crash-left WAL and SHM files.
+        std::process::exit(0);
+    }
+
+    fn crash_after_wal_commit(database: &Path) -> ExitStatus {
+        let output = Command::new(std::env::current_exe().expect("test executable"))
+            .arg("--exact")
+            .arg("read_only_inspection::tests::child_process_probe")
+            .arg("--nocapture")
+            .env(CHILD_MODE, "crash-after-wal-commit")
+            .env(CHILD_DATABASE, database)
+            .output()
+            .expect("run crash-writer child");
+        assert!(
+            output.status.success(),
+            "child stdout: {}\nchild stderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.status
     }
 
     #[test]
@@ -731,6 +783,27 @@ mod tests {
         assert!(observed.foreign_keys_verified);
         assert!(snapshots_equal(&before, &after, false));
         assert_eq!(before.shm, None, "exclusive mode must not create -shm");
+    }
+
+    #[test]
+    fn crash_left_committed_wal_is_visible_without_mutating_sidecars() {
+        let store = TestStore::new();
+        crash_after_wal_commit(&store.database_path());
+
+        let lease = store.lease();
+        let before = capture_snapshot(&store.directory).expect("capture crash-left WAL");
+        assert!(before.wal.is_some(), "crash must leave the committed WAL");
+        assert!(before.shm.is_some(), "crash must leave the WAL index file");
+
+        let observed = inspect_inner(&store.directory, &lease, false)
+            .expect("read committed WAL through exclusive read-only connection");
+        let after = capture_snapshot(&store.directory).expect("capture WAL after inspection");
+
+        assert_eq!(observed.journal_mode.to_ascii_lowercase(), "wal");
+        assert_eq!(observed.user_version, 7);
+        assert_eq!(before.wal, after.wal, "WAL contents and metadata unchanged");
+        assert_eq!(before.shm, after.shm, "SHM contents and metadata unchanged");
+        assert!(snapshots_equal(&before, &after, false));
     }
 
     #[test]
