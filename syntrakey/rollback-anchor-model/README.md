@@ -18,6 +18,8 @@ adversarially testable before a durable backend is selected.
 - Explicit recovery decisions; unmatched pending state never auto-aborts.
 - A reference coordinator gate that admits a new prepare only after reconciliation returns exactly `OpenNormally`.
 - A distinct live-operation resolver for ambiguous prepare responses, requiring the exact retained intent; startup recovery remains separately fail-closed.
+- An exact-operation completion gate that requires both normal finalized reconciliation and a matching complete commit receipt before a coordinator may return success.
+- A deterministic startup-recovery crash-boundary matrix for prepare, local commit, anchor commit, and local finalization observations.
 - Concurrency, ambiguous-response, stale-restore, integrity-failure,
   identity-mismatch, and crash-boundary tests.
 
