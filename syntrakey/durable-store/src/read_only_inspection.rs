@@ -97,7 +97,7 @@ impl Display for ReadOnlyInspectionError {
 impl Error for ReadOnlyInspectionError {}
 
 fn sqlite_failure(operation: &'static str, error: rusqlite::Error) -> ReadOnlyInspectionError {
-    ReadOnlyInspectionError::Sqlite(format!("{operation}: {error}"))
+    ReadOnlyInspectionError::Sqlite(format!("{operation}: {error:?}"))
 }
 
 /// Immutable local observations. This is not a rollback or freshness proof.
