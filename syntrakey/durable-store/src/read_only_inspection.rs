@@ -598,7 +598,7 @@ mod tests {
     use std::fs::{self, File, OpenOptions};
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     use std::path::PathBuf;
-    use std::process::{Command, ExitStatus};
+    use std::process::Command;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     const CHILD_MODE: &str = "SYNTRAKEY_READONLY_INSPECTION_CHILD_MODE";
@@ -705,7 +705,7 @@ mod tests {
         std::process::exit(0);
     }
 
-    fn crash_after_wal_commit(database: &Path) -> ExitStatus {
+    fn crash_after_wal_commit(database: &Path) {
         let output = Command::new(std::env::current_exe().expect("test executable"))
             .arg("--exact")
             .arg("read_only_inspection::tests::child_process_probe")
@@ -720,7 +720,6 @@ mod tests {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        output.status
     }
 
     #[test]
@@ -789,6 +788,13 @@ mod tests {
     fn crash_left_committed_wal_is_visible_without_mutating_sidecars() {
         let store = TestStore::new();
         crash_after_wal_commit(&store.database_path());
+        for suffix in [WAL_SUFFIX, SHM_SUFFIX] {
+            let sidecar = store
+                .state_path()
+                .join(format!("{DATABASE_FILE}{suffix}"));
+            fs::set_permissions(&sidecar, fs::Permissions::from_mode(0o600))
+                .expect("restrict crash-left sidecar");
+        }
 
         let lease = store.lease();
         let before = capture_snapshot(&store.directory).expect("capture crash-left WAL");
