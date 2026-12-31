@@ -580,4 +580,31 @@ mod tests {
             Err(WriterLeaseError::UnsafeStateDirectory)
         ));
     }
+
+    #[test]
+    fn lock_acquisition_does_not_update_lock_file_timestamps() {
+        let directory = TestDirectory::new();
+        provision(&directory);
+        let before = statat(
+            &directory.state.fd,
+            LOCK_FILE_NAME,
+            AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .expect("stat lock before acquisition");
+        let guard = acquire_writer_lease(&directory.state).expect("acquire writer lease");
+        drop(guard);
+        let after = statat(
+            &directory.state.fd,
+            LOCK_FILE_NAME,
+            AtFlags::SYMLINK_NOFOLLOW,
+        )
+        .expect("stat lock after acquisition");
+
+        assert_eq!(before.st_atime, after.st_atime);
+        assert_eq!(before.st_atime_nsec, after.st_atime_nsec);
+        assert_eq!(before.st_mtime, after.st_mtime);
+        assert_eq!(before.st_mtime_nsec, after.st_mtime_nsec);
+        assert_eq!(before.st_ctime, after.st_ctime);
+        assert_eq!(before.st_ctime_nsec, after.st_ctime_nsec);
+    }
 }
