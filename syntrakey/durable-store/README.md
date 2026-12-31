@@ -49,7 +49,9 @@ or a production coordinator.
   lock file. It requires the existing regular-file inode to have the expected
   owner, exact private mode, one link, zero length, and the same device as the
   state directory. It opens with `O_NOATIME` and takes a nonblocking exclusive
-  `flock`.
+  `flock`. This checks/preserves atime for the lock-file inode only; it does
+  not prove that pathname lookup leaves the containing directory's atime
+  unchanged, and it makes no claim about SQLite files or sidecars.
 - The non-cloneable guard owns the only descriptor and releases the lock when
   dropped. A process must not fork while a guard is alive; `CLOEXEC` prevents
   inheritance across exec but does not change fork semantics.
