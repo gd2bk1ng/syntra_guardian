@@ -13,7 +13,7 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use ring::digest::{Context, SHA256};
-use rusqlite::{Connection, DatabaseName, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, fstat, openat, statat};
 use rustix::io::Errno;
 
@@ -212,11 +212,11 @@ struct MetadataSnapshot {
     links: u64,
     size: i64,
     atime: i64,
-    atime_nsec: i64,
+    atime_nsec: u64,
     mtime: i64,
-    mtime_nsec: i64,
+    mtime_nsec: u64,
     ctime: i64,
-    ctime_nsec: i64,
+    ctime_nsec: u64,
 }
 
 impl MetadataSnapshot {
@@ -483,7 +483,7 @@ fn inspect_connection(
     connection: &Connection,
 ) -> Result<ObservedStoreState, ReadOnlyInspectionError> {
     if !connection
-        .is_readonly(DatabaseName::Main)
+        .is_readonly("main")
         .map_err(|_| ReadOnlyInspectionError::Sqlite)?
     {
         return Err(ReadOnlyInspectionError::NotReadOnly);
