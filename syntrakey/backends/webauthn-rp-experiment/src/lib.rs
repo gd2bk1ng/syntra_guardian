@@ -73,8 +73,8 @@ pub fn start_registration(
     let (server_state, client_state) = options
         .start_ceremony()
         .map_err(|_| ExperimentError::CeremonyStartFailed)?;
-    let client_json = serde_json::to_vec(&client_state)
-        .map_err(|_| ExperimentError::SerializationFailed)?;
+    let client_json =
+        serde_json::to_vec(&client_state).map_err(|_| ExperimentError::SerializationFailed)?;
 
     Ok((client_json, server_state))
 }
@@ -97,9 +97,7 @@ pub fn start_authentication(
 
 /// Parse a registration response using the candidate's strict custom JSON
 /// parser. Size is bounded before the provider parser is called.
-pub fn parse_registration_response(
-    response_json: &[u8],
-) -> Result<Registration, ExperimentError> {
+pub fn parse_registration_response(response_json: &[u8]) -> Result<Registration, ExperimentError> {
     if response_json.is_empty() || response_json.len() > MAX_RESPONSE_BYTES {
         return Err(ExperimentError::InvalidResponse);
     }
