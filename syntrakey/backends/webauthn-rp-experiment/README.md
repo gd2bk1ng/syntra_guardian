@@ -31,8 +31,8 @@ The initial CI probe also found that the candidate's AsciiDomain conversion acce
 ## Required gates before a real adapter
 
 1. Verify exact origin handling for the configured HTTPS origins and localhost development origin; do not rely on RP-ID-derived defaults. Explicitly set AuthenticationVerificationOptions.update_uv = true.
-2. Implement bounded, versioned opaque credential-state encoding for credential ID, user handle, immutable public-key state, and mutable dynamic state. Provider types must remain inside the adapter.
-3. Preserve authenticator transports from registration and encode them with the credential ID; this probe currently uses an empty transport set only. Demonstrate that successful verification updates UV, backup flags, sign counter, and credential state with the required semantics.
+2. Complete a valid RegisteredCredential encode/decode fixture through the new bounded envelope and prove AuthenticatedCredential reconstruction. Provider types must remain inside the adapter.
+3. Pass the stored registration-derived AuthTransports into authentication allowCredentials. Demonstrate that successful verification updates UV, backup flags, sign counter, and credential state with the required semantics.
 4. Bind response credential ID and user handle to the exact stored credential before state update.
 5. Prove ceremony consumption is one-shot under concurrent finish calls, expiry is enforced, and malformed responses fail closed.
 6. Preserve required attestation policy and determine whether the candidate's supported algorithms and attestation validation match existing SyntraKey acceptance requirements.
