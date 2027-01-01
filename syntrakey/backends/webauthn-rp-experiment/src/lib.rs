@@ -13,11 +13,7 @@ use webauthn_rp::{
     bin::Decode,
     request::{
         AsciiDomain, RpId,
-        auth::AuthenticationVerificationOptions,
-        register::{
-            Nickname, PublicKeyCredentialUserEntity, RegistrationVerificationOptions, UserHandle16,
-            Username,
-        },
+        register::{Nickname, PublicKeyCredentialUserEntity, UserHandle16, Username},
     },
 };
 
@@ -180,6 +176,10 @@ pub fn parse_authentication_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use webauthn_rp::request::{
+        auth::AuthenticationVerificationOptions,
+        register::RegistrationVerificationOptions,
+    };
 
     #[test]
     fn passkey_registration_options_require_user_verification() {
