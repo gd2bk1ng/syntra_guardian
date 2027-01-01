@@ -11,6 +11,7 @@ license = "MIT"
 [dependencies]
 webauthn_rp = { version = "=0.3.0", features = ["bin", "serde_relaxed"] }
 serde_json = "1"
+data-encoding = "2"
 url = "2"
 
 [lints.rust]
