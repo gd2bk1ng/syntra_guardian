@@ -277,14 +277,23 @@ mod tests {
 
     #[test]
     fn rejects_malformed_or_out_of_bounds_challenge_values() {
-        for options in [
-            br#"{"challenge":"not base64!"}"#.as_slice(),
-            br#"{"challenge":"AQEBAQEBAQEBAQEBAQEBAQ"}"#,
-            br#"{"challenge":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"}"#,
-            br#"{"notChallenge":"AQEBAQEBAQEBAQEBAQEBAQ"}"#,
-        ] {
+        let short = format!(
+            r#"{{"challenge":"{}"}}"#,
+            data_encoding::BASE64URL_NOPAD.encode(&[1; 15])
+        );
+        let long = format!(
+            r#"{{"challenge":"{}"}}"#,
+            data_encoding::BASE64URL_NOPAD.encode(&[1; 65])
+        );
+        let invalid = [
+            br#"{"challenge":"not base64!"}"#.to_vec(),
+            short.into_bytes(),
+            long.into_bytes(),
+            br#"{"notChallenge":"AQEBAQEBAQEBAQEBAQEBAQ"}"#.to_vec(),
+        ];
+        for options in invalid {
             assert!(matches!(
-                extract_challenge(options),
+                extract_challenge(&options),
                 Err(ExperimentError::InvalidChallenge)
             ));
         }
