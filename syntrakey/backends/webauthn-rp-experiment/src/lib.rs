@@ -13,8 +13,8 @@ use webauthn_rp::{
     bin::Decode,
     request::PublicKeyCredentialDescriptor,
     request::{
-        AsciiDomain, Credentials, RpId,
-        auth::{AllowedCredential, AllowedCredentials, UserVerificationRequirement},
+        AsciiDomain, Credentials, RpId, UserVerificationRequirement,
+        auth::{AllowedCredential, AllowedCredentials},
         register::{Nickname, PublicKeyCredentialUserEntity, UserHandle16, Username},
     },
     response::{AuthTransports, CRED_ID_MAX_LEN, CRED_ID_MIN_LEN, CredentialId},
@@ -310,7 +310,7 @@ mod tests {
         assert_eq!(value["rpId"], "localhost");
         assert_eq!(
             value["allowCredentials"][0]["id"],
-            data_encoding::BASE64URL_NOPAD.encode(credential_id)
+            data_encoding::BASE64URL_NOPAD.encode(&credential_id)
         );
         assert_eq!(value["allowCredentials"].as_array().unwrap().len(), 1);
     }
