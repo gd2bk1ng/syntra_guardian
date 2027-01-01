@@ -48,12 +48,31 @@ jobs:
       - name: Record generated lockfile fingerprint
         working-directory: syntrakey/backends/webauthn-rp-experiment
         run: sha256sum Cargo.lock
+      - name: Verify pinned dependency graph
+        working-directory: syntrakey/backends/webauthn-rp-experiment
+        run: sha256sum --check Cargo.lock.sha256
+
+      - name: Install checksum-pinned cargo-deny
+        run: |
+          mkdir -p "$RUNNER_TEMP/license-tools/deny"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz \
+            -o "$RUNNER_TEMP/cargo-deny.tar.gz"
+          printf '%s  %s\\n' \
+            'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c' \
+            "$RUNNER_TEMP/cargo-deny.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/license-tools/deny"
+          install -m 0755 "$RUNNER_TEMP/license-tools/deny/cargo-deny" "$RUNNER_TEMP/cargo-deny"
 
       - name: Format
         run: cargo +"${{ matrix.toolchain }}" fmt --manifest-path syntrakey/backends/webauthn-rp-experiment/Cargo.toml -- --check
 
       - name: Test
         run: cargo +"${{ matrix.toolchain }}" test --manifest-path syntrakey/backends/webauthn-rp-experiment/Cargo.toml --all-targets --locked
+
+      - name: Enforce deny-by-default dependency licenses
+        working-directory: syntrakey/backends/webauthn-rp-experiment
+        run: "$RUNNER_TEMP/cargo-deny" --config ../../../../deny.toml check licenses
 
       - name: Clippy
         run: cargo +"${{ matrix.toolchain }}" clippy --manifest-path syntrakey/backends/webauthn-rp-experiment/Cargo.toml --all-targets --all-features --locked -- -D warnings
