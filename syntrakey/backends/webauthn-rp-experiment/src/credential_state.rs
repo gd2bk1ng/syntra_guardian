@@ -21,8 +21,7 @@ const HEADER_LEN: usize = 35;
 pub const MAX_CREDENTIAL_STATE_BYTES: usize = 65_536;
 
 /// Maximum static-state payload after reserving the header and maximum ID.
-pub const MAX_STATIC_STATE_BYTES: usize =
-    MAX_CREDENTIAL_STATE_BYTES - HEADER_LEN - CRED_ID_MAX_LEN;
+pub const MAX_STATIC_STATE_BYTES: usize = MAX_CREDENTIAL_STATE_BYTES - HEADER_LEN - CRED_ID_MAX_LEN;
 
 /// Owned compressed key representation supported by the provider's binary
 /// StaticState decoder.
@@ -173,10 +172,10 @@ pub fn encode_raw_credential_state(
         return Err(CredentialStateError::TooLarge);
     }
 
-    let id_len = u16::try_from(state.credential_id.len())
-        .map_err(|_| CredentialStateError::TooLarge)?;
-    let static_len = u32::try_from(state.static_state.len())
-        .map_err(|_| CredentialStateError::TooLarge)?;
+    let id_len =
+        u16::try_from(state.credential_id.len()).map_err(|_| CredentialStateError::TooLarge)?;
+    let static_len =
+        u32::try_from(state.static_state.len()).map_err(|_| CredentialStateError::TooLarge)?;
 
     let mut output = Vec::with_capacity(total);
     output.extend_from_slice(MAGIC);
@@ -232,8 +231,7 @@ pub fn parse_raw_credential_state(
     let credential_id = bytes[id_start..id_end].to_vec();
     CredentialId::<Vec<u8>>::decode(credential_id.clone())
         .map_err(|_| CredentialStateError::InvalidCredentialId)?;
-    AuthTransports::decode(transports)
-        .map_err(|_| CredentialStateError::InvalidTransports)?;
+    AuthTransports::decode(transports).map_err(|_| CredentialStateError::InvalidTransports)?;
 
     Ok(RawCredentialState {
         credential_id,
