@@ -237,17 +237,15 @@ mod tests {
     #[test]
     fn verification_options_bind_explicit_origins_and_update_uv() {
         let origins = ["http://localhost:8765", "https://syntra.example"];
-        let registration =
-            RegistrationVerificationOptions::<&str, &str> {
-                allowed_origins: &origins,
-                ..Default::default()
-            };
-        let authentication =
-            AuthenticationVerificationOptions::<&str, &str> {
-                allowed_origins: &origins,
-                update_uv: true,
-                ..Default::default()
-            };
+        let registration = RegistrationVerificationOptions::<&str, &str> {
+            allowed_origins: &origins,
+            ..Default::default()
+        };
+        let authentication = AuthenticationVerificationOptions::<&str, &str> {
+            allowed_origins: &origins,
+            update_uv: true,
+            ..Default::default()
+        };
 
         assert_eq!(registration.allowed_origins, origins);
         assert_eq!(authentication.allowed_origins, origins);
@@ -269,7 +267,10 @@ mod tests {
             "https://syntra.example#fragment",
             "ftp://syntra.example",
         ] {
-            assert!(!valid_web_origin(invalid), "expected rejected origin: {invalid}");
+            assert!(
+                !valid_web_origin(invalid),
+                "expected rejected origin: {invalid}"
+            );
         }
     }
 
