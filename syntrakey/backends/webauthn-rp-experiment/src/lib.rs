@@ -22,6 +22,8 @@ use webauthn_rp::{
 
 /// Maximum client response size accepted by this bounded experiment.
 pub const MAX_RESPONSE_BYTES: usize = 1_048_576;
+/// Maximum number of previously registered credential IDs in an exclude list.
+pub const MAX_EXCLUDED_CREDENTIALS: usize = 64;
 
 /// Errors surfaced by the feasibility probe. Raw provider errors are not
 /// retained or returned to callers.
@@ -107,6 +109,23 @@ fn domain_rp_id(value: &str) -> Result<RpId, ExperimentError> {
     Ok(RpId::Domain(domain))
 }
 
+
+/// Convert a bounded stored credential ID into the provider's descriptor
+/// representation. The experiment has no stored transport metadata yet, so it
+/// uses an empty transport hint set; a real adapter must persist transports.
+fn credential_descriptor(
+    credential_id: &[u8],
+) -> Result<PublicKeyCredentialDescriptor<Vec<u8>>, ExperimentError> {
+    if !(CRED_ID_MIN_LEN..=CRED_ID_MAX_LEN).contains(&credential_id.len()) {
+        return Err(ExperimentError::InvalidResponse);
+    }
+    let id = CredentialId::<Vec<u8>>::decode(credential_id.to_vec())
+        .map_err(|_| ExperimentError::InvalidResponse)?;
+    let transports =
+        AuthTransports::decode(0).map_err(|_| ExperimentError::InvalidResponse)?;
+    Ok(PublicKeyCredentialDescriptor { id, transports })
+}
+
 /// Start a passkey registration ceremony for an existing 16-byte SyntraKey
 /// user handle. The candidate's passkey helper requires user verification.
 pub fn start_registration(
@@ -114,7 +133,11 @@ pub fn start_registration(
     user_handle: [u8; 16],
     user_name: &str,
     display_name: &str,
+    exclude_credential_ids: &[Vec<u8>],
 ) -> Result<(Vec<u8>, RegistrationState), ExperimentError> {
+    if exclude_credential_ids.len() > MAX_EXCLUDED_CREDENTIALS {
+        return Err(ExperimentError::InvalidResponse);
+    }
     let rp_id = domain_rp_id(rp_id)?;
     let user_handle =
         UserHandle16::decode(user_handle).expect("a fixed-size user handle is structurally valid");
@@ -130,7 +153,11 @@ pub fn start_registration(
         id: &user_handle,
         display_name: Some(display_name),
     };
-    let options = PublicKeyCredentialCreationOptions::passkey(&rp_id, user, Vec::new());
+    let excluded = exclude_credential_ids
+        .iter()
+        .map(|id| credential_descriptor(id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let options = PublicKeyCredentialCreationOptions::passkey(&rp_id, user, excluded);
     let (server_state, client_state) = options
         .start_ceremony()
         .map_err(|_| ExperimentError::CeremonyStartFailed)?;
@@ -148,15 +175,8 @@ pub fn start_authentication(
     rp_id: &str,
     credential_id: &[u8],
 ) -> Result<(Vec<u8>, AuthenticationState), ExperimentError> {
-    if !(CRED_ID_MIN_LEN..=CRED_ID_MAX_LEN).contains(&credential_id.len()) {
-        return Err(ExperimentError::InvalidResponse);
-    }
     let rp_id = domain_rp_id(rp_id)?;
-    let id = CredentialId::<Vec<u8>>::decode(credential_id.to_vec())
-        .map_err(|_| ExperimentError::InvalidResponse)?;
-    let transports =
-        AuthTransports::decode(0).map_err(|_| ExperimentError::InvalidResponse)?;
-    let descriptor = PublicKeyCredentialDescriptor { id, transports };
+    let descriptor = credential_descriptor(credential_id)?;
     let credentials = vec![AllowedCredential::from(descriptor)];
     let mut options = NonDiscoverableCredentialRequestOptions::second_factor(&rp_id, credentials)
         .map_err(|_| ExperimentError::CeremonyStartFailed)?;
@@ -224,7 +244,7 @@ mod tests {
     #[test]
     fn passkey_registration_options_require_user_verification() {
         let (json, _state) =
-            start_registration("localhost", [0x31; 16], "syntra-test", "Syntra Test")
+            start_registration("localhost", [0x31; 16], "syntra-test", "Syntra Test", &[])
                 .expect("valid passkey registration options");
         let value: serde_json::Value =
             serde_json::from_slice(&json).expect("serialized registration options");
@@ -234,6 +254,26 @@ mod tests {
         );
         assert_eq!(value["rp"]["id"], "localhost");
         assert_eq!(value["user"]["id"], "MTExMTExMTExMTExMTExMQ");
+    }
+
+    #[test]
+    fn registration_options_include_bounded_excluded_credentials() {
+        let excluded = vec![vec![0x24; 32]];
+        let (json, _state) = start_registration(
+            "localhost",
+            [0x31; 16],
+            "syntra-test",
+            "Syntra Test",
+            &excluded,
+        )
+        .expect("registration with excluded credential");
+        let value: serde_json::Value =
+            serde_json::from_slice(&json).expect("serialized registration options");
+        assert_eq!(
+            value["excludeCredentials"][0]["id"],
+            data_encoding::BASE64URL_NOPAD.encode(&excluded[0])
+        );
+        assert_eq!(value["excludeCredentials"].as_array().unwrap().len(), 1);
     }
 
     #[test]
