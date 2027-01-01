@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn extracts_exact_bounded_challenge_bytes_from_both_option_types() {
         let (registration_json, _registration_state) =
-            start_registration("localhost", [0x31; 16], "syntra-test", "Syntra Test")
+            start_registration("localhost", [0x31; 16], "syntra-test", "Syntra Test", &[])
                 .expect("registration ceremony starts");
         let registration_challenge =
             extract_challenge(&registration_json).expect("registration challenge");
