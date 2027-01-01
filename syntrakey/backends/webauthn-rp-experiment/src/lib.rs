@@ -7,6 +7,7 @@
 //! passkey ceremony types on the project's Rust 1.89 floor.
 
 use webauthn_rp::{
+    bin::Decode,
     DiscoverableAuthentication16, DiscoverableAuthenticationServerState,
     DiscoverableCredentialRequestOptions, PublicKeyCredentialCreationOptions, Registration,
     RegistrationServerState,
@@ -56,7 +57,8 @@ pub fn start_registration(
     display_name: &str,
 ) -> Result<(Vec<u8>, RegistrationState), ExperimentError> {
     let rp_id = domain_rp_id(rp_id)?;
-    let user_handle = UserHandle16::from(user_handle);
+    let user_handle = UserHandle16::decode(user_handle)
+        .expect("a fixed-size user handle is structurally valid");
     let name: Username<'_> = user_name
         .try_into()
         .map_err(|_| ExperimentError::InvalidUserName)?;
@@ -151,19 +153,20 @@ mod tests {
             start_registration("bad domain", [1; 16], "user", "User").unwrap_err(),
             ExperimentError::InvalidRpId
         );
-        assert_eq!(
+        assert!(matches!(
             parse_registration_response(&vec![0; MAX_RESPONSE_BYTES + 1]),
             Err(ExperimentError::InvalidResponse)
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             parse_authentication_response(&[]),
             Err(ExperimentError::InvalidResponse)
-        );
+        ));
     }
 
     #[test]
     fn keeps_the_user_handle_at_the_existing_sixteen_byte_contract() {
-        let handle = UserHandle16::from([0x5a; 16]);
+        let handle = UserHandle16::decode([0x5a; 16])
+            .expect("a fixed-size user handle is structurally valid");
         assert_eq!(AsRef::<[u8]>::as_ref(&handle), &[0x5a; 16]);
     }
 }
