@@ -1,0 +1,55 @@
+name: SyntraKey webauthn_rp experiment
+
+on:
+  pull_request:
+    paths:
+      - "syntrakey/backends/webauthn-rp-experiment/**"
+      - ".github/workflows/syntrakey-webauthn-rp-experiment.yml"
+  push:
+    branches:
+      - "experiment/syntrakey-webauthn-rp-adapter"
+    paths:
+      - "syntrakey/backends/webauthn-rp-experiment/**"
+      - ".github/workflows/syntrakey-webauthn-rp-experiment.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syntrakey-webauthn-rp-experiment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  experiment:
+    name: Rust ${{ matrix.toolchain }} API feasibility
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: ["1.89.0", "stable"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: clippy, rustfmt
+      - name: Generate lockfile
+        working-directory: syntrakey/backends/webauthn-rp-experiment
+        run: cargo generate-lockfile
+      - name: Format
+        working-directory: syntrakey/backends/webauthn-rp-experiment
+        run: cargo fmt --check
+      - name: Test
+        working-directory: syntrakey/backends/webauthn-rp-experiment
+        run: cargo test --all-targets
+      - name: Clippy
+        working-directory: syntrakey/backends/webauthn-rp-experiment
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Upload generated lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: webauthn-rp-experiment-lock-${{ matrix.toolchain }}
+          path: syntrakey/backends/webauthn-rp-experiment/Cargo.lock
+          if-no-files-found: error
