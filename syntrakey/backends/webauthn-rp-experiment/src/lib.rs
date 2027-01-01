@@ -6,6 +6,15 @@
 //! It proves only that the pinned candidate can create and parse its typed
 //! passkey ceremony types on the project's Rust 1.89 floor.
 
+mod credential_state;
+
+pub use credential_state::{
+    AuthenticatedCredential16, CredentialStateError, OwnedCompressedPubKey, OwnedStaticState,
+    RawCredentialState, StoredCredentialState, MAX_CREDENTIAL_STATE_BYTES, MAX_STATIC_STATE_BYTES,
+    build_authenticated_credential, decode_credential_state, encode_raw_credential_state,
+    encode_registered_credential, encode_updated_credential_state, parse_raw_credential_state,
+};
+
 use webauthn_rp::{
     NonDiscoverableAuthentication16, NonDiscoverableAuthenticationServerState,
     NonDiscoverableCredentialRequestOptions, PublicKeyCredentialCreationOptions, Registration,
