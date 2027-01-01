@@ -12,8 +12,8 @@ use webauthn_rp::{
     RegistrationServerState,
     bin::Decode,
     request::{
-        AsciiDomain, RpId,
-        auth::{AllowedCredential, UserVerificationRequirement},
+        AsciiDomain, Credentials, RpId,
+        auth::{AllowedCredential, AllowedCredentials, UserVerificationRequirement},
         register::{Nickname, PublicKeyCredentialUserEntity, UserHandle16, Username},
     },
     response::{AuthTransports, CRED_ID_MAX_LEN, CRED_ID_MIN_LEN, CredentialId},
@@ -177,7 +177,10 @@ pub fn start_authentication(
 ) -> Result<(Vec<u8>, AuthenticationState), ExperimentError> {
     let rp_id = domain_rp_id(rp_id)?;
     let descriptor = credential_descriptor(credential_id)?;
-    let credentials = vec![AllowedCredential::from(descriptor)];
+    let mut credentials = AllowedCredentials::with_capacity(1);
+    if !credentials.push(AllowedCredential::from(descriptor)) {
+        return Err(ExperimentError::InvalidResponse);
+    }
     let mut options = NonDiscoverableCredentialRequestOptions::second_factor(&rp_id, credentials)
         .map_err(|_| ExperimentError::CeremonyStartFailed)?;
     options.options().user_verification = UserVerificationRequirement::Required;
