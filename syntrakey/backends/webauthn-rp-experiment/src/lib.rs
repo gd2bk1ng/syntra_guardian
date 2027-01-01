@@ -13,7 +13,11 @@ use webauthn_rp::{
     bin::Decode,
     request::{
         AsciiDomain, RpId,
-        register::{Nickname, PublicKeyCredentialUserEntity, UserHandle16, Username},
+        auth::AuthenticationVerificationOptions,
+        register::{
+            Nickname, PublicKeyCredentialUserEntity, RegistrationVerificationOptions, UserHandle16,
+            Username,
+        },
     },
 };
 
@@ -64,6 +68,29 @@ fn valid_dns_name(value: &str) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         })
+}
+
+/// Validate a canonical WebAuthn origin. HTTP is permitted only for the
+/// literal localhost host; paths, credentials, queries, fragments, and
+/// non-canonical serializations are rejected.
+pub fn valid_web_origin(value: &str) -> bool {
+    let Ok(origin) = url::Url::parse(value) else {
+        return false;
+    };
+    if !origin.username().is_empty()
+        || origin.password().is_some()
+        || origin.path() != "/"
+        || origin.query().is_some()
+        || origin.fragment().is_some()
+        || origin.origin().ascii_serialization() != value
+    {
+        return false;
+    }
+    match origin.scheme() {
+        "https" => origin.host_str().is_some(),
+        "http" => origin.host_str() == Some("localhost"),
+        _ => false,
+    }
 }
 
 /// Construct a domain RP ID. Web deployments should use RpId::Domain.
@@ -205,6 +232,45 @@ mod tests {
             parse_authentication_response(&[]),
             Err(ExperimentError::InvalidResponse)
         ));
+    }
+
+    #[test]
+    fn verification_options_bind_explicit_origins_and_update_uv() {
+        let origins = ["http://localhost:8765", "https://syntra.example"];
+        let registration =
+            RegistrationVerificationOptions::<&str, &str> {
+                allowed_origins: &origins,
+                ..Default::default()
+            };
+        let authentication =
+            AuthenticationVerificationOptions::<&str, &str> {
+                allowed_origins: &origins,
+                update_uv: true,
+                ..Default::default()
+            };
+
+        assert_eq!(registration.allowed_origins, origins);
+        assert_eq!(authentication.allowed_origins, origins);
+        assert!(authentication.update_uv);
+    }
+
+    #[test]
+    fn accepts_only_canonical_secure_web_origins() {
+        for valid in ["http://localhost:8765", "https://syntra.example"] {
+            assert!(valid_web_origin(valid), "expected valid origin: {valid}");
+        }
+        for invalid in [
+            "http://example.com",
+            "http://127.0.0.1:8765",
+            "https://syntra.example/",
+            "https://syntra.example/path",
+            "https://user:password@syntra.example",
+            "https://syntra.example?query=1",
+            "https://syntra.example#fragment",
+            "ftp://syntra.example",
+        ] {
+            assert!(!valid_web_origin(invalid), "expected rejected origin: {invalid}");
+        }
     }
 
     #[test]
