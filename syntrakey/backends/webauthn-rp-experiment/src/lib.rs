@@ -257,6 +257,30 @@ mod tests {
     }
 
     #[test]
+    fn rejects_invalid_credential_ids_and_oversized_exclude_lists() {
+        assert!(matches!(
+            credential_descriptor(&[]),
+            Err(ExperimentError::InvalidResponse)
+        ));
+        assert!(matches!(
+            credential_descriptor(&vec![0; CRED_ID_MAX_LEN + 1]),
+            Err(ExperimentError::InvalidResponse)
+        ));
+
+        let too_many = vec![vec![0x42; 32]; MAX_EXCLUDED_CREDENTIALS + 1];
+        assert!(matches!(
+            start_registration(
+                "localhost",
+                [0x31; 16],
+                "syntra-test",
+                "Syntra Test",
+                &too_many
+            ),
+            Err(ExperimentError::InvalidResponse)
+        ));
+    }
+
+    #[test]
     fn registration_options_include_bounded_excluded_credentials() {
         let excluded = vec![vec![0x24; 32]];
         let (json, _state) = start_registration(
