@@ -72,7 +72,8 @@ jobs:
 
       - name: Enforce deny-by-default dependency licenses
         working-directory: syntrakey/backends/webauthn-rp-experiment
-        run: "$RUNNER_TEMP/cargo-deny" --config ../../../../deny.toml check licenses
+        run: >-
+          "$RUNNER_TEMP/cargo-deny" --config ../../../../deny.toml check licenses
 
       - name: Clippy
         run: cargo +"${{ matrix.toolchain }}" clippy --manifest-path syntrakey/backends/webauthn-rp-experiment/Cargo.toml --all-targets --all-features --locked -- -D warnings
