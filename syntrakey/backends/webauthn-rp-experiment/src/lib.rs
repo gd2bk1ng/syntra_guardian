@@ -7,10 +7,10 @@
 //! passkey ceremony types on the project's Rust 1.89 floor.
 
 use webauthn_rp::{
-    bin::Decode,
     DiscoverableAuthentication16, DiscoverableAuthenticationServerState,
     DiscoverableCredentialRequestOptions, PublicKeyCredentialCreationOptions, Registration,
     RegistrationServerState,
+    bin::Decode,
     request::{
         AsciiDomain, RpId,
         register::{Nickname, PublicKeyCredentialUserEntity, UserHandle16, Username},
@@ -57,8 +57,8 @@ pub fn start_registration(
     display_name: &str,
 ) -> Result<(Vec<u8>, RegistrationState), ExperimentError> {
     let rp_id = domain_rp_id(rp_id)?;
-    let user_handle = UserHandle16::decode(user_handle)
-        .expect("a fixed-size user handle is structurally valid");
+    let user_handle =
+        UserHandle16::decode(user_handle).expect("a fixed-size user handle is structurally valid");
     let name: Username<'_> = user_name
         .try_into()
         .map_err(|_| ExperimentError::InvalidUserName)?;
