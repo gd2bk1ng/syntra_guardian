@@ -1,0 +1,171 @@
+#![forbid(unsafe_code)]
+
+//! Isolated API-feasibility probe for the webauthn_rp candidate.
+//!
+//! This crate is intentionally not wired into the RP service or backend API.
+//! It proves only that the pinned candidate can create and parse its typed
+//! passkey ceremony types on the project's Rust 1.89 floor.
+
+use webauthn_rp::{
+    DiscoverableAuthentication16, DiscoverableAuthenticationServerState,
+    DiscoverableCredentialRequestOptions, PublicKeyCredentialCreationOptions, Registration,
+    RegistrationServerState,
+    request::{
+        AsciiDomain, RpId,
+        register::{Nickname, PublicKeyCredentialUserEntity, UserHandle16, Username},
+    },
+};
+
+/// Maximum client response size accepted by this bounded experiment.
+pub const MAX_RESPONSE_BYTES: usize = 1_048_576;
+
+/// Errors surfaced by the feasibility probe. Raw provider errors are not
+/// retained or returned to callers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExperimentError {
+    InvalidRpId,
+    InvalidUserName,
+    InvalidDisplayName,
+    CeremonyStartFailed,
+    SerializationFailed,
+    InvalidResponse,
+}
+
+/// Server-side state for one registration ceremony.
+///
+/// The type remains provider-specific and process-local. It is deliberately
+/// not serialized, exposed through IPC, or stored in SyntraKey's durable DB.
+pub type RegistrationState = RegistrationServerState<16>;
+
+/// Server-side state for one discoverable authentication ceremony.
+pub type AuthenticationState = DiscoverableAuthenticationServerState;
+
+/// Construct a domain RP ID. Web deployments should use RpId::Domain.
+fn domain_rp_id(value: &str) -> Result<RpId, ExperimentError> {
+    let domain =
+        AsciiDomain::try_from(value.to_owned()).map_err(|_| ExperimentError::InvalidRpId)?;
+    Ok(RpId::Domain(domain))
+}
+
+/// Start a passkey registration ceremony for an existing 16-byte SyntraKey
+/// user handle. The candidate's passkey helper requires user verification.
+pub fn start_registration(
+    rp_id: &str,
+    user_handle: [u8; 16],
+    user_name: &str,
+    display_name: &str,
+) -> Result<(Vec<u8>, RegistrationState), ExperimentError> {
+    let rp_id = domain_rp_id(rp_id)?;
+    let user_handle = UserHandle16::from(user_handle);
+    let name: Username<'_> = user_name
+        .try_into()
+        .map_err(|_| ExperimentError::InvalidUserName)?;
+    let display_name: Nickname<'_> = display_name
+        .try_into()
+        .map_err(|_| ExperimentError::InvalidDisplayName)?;
+
+    let user = PublicKeyCredentialUserEntity {
+        name,
+        id: &user_handle,
+        display_name: Some(display_name),
+    };
+    let options = PublicKeyCredentialCreationOptions::passkey(&rp_id, user, Vec::new());
+    let (server_state, client_state) = options
+        .start_ceremony()
+        .map_err(|_| ExperimentError::CeremonyStartFailed)?;
+    let client_json = serde_json::to_vec(&client_state)
+        .map_err(|_| ExperimentError::SerializationFailed)?;
+
+    Ok((client_json, server_state))
+}
+
+/// Start a discoverable passkey authentication ceremony. The candidate's
+/// passkey helper sets userVerification to required.
+pub fn start_authentication(
+    rp_id: &str,
+) -> Result<(Vec<u8>, AuthenticationState), ExperimentError> {
+    let rp_id = domain_rp_id(rp_id)?;
+    let options = DiscoverableCredentialRequestOptions::passkey(&rp_id);
+    let (server_state, client_state) = options
+        .start_ceremony()
+        .map_err(|_| ExperimentError::CeremonyStartFailed)?;
+    let client_json = serde_json::to_vec(&client_state)
+        .map_err(|_| ExperimentError::SerializationFailed)?;
+
+    Ok((client_json, server_state))
+}
+
+/// Parse a registration response using the candidate's strict custom JSON
+/// parser. Size is bounded before the provider parser is called.
+pub fn parse_registration_response(
+    response_json: &[u8],
+) -> Result<Registration, ExperimentError> {
+    if response_json.is_empty() || response_json.len() > MAX_RESPONSE_BYTES {
+        return Err(ExperimentError::InvalidResponse);
+    }
+    Registration::from_json_custom(response_json).map_err(|_| ExperimentError::InvalidResponse)
+}
+
+/// Parse a discoverable assertion requiring the 16-byte user-handle form used
+/// by the current SyntraKey backend API.
+pub fn parse_authentication_response(
+    response_json: &[u8],
+) -> Result<DiscoverableAuthentication16, ExperimentError> {
+    if response_json.is_empty() || response_json.len() > MAX_RESPONSE_BYTES {
+        return Err(ExperimentError::InvalidResponse);
+    }
+    DiscoverableAuthentication16::from_json_custom(response_json)
+        .map_err(|_| ExperimentError::InvalidResponse)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn passkey_registration_options_require_user_verification() {
+        let (json, _state) =
+            start_registration("localhost", [0x31; 16], "syntra-test", "Syntra Test")
+                .expect("valid passkey registration options");
+        let value: serde_json::Value =
+            serde_json::from_slice(&json).expect("serialized registration options");
+        assert_eq!(
+            value["authenticatorSelection"]["userVerification"],
+            "required"
+        );
+        assert_eq!(value["rp"]["id"], "localhost");
+        assert_eq!(value["user"]["id"], "MTExMTExMTExMTExMTExMQ");
+    }
+
+    #[test]
+    fn passkey_authentication_options_require_user_verification() {
+        let (json, _state) =
+            start_authentication("localhost").expect("valid authentication options");
+        let value: serde_json::Value =
+            serde_json::from_slice(&json).expect("serialized authentication options");
+        assert_eq!(value["userVerification"], "required");
+        assert_eq!(value["rpId"], "localhost");
+    }
+
+    #[test]
+    fn rejects_invalid_rp_ids_and_oversized_responses() {
+        assert_eq!(
+            start_registration("bad domain", [1; 16], "user", "User").unwrap_err(),
+            ExperimentError::InvalidRpId
+        );
+        assert_eq!(
+            parse_registration_response(&vec![0; MAX_RESPONSE_BYTES + 1]),
+            Err(ExperimentError::InvalidResponse)
+        );
+        assert_eq!(
+            parse_authentication_response(&[]),
+            Err(ExperimentError::InvalidResponse)
+        );
+    }
+
+    #[test]
+    fn keeps_the_user_handle_at_the_existing_sixteen_byte_contract() {
+        let handle = UserHandle16::from([0x5a; 16]);
+        assert_eq!(AsRef::<[u8]>::as_ref(&handle), &[0x5a; 16]);
+    }
+}
