@@ -7,14 +7,17 @@
 //! passkey ceremony types on the project's Rust 1.89 floor.
 
 use webauthn_rp::{
-    DiscoverableAuthentication16, DiscoverableAuthenticationServerState,
-    DiscoverableCredentialRequestOptions, PublicKeyCredentialCreationOptions, Registration,
+    NonDiscoverableAuthentication16, NonDiscoverableAuthenticationServerState,
+    NonDiscoverableCredentialRequestOptions, PublicKeyCredentialCreationOptions, Registration,
     RegistrationServerState,
     bin::Decode,
     request::{
         AsciiDomain, RpId,
+        auth::{AllowedCredential, UserVerificationRequirement},
         register::{Nickname, PublicKeyCredentialUserEntity, UserHandle16, Username},
     },
+    response::{AuthTransports, CRED_ID_MAX_LEN, CRED_ID_MIN_LEN, CredentialId},
+    request::PublicKeyCredentialDescriptor,
 };
 
 /// Maximum client response size accepted by this bounded experiment.
@@ -39,8 +42,8 @@ pub enum ExperimentError {
 /// not serialized, exposed through IPC, or stored in SyntraKey's durable DB.
 pub type RegistrationState = RegistrationServerState<16>;
 
-/// Server-side state for one discoverable authentication ceremony.
-pub type AuthenticationState = DiscoverableAuthenticationServerState;
+/// Server-side state for one non-discoverable authentication ceremony.
+pub type AuthenticationState = NonDiscoverableAuthenticationServerState;
 
 /// Apply an ASCII DNS-hostname check before constructing the candidate's
 /// RP-ID wrapper. AsciiDomain::try_from alone accepts strings that are not
@@ -189,11 +192,11 @@ pub fn parse_registration_response(response_json: &[u8]) -> Result<Registration,
 /// by the current SyntraKey backend API.
 pub fn parse_authentication_response(
     response_json: &[u8],
-) -> Result<DiscoverableAuthentication16, ExperimentError> {
+) -> Result<NonDiscoverableAuthentication16, ExperimentError> {
     if response_json.is_empty() || response_json.len() > MAX_RESPONSE_BYTES {
         return Err(ExperimentError::InvalidResponse);
     }
-    DiscoverableAuthentication16::from_json_custom(response_json)
+    NonDiscoverableAuthentication16::from_json_custom(response_json)
         .map_err(|_| ExperimentError::InvalidResponse)
 }
 
@@ -228,6 +231,11 @@ mod tests {
             serde_json::from_slice(&json).expect("serialized authentication options");
         assert_eq!(value["userVerification"], "required");
         assert_eq!(value["rpId"], "localhost");
+        assert_eq!(
+            value["allowCredentials"][0]["id"],
+            data_encoding::BASE64URL_NOPAD.encode(credential_id)
+        );
+        assert_eq!(value["allowCredentials"].as_array().unwrap().len(), 1);
     }
 
     #[test]
@@ -267,8 +275,10 @@ mod tests {
             extract_challenge(&registration_json).expect("registration challenge");
         assert_eq!(registration_challenge.len(), 16);
 
+        let credential_id = [0x42; 32];
         let (authentication_json, _authentication_state) =
-            start_authentication("localhost").expect("authentication ceremony starts");
+            start_authentication("localhost", &credential_id)
+                .expect("authentication ceremony starts");
         let authentication_challenge =
             extract_challenge(&authentication_json).expect("authentication challenge");
         assert_eq!(authentication_challenge.len(), 16);
