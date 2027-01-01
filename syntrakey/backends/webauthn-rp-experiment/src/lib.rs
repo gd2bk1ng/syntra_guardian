@@ -30,6 +30,7 @@ pub enum ExperimentError {
     CeremonyStartFailed,
     SerializationFailed,
     InvalidResponse,
+    InvalidChallenge,
 }
 
 /// Server-side state for one registration ceremony.
@@ -152,6 +153,29 @@ pub fn start_authentication(
     Ok((client_json, server_state))
 }
 
+
+/// Extract the exact raw challenge represented in the provider-generated
+/// browser options. Both ceremony constructors serialize the challenge at the
+/// top level of the WebAuthn options object.
+pub fn extract_challenge(options_json: &[u8]) -> Result<Vec<u8>, ExperimentError> {
+    if options_json.is_empty() || options_json.len() > MAX_RESPONSE_BYTES {
+        return Err(ExperimentError::InvalidChallenge);
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(options_json).map_err(|_| ExperimentError::InvalidChallenge)?;
+    let encoded = value
+        .get("challenge")
+        .and_then(serde_json::Value::as_str)
+        .ok_or(ExperimentError::InvalidChallenge)?;
+    let challenge = data_encoding::BASE64URL_NOPAD
+        .decode(encoded.as_bytes())
+        .map_err(|_| ExperimentError::InvalidChallenge)?;
+    if !(16..=64).contains(&challenge.len()) {
+        return Err(ExperimentError::InvalidChallenge);
+    }
+    Ok(challenge)
+}
+
 /// Parse a registration response using the candidate's strict custom JSON
 /// parser. Size is bounded before the provider parser is called.
 pub fn parse_registration_response(response_json: &[u8]) -> Result<Registration, ExperimentError> {
@@ -232,6 +256,38 @@ mod tests {
             parse_authentication_response(&[]),
             Err(ExperimentError::InvalidResponse)
         ));
+    }
+
+    #[test]
+    fn extracts_exact_bounded_challenge_bytes_from_both_option_types() {
+        let (registration_json, _registration_state) =
+            start_registration("localhost", [0x31; 16], "syntra-test", "Syntra Test")
+                .expect("registration ceremony starts");
+        let registration_challenge =
+            extract_challenge(&registration_json).expect("registration challenge");
+        assert_eq!(registration_challenge.len(), 16);
+
+        let (authentication_json, _authentication_state) =
+            start_authentication("localhost").expect("authentication ceremony starts");
+        let authentication_challenge =
+            extract_challenge(&authentication_json).expect("authentication challenge");
+        assert_eq!(authentication_challenge.len(), 16);
+        assert_ne!(registration_challenge, authentication_challenge);
+    }
+
+    #[test]
+    fn rejects_malformed_or_out_of_bounds_challenge_values() {
+        for options in [
+            br#"{"challenge":"not base64!"}"#.as_slice(),
+            br#"{"challenge":"AQEBAQEBAQEBAQEBAQEBAQ"}"#,
+            br#"{"challenge":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"}"#,
+            br#"{"notChallenge":"AQEBAQEBAQEBAQEBAQEBAQ"}"#,
+        ] {
+            assert!(matches!(
+                extract_challenge(options),
+                Err(ExperimentError::InvalidChallenge)
+            ));
+        }
     }
 
     #[test]
