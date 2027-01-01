@@ -89,8 +89,8 @@ pub fn start_authentication(
     let (server_state, client_state) = options
         .start_ceremony()
         .map_err(|_| ExperimentError::CeremonyStartFailed)?;
-    let client_json = serde_json::to_vec(&client_state)
-        .map_err(|_| ExperimentError::SerializationFailed)?;
+    let client_json =
+        serde_json::to_vec(&client_state).map_err(|_| ExperimentError::SerializationFailed)?;
 
     Ok((client_json, server_state))
 }
