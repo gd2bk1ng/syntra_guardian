@@ -11,45 +11,49 @@ on:
     paths:
       - "syntrakey/backends/webauthn-rp-experiment/**"
       - ".github/workflows/syntrakey-webauthn-rp-experiment.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: syntrakey-webauthn-rp-experiment-${{ github.ref }}
+  group: syntrakey-webauthn-rp-experiment-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   experiment:
-    name: Rust ${{ matrix.toolchain }} API feasibility
+    name: API feasibility (Rust ${{ matrix.toolchain }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         toolchain: ["1.89.0", "stable"]
+    permissions:
+      contents: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@master
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          toolchain: ${{ matrix.toolchain }}
-          components: clippy, rustfmt
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "${{ matrix.toolchain }}" --profile minimal --component rustfmt --component clippy
+
       - name: Generate lockfile
         working-directory: syntrakey/backends/webauthn-rp-experiment
-        run: cargo generate-lockfile
+        run: cargo +"${{ matrix.toolchain }}" generate-lockfile
+
+      - name: Record generated lockfile fingerprint
+        working-directory: syntrakey/backends/webauthn-rp-experiment
+        run: sha256sum Cargo.lock
+
       - name: Format
-        working-directory: syntrakey/backends/webauthn-rp-experiment
-        run: cargo fmt --check
+        run: cargo +"${{ matrix.toolchain }}" fmt --manifest-path syntrakey/backends/webauthn-rp-experiment/Cargo.toml -- --check
+
       - name: Test
-        working-directory: syntrakey/backends/webauthn-rp-experiment
-        run: cargo test --all-targets
+        run: cargo +"${{ matrix.toolchain }}" test --manifest-path syntrakey/backends/webauthn-rp-experiment/Cargo.toml --all-targets --locked
+
       - name: Clippy
-        working-directory: syntrakey/backends/webauthn-rp-experiment
-        run: cargo clippy --all-targets -- -D warnings
-      - name: Upload generated lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: webauthn-rp-experiment-lock-${{ matrix.toolchain }}
-          path: syntrakey/backends/webauthn-rp-experiment/Cargo.lock
-          if-no-files-found: error
+        run: cargo +"${{ matrix.toolchain }}" clippy --manifest-path syntrakey/backends/webauthn-rp-experiment/Cargo.toml --all-targets --all-features --locked -- -D warnings
