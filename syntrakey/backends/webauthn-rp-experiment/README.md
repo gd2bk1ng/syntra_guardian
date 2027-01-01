@@ -23,6 +23,8 @@ The latest published version remains 0.3.0, dated 2025-04-03. This is a material
 
 These checks do not verify cryptographic assertion/attestation behavior, configured origin policy, credential state persistence, sign-counter/backup-state semantics, replay/expiry/concurrency behavior, or real browser/authenticator interoperability.
 
+The initial CI probe also found that the candidate's AsciiDomain conversion accepts a syntactically invalid value such as `bad domain`. The experiment therefore validates ASCII DNS-label syntax and rejects IP/URL/port/path forms before constructing RpId::Domain. This is a required host-side validation boundary, not a property to assume from the provider type.
+
 ## Required gates before a real adapter
 
 1. Verify exact origin handling for the configured HTTPS origins and localhost development origin; do not rely on RP-ID-derived defaults.
