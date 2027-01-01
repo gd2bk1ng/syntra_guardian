@@ -11,13 +11,13 @@ use webauthn_rp::{
     NonDiscoverableCredentialRequestOptions, PublicKeyCredentialCreationOptions, Registration,
     RegistrationServerState,
     bin::Decode,
+    request::PublicKeyCredentialDescriptor,
     request::{
         AsciiDomain, Credentials, RpId,
         auth::{AllowedCredential, AllowedCredentials, UserVerificationRequirement},
         register::{Nickname, PublicKeyCredentialUserEntity, UserHandle16, Username},
     },
     response::{AuthTransports, CRED_ID_MAX_LEN, CRED_ID_MIN_LEN, CredentialId},
-    request::PublicKeyCredentialDescriptor,
 };
 
 /// Maximum client response size accepted by this bounded experiment.
@@ -121,8 +121,7 @@ fn credential_descriptor(
     }
     let id = CredentialId::<Vec<u8>>::decode(credential_id.to_vec())
         .map_err(|_| ExperimentError::InvalidResponse)?;
-    let transports =
-        AuthTransports::decode(0).map_err(|_| ExperimentError::InvalidResponse)?;
+    let transports = AuthTransports::decode(0).map_err(|_| ExperimentError::InvalidResponse)?;
     Ok(PublicKeyCredentialDescriptor { id, transports })
 }
 
@@ -240,8 +239,7 @@ pub fn parse_authentication_response(
 mod tests {
     use super::*;
     use webauthn_rp::request::{
-        auth::AuthenticationVerificationOptions,
-        register::RegistrationVerificationOptions,
+        auth::AuthenticationVerificationOptions, register::RegistrationVerificationOptions,
     };
 
     #[test]
