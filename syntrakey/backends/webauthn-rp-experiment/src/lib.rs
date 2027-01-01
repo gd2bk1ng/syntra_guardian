@@ -41,8 +41,34 @@ pub type RegistrationState = RegistrationServerState<16>;
 /// Server-side state for one discoverable authentication ceremony.
 pub type AuthenticationState = DiscoverableAuthenticationServerState;
 
+/// Apply an ASCII DNS-hostname check before constructing the candidate's
+/// RP-ID wrapper. AsciiDomain::try_from alone accepts strings that are not
+/// valid DNS names, so it is not used as the validation boundary.
+fn valid_dns_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 253
+        && value.is_ascii()
+        && !value.ends_with('.')
+        && value.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && label.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                && label.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+}
+
 /// Construct a domain RP ID. Web deployments should use RpId::Domain.
 fn domain_rp_id(value: &str) -> Result<RpId, ExperimentError> {
+    if !valid_dns_name(value) {
+        return Err(ExperimentError::InvalidRpId);
+    }
+    match url::Host::parse(value) {
+        Ok(url::Host::Domain(host)) if host == value => {}
+        _ => return Err(ExperimentError::InvalidRpId),
+    }
     let domain =
         AsciiDomain::try_from(value.to_owned()).map_err(|_| ExperimentError::InvalidRpId)?;
     Ok(RpId::Domain(domain))
@@ -149,10 +175,22 @@ mod tests {
 
     #[test]
     fn rejects_invalid_rp_ids_and_oversized_responses() {
-        assert_eq!(
-            start_registration("bad domain", [1; 16], "user", "User").unwrap_err(),
-            ExperimentError::InvalidRpId
-        );
+        for invalid in [
+            "bad domain",
+            "example.com:443",
+            "https://example.com",
+            "example.com/path",
+            "EXAMPLE.com",
+            "bad_domain",
+            "-bad.example",
+            "bad-.example",
+        ] {
+            assert!(matches!(
+                domain_rp_id(invalid),
+                Err(ExperimentError::InvalidRpId)
+            ));
+        }
+        assert!(domain_rp_id("localhost").is_ok());
         assert!(matches!(
             parse_registration_response(&vec![0; MAX_RESPONSE_BYTES + 1]),
             Err(ExperimentError::InvalidResponse)
