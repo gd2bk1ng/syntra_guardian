@@ -61,6 +61,7 @@ pub struct RawCredentialState {
 
 /// Fully decoded provider state suitable for constructing an
 /// AuthenticatedCredential after the response credential ID has been matched.
+#[derive(Debug)]
 pub struct StoredCredentialState {
     pub credential_id: Vec<u8>,
     pub transports: AuthTransports,
