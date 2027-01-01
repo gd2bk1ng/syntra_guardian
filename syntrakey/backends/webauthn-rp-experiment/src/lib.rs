@@ -109,7 +109,6 @@ fn domain_rp_id(value: &str) -> Result<RpId, ExperimentError> {
     Ok(RpId::Domain(domain))
 }
 
-
 /// Convert a bounded stored credential ID into the provider's descriptor
 /// representation. The experiment has no stored transport metadata yet, so it
 /// uses an empty transport hint set; a real adapter must persist transports.
