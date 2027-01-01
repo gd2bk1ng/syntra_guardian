@@ -140,13 +140,27 @@ pub fn start_registration(
     Ok((client_json, server_state))
 }
 
-/// Start a discoverable passkey authentication ceremony. The candidate's
-/// passkey helper sets userVerification to required.
+/// Start a non-discoverable authentication ceremony for one stored
+/// credential. This mirrors the existing adapter's allowCredentials flow;
+/// the candidate's second-factor helper defaults to discouraged UV, so this
+/// function explicitly overrides it to required before starting the ceremony.
 pub fn start_authentication(
     rp_id: &str,
+    credential_id: &[u8],
 ) -> Result<(Vec<u8>, AuthenticationState), ExperimentError> {
+    if !(CRED_ID_MIN_LEN..=CRED_ID_MAX_LEN).contains(&credential_id.len()) {
+        return Err(ExperimentError::InvalidResponse);
+    }
     let rp_id = domain_rp_id(rp_id)?;
-    let options = DiscoverableCredentialRequestOptions::passkey(&rp_id);
+    let id = CredentialId::<Vec<u8>>::decode(credential_id.to_vec())
+        .map_err(|_| ExperimentError::InvalidResponse)?;
+    let transports =
+        AuthTransports::decode(0).map_err(|_| ExperimentError::InvalidResponse)?;
+    let descriptor = PublicKeyCredentialDescriptor { id, transports };
+    let credentials = vec![AllowedCredential::from(descriptor)];
+    let mut options = NonDiscoverableCredentialRequestOptions::second_factor(&rp_id, credentials)
+        .map_err(|_| ExperimentError::CeremonyStartFailed)?;
+    options.options().user_verification = UserVerificationRequirement::Required;
     let (server_state, client_state) = options
         .start_ceremony()
         .map_err(|_| ExperimentError::CeremonyStartFailed)?;
@@ -155,7 +169,6 @@ pub fn start_authentication(
 
     Ok((client_json, server_state))
 }
-
 
 /// Extract the exact raw challenge represented in the provider-generated
 /// browser options. Both ceremony constructors serialize the challenge at the
@@ -188,8 +201,8 @@ pub fn parse_registration_response(response_json: &[u8]) -> Result<Registration,
     Registration::from_json_custom(response_json).map_err(|_| ExperimentError::InvalidResponse)
 }
 
-/// Parse a discoverable assertion requiring the 16-byte user-handle form used
-/// by the current SyntraKey backend API.
+/// Parse a non-discoverable assertion using the candidate's strict custom JSON
+/// parser and the current SyntraKey credential-ID bounds.
 pub fn parse_authentication_response(
     response_json: &[u8],
 ) -> Result<NonDiscoverableAuthentication16, ExperimentError> {
@@ -225,8 +238,9 @@ mod tests {
 
     #[test]
     fn passkey_authentication_options_require_user_verification() {
-        let (json, _state) =
-            start_authentication("localhost").expect("valid authentication options");
+        let credential_id = [0x42; 32];
+        let (json, _state) = start_authentication("localhost", &credential_id)
+            .expect("valid authentication options");
         let value: serde_json::Value =
             serde_json::from_slice(&json).expect("serialized authentication options");
         assert_eq!(value["userVerification"], "required");
